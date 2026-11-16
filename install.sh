@@ -375,11 +375,12 @@ summary. A note the user asks for, a blocker that must not be missed, or a techn
 the team should hear about (ending in `needs the team` when it should weigh in) is recorded by
 hand, one line in English, ticket key first, without announcing it. A screenshot or GIF of a
 visible change, for the team to see at the daily, goes with `show`, its line saying where it is,
-what is on screen and what changed:
+what is on screen and what changed; when a capture of the old screen it replaces is already at
+hand, `--before` adds it, never one taken only for this:
 
 ```
 ~/.claude/scripts/wf-daily.sh note done|plan|doubt|blocker|decision "BC-1234: what happened"
-~/.claude/scripts/wf-daily.sh show <file> "BC-1234: where, what is on screen, what changed"
+~/.claude/scripts/wf-daily.sh show [--before <old screen>] <file> "BC-1234: where, what is on screen, what changed"
 ```
 
 ### Improving the system

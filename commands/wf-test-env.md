@@ -256,5 +256,9 @@ to keep it for the team's daily, so they can see it without a demo:
 ~/.claude/scripts/wf-daily.sh show <evidence file> "<KEY>: <what it shows>"
 ```
 
+When the change replaces an old screen and a case already went through that screen (a
+regression case comparing both, for instance), offer its capture too, with
+`--before <its evidence file>`, so the daily shows them side by side. Never take one only for this.
+
 When a finding reveals a gap in the workflow (a check that should have caught it), record it with
 `/wf-improve`.
