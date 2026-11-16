@@ -235,3 +235,5 @@ left changed for the demo (data, deploys, logins) with how to undo it.
 
 When the demo was recorded (a GIF of a flow), offer to keep it for the team's daily, so whoever
 was not there can see it: `~/.claude/scripts/wf-daily.sh show <file> "<KEY>: <what it shows>"`.
+When the demo also showed the old screen the change replaces, and that part was captured, add it
+with `--before <file>`; never capture it only for this.

@@ -38,6 +38,9 @@ When `$ARGUMENTS` has text, record it and stop.
    screen and what changed from before:
    `BC-1938: checkout, payment step: the agent types the card here, or sends the guest an email to enter it; before, only by email`. Without a file, ask for one: a GIF from `/wf-demo` or
    `/wf-test-env`'s evidence, or a screenshot the user takes.
+   When the change replaces an old screen and a capture of that screen is already at hand (the
+   user gives one, or a test went through it), add it with `--before <file>`, and the daily shows
+   the two side by side. Never go and take one only for this: the line already says what changed.
 
 ---
 
@@ -55,7 +58,8 @@ Each source is optional: when one is missing or fails, go on and say which in on
 
 - **Notes**: `~/.claude/scripts/wf-daily.sh notes` — the backbone. Doubts and blockers come only
   from here and from the evidence below, never invented; decisions and things to show only from
-  here (`[decision]` and `[show]` notes, the latter with the path of their capture under `media/`).
+  here (`[decision]` and `[show]` notes, the latter with the path of their capture under `media/`,
+  and, after `| before`, the one of the screen it replaces when there is one).
 - **Yesterday's summary**: `~/.claude/workflow/daily/<since>-summary.md`, if it exists. Its *Today*
   is what the user said they would do: say what of it got done and what moved to today.
 - **Jira** (Atlassian connector): `assignee = currentUser() AND updated >= "<since>" ORDER BY updated DESC`,
@@ -120,6 +124,7 @@ the first time it appears in the summary; later mentions take the key alone.
   six-line budget, and the block is left out, heading included, when there are none.
 - *To show*: the `show` notes of the window, at most two, the newest first when there are more.
   A capture tied to a decision of the same ticket is shown next to it and said as one item.
+  A capture with a `before` is still one item.
   Left out, heading included, when there are none. Never take a capture at this point: the daily
   only shows what was recorded during the work.
 
@@ -140,7 +145,9 @@ team reads to catch up, so it stays short enough to be read:
   never written there.
 - One section per day that had something, the newest on top, with at most three items: a decision
   in two lines (what was decided and why), a capture with one line (its ticket, where in the
-  product it is, what is on screen and what changed) and the capture itself. A capture tied to a
+  product it is, what is on screen and what changed) and the capture itself, with the old screen
+  to its left and both labelled (*Before* / *Now*, in the user's language) when the note has a
+  `before`. A capture tied to a
   decision of the same ticket goes under it. Days with nothing get no section.
 - At the very top, one line with the decisions that `need the team` and are still open, only when
   there are any.

@@ -540,6 +540,12 @@ WF_DAILY_TODAY=2026-10-28 bash "$S/wf-daily.sh" show "$SB/missing.gif" "x" >/dev
 eq  "show without a file exits 2" "2" "$?"
 WF_DAILY_TODAY=2026-10-28 bash "$S/wf-daily.sh" note show "x" >/dev/null 2>&1
 eq  "show is not a plain note kind" "2" "$?"
+echo old > "$SB/flow-old.png"
+OUT="$(WF_DAILY_TODAY=2026-10-28 bash "$S/wf-daily.sh" show --before "$SB/flow-old.png" "$SB/flow.gif" "MA-102: the migrated search")"
+eq  "show --before copies both captures" "gif old" "$(cat $OUT 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+has "show --before names the old screen in the note" "\[show\] MA-102: the migrated search -> media/2026-10-28-[0-9]*-flow.gif | before media/2026-10-28-[0-9]*-before-flow-old.png" "$(cat "$WF_DAILY_DIR/2026-10-28.md")"
+WF_DAILY_TODAY=2026-10-28 bash "$S/wf-daily.sh" show --before "$SB/missing.png" "$SB/flow.gif" "x" >/dev/null 2>&1
+eq  "show --before without its file exits 2" "2" "$?"
 unset WF_DAILY_DIR
 
 echo "═══ wf-daily-hook ═══"

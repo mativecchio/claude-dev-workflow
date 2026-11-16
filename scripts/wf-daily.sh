@@ -8,7 +8,9 @@
 #
 # Usage:
 #   wf-daily.sh note <done|plan|doubt|blocker|decision> <text...>   append a note to today
-#   wf-daily.sh show <file> <text...>  keep a screenshot or GIF of a visible change for the daily
+#   wf-daily.sh show [--before <file>] <file> <text...>
+#                                      keep a screenshot or GIF of a visible change for the daily;
+#                                      --before adds the screen it replaces, shown next to it
 #   wf-daily.sh since [YYYY-MM-DD]     the last working day before that date (today by default)
 #   wf-daily.sh notes [YYYY-MM-DD]     every note from that date (default: since) up to today
 #   wf-daily.sh path [YYYY-MM-DD]      the file of that day (today by default)
@@ -58,15 +60,29 @@ note() {
   echo "$f"
 }
 
+keep() {  # <file> [prefix] → copies it to media/ and prints its path relative to $DIR
+  local name="$(today)-$(date +%H%M%S)-${2:-}$(basename "$1")"
+  cp "$1" "$DIR/media/$name" || return 1
+  echo "media/$name"
+}
+
 show() {
+  local before=""
+  if [ "${1:-}" = "--before" ]; then before="$2"; shift 2; fi
   local src="$1"; shift
   [ -f "$src" ] || { echo "wf-daily: no such file: $src" >&2; return 2; }
+  [ -z "$before" ] || [ -f "$before" ] || { echo "wf-daily: no such file: $before" >&2; return 2; }
   [ -n "$*" ] || { echo "wf-daily: empty note" >&2; return 2; }
   mkdir -p "$DIR/media"
-  local name="$(today)-$(date +%H%M%S)-$(basename "$src")"
-  cp "$src" "$DIR/media/$name" || return 1
-  KINDS="show" note show "$* -> media/$name" >/dev/null || return 1
-  echo "$DIR/media/$name"
+  local after_rel before_rel="" tail
+  after_rel="$(keep "$src")" || return 1
+  if [ -n "$before" ]; then
+    before_rel="$(keep "$before" before-)" || return 1
+  fi
+  tail=" -> $after_rel${before_rel:+ | before $before_rel}"
+  KINDS="show" note show "$*$tail" >/dev/null || return 1
+  echo "$DIR/$after_rel"
+  [ -z "$before_rel" ] || echo "$DIR/$before_rel"
 }
 
 notes() {
@@ -86,6 +102,6 @@ case "${1:-}" in
   notes) notes "${2:-}" ;;
   path)  echo "$DIR/${2:-$(today)}.md" ;;
   *)
-    echo "usage: wf-daily.sh {note <$(echo $KINDS | tr ' ' '|')> <text>|show <file> <text>|since [date]|notes [from]|path [date]}" >&2
+    echo "usage: wf-daily.sh {note <$(echo $KINDS | tr ' ' '|')> <text>|show [--before <file>] <file> <text>|since [date]|notes [from]|path [date]}" >&2
     exit 2 ;;
 esac
