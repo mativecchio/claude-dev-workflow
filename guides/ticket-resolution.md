@@ -13,6 +13,7 @@ from facts about the checkout, not from a memory written earlier.
 |---|---|---|
 | `arg` | The ticket given to the command (`context MA-123`, or `WF_TICKET=MA-123`) | The user said so |
 | `state` | A ticket whose `state.json` records the current branch | A fact recorded for this branch |
+| `slice` | In a repo of a workspace (`workspace` in `config.json`), the feature branch `NNN-name` gives the slice ticket `NNN-<key>` (`001-upload` → `001-fe`) | Read from git and config |
 | `branch` | The ticket key in the branch name (`fix/MA-801` → `MA-801`; pattern `ticket_pattern` in `config.json`) | Read from git, always current |
 | `pointer` | `activeTicket` in the root `state.json` | A memory: confirm it with the user before writing anything |
 

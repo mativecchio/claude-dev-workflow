@@ -73,6 +73,22 @@ If a project is referenced but is not checked out locally, **leave it out** and 
 The field exists to make cross-repo claims verifiable; an entry nobody can read makes them look
 verified when they are not.
 
+### Step 3b — Is this repo part of a workspace?
+
+Walk up from the project root looking for a Spec Kit workspace: a directory with
+`.specify/memory/registry.md` (or `repos.md`) whose repo table lists this project's path. That is a
+workspace repository, where features spanning several repos are specified and split into one slice
+per repo (`specs/NNN-feature/plan.md`). If found, propose:
+
+```json
+"workspace": { "path": "[relative path to the workspace root, e.g. ../..]", "key": "[this repo's key in the registry]" }
+```
+
+The `key` is the one in the registry's table (backticked), not the directory name. With it, the
+feature branch `NNN-name` resolves to the slice ticket `NNN-<key>`, and `/wf-refine` starts from the
+slice instead of from scratch. The sibling repos of the registry also go into `related_projects`.
+After writing, `wf-lib.sh workspace-check` must print `workspace=… key=…`.
+
 ## Step 4 — Detect structure and patterns
 
 Scan the top-level structure to see whether there's:
@@ -108,6 +124,7 @@ Generate the config from what you detected and show it to the user before writin
   "related_projects": [
     { "name": "[name]", "path": "[relative path found on disk]" }
   ],
+  "workspace": { "path": "[only if Step 3b found one]", "key": "[registry key]" },
   "checks": {
     "lint": "[the project's real command]",
     "types": "[the real command, if applicable]",

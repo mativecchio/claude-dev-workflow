@@ -260,6 +260,39 @@ with `file:line`; `review-plan`, `mr-review` and `validate` read that file inste
 
 `wf_base` is the clearest case for why this matters: it used to be different prose in four files, one of which hardcoded `develop` regardless of the project's actual base branch.
 
+### Workspaces: one feature, one slice per repo
+
+A feature that spans repos is specified once, in a **workspace repository** — a Spec Kit repo with
+`specs/NNN-feature/{spec,plan,tasks}.md` and a registry of its repos and contracts — and built as one
+**slice** per repo, in merge order, contract owner first. Each slice runs that repo's own workflow:
+its own `config.json`, base branch, checks and MR. The workflow does not drive several repos from
+one place; it makes each repo's workflow aware that its ticket is part of a larger feature.
+
+A repo joins with `"workspace": {"path": "../..", "key": "fe"}`. The key is the repo's name in the
+workspace registry and plans. From there:
+
+- **Ticket.** The feature branch `NNN-name` is the same in every repo, so the branch alone cannot
+  say which slice a checkout is; the key from config does: ticket `NNN-<key>`, source `slice`. The
+  ticket directories stay in each repo — `specs_root` is not shared — because two slices record
+  the same branch, and a shared root would let one repo's `state` lookup find the other's ticket.
+- **Input.** `wf-lib.sh slice` prints the spec's location and only this repo's slice of `plan.md`
+  and `tasks.md` (the `Slice …` heading naming `` `NNN-key` ``). `/wf-refine` writes the
+  refinement from it instead of refining again; analyze, review-plan and mr-review check against
+  it. The spec is the source of truth: a deviation goes back to the workspace, so every slice sees it.
+- **Order.** `enter-stage implement` warns when the slice's *Depends on* names a slice the plan's
+  *Delivery tracking* does not record as merged. It warns and never blocks: the table may be stale.
+  `context` warns when the spec is not on the workspace's main branch yet.
+- **Delivery.** For a slice, the plan's *Delivery tracking* is the tracker: `tracker-notice` asks to
+  set the slice's row (in progress, in review with the MR, merged) instead of moving a tracker
+  ticket, and `tracker-done` records it as for any ticket. A slice ticket is never a tracker key.
+  The workspace is another git repo, so that edit is committed there.
+
+`wf-lib.sh workspace-check` (run inside `context`) verifies the path resolves, it is a Spec Kit
+workspace, and the registry (`.specify/memory/registry.md` or `repos.md`) lists the key.
+
+Not covered yet: a machine-readable delivery file (`delivery.json`, as booking-center-specs keeps),
+and a slice that also has a tracker ticket of its own.
+
 ## The review-plan gate
 
 `hooks/wf-gate.sh` (`PreToolUse`) is the first mechanism in the system that can block. `wf-review-plan.md` says "NUNCA pasar a implementación sin respuesta explícita" — that's an instruction, obeyed nearly always. The hook enforces it: while a ticket sits at `stage: review-plan` without `approved: true`, edits to code are recorded or refused.

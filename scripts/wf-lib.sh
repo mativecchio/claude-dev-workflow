@@ -72,7 +72,7 @@ wf_ticket_pattern() {
 # worktree. It used to be the only source, so two tickets in parallel overwrote
 # each other's pointer and a command could write into the wrong ticket silently.
 wf_ticket_resolve() {
-  local t branch root f key
+  local t branch root f key wskey
   if [ -n "${WF_TICKET:-}" ]; then printf '%s arg' "$WF_TICKET"; return 0; fi
   command -v jq >/dev/null 2>&1 || return 1
   root="$(wf_tickets_root)"
@@ -85,6 +85,14 @@ wf_ticket_resolve() {
         printf '%s state' "$t"; return 0
       fi
     done
+    # slice    a repo of a workspace on the feature branch NNN-name: its slice
+    #          ticket is NNN-<key>. The branch is the same in every repo of the
+    #          feature, so the key — which repo this is — comes from config.
+    wskey="$(wf_config '.workspace.key')"
+    if [ -n "$wskey" ]; then
+      key="$(printf '%s' "$branch" | grep -oE '^[0-9]{3,}-' | head -1)"
+      if [ -n "$key" ]; then printf '%s%s slice' "$key" "$wskey"; return 0; fi
+    fi
     key="$(printf '%s' "$branch" | grep -oE "$(wf_ticket_pattern)" | head -1)"
     if [ -n "$key" ]; then printf '%s branch' "$key"; return 0; fi
   fi
@@ -291,6 +299,187 @@ wf_related_projects_check() {
     fi
   done
   return "$bad"
+}
+
+# ---------------------------------------------------------------------------
+# Workspace slices
+# ---------------------------------------------------------------------------
+#
+# A feature that spans repos is specified once, in a workspace repository (a
+# Spec Kit repo: specs/NNN-feature/{spec,plan,tasks}.md, .specify/memory/), and
+# built as one slice per repo, each with that repo's own workflow. A repo joins
+# a workspace with "workspace": {"path": "../..", "key": "fe"} in config.json:
+# the path to the workspace checkout (relative to the main checkout) and the
+# key the workspace's registry and plans use for this repo. The feature branch
+# NNN-name is the same in every repo; the slice ticket is NNN-<key>.
+#
+# Before this, a slice reached a repo by pasting its section of the plan into
+# /wf-refine, and the ticket could not be resolved from the branch at all: the
+# default ticket pattern matches neither 001-name nor 001-fe (PadelVision).
+
+wf_workspace_root() {
+  local p main abs
+  p="$(wf_config '.workspace.path')"
+  [ -n "$p" ] || return 1
+  main="$(wf_main_root)"
+  case "$p" in
+    /*)    abs="$p" ;;
+    "~"/*) abs="$HOME/${p#"~/"}" ;;
+    *)     abs="$main/$p" ;;
+  esac
+  [ -d "$abs" ] || { printf '%s' "$abs"; return 2; }
+  (cd "$abs" 2>/dev/null && pwd)
+}
+
+wf_workspace_key() { wf_config '.workspace.key'; }
+
+# Is this ticket a slice of a workspace feature? Prints its number (001).
+wf_slice_number() {
+  local t key
+  key="$(wf_workspace_key)"; [ -n "$key" ] || return 1
+  t="${1:-}"; [ -n "$t" ] || t="$(wf_ticket)" || return 1
+  printf '%s' "$t" | grep -qE "^[0-9]{3,}-${key}\$" || return 1
+  printf '%s' "${t%%-*}"
+}
+
+# Verifies the workspace entry: the path resolves, it is a Spec Kit workspace,
+# and the registry knows the key. Silent when the repo has no workspace.
+wf_workspace_check() {
+  local ws rc key reg
+  key="$(wf_workspace_key)"
+  [ -n "$(wf_config '.workspace')" ] || return 0
+  ws="$(wf_workspace_root)"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf '\xe2\x9a\xa0 workspace -> %s DOES NOT RESOLVE. Fix "workspace.path" in config.json.\n' "${ws:-"(no path)"}" >&2
+    return 1
+  fi
+  if [ ! -d "$ws/specs" ] && [ ! -d "$ws/.specify" ]; then
+    printf '\xe2\x9a\xa0 workspace %s has neither specs/ nor .specify/: not a Spec Kit workspace.\n' "$ws" >&2
+    return 1
+  fi
+  if [ -z "$key" ]; then
+    printf '\xe2\x9a\xa0 workspace has no "key": the slice ticket (NNN-<key>) cannot be named.\n' >&2
+    return 1
+  fi
+  for reg in "$ws/.specify/memory/registry.md" "$ws/.specify/memory/repos.md"; do
+    [ -f "$reg" ] || continue
+    if ! grep -q "\`$key\`" "$reg"; then
+      printf '\xe2\x9a\xa0 workspace key %s is not in %s: plans name repos by their registry key.\n' "'$key'" "$reg" >&2
+      return 1
+    fi
+  done
+  printf 'workspace=%s key=%s\n' "$ws" "$key"
+}
+
+# The workspace feature directory of a slice ticket: specs/NNN-*/.
+wf_spec_dir() {
+  local n ws d found="" count=0
+  n="$(wf_slice_number "${1:-}")" || return 1
+  ws="$(wf_workspace_root)" || return 1
+  for d in "$ws"/specs/"$n"-*/; do
+    [ -d "$d" ] || continue
+    found="${d%/}"; count=$((count + 1))
+  done
+  if [ "$count" -ne 1 ]; then
+    [ "$count" -eq 0 ] && printf '\xe2\x9a\xa0 no feature %s in %s/specs/: specify it in the workspace first.\n' "$n" "$ws" >&2
+    [ "$count" -gt 1 ] && printf '\xe2\x9a\xa0 more than one feature numbered %s in %s/specs/.\n' "$n" "$ws" >&2
+    return 1
+  fi
+  printf '%s' "$found"
+}
+
+# One slice's section of a workspace document: the heading "Slice …" that names
+# the ticket (`001-fe`), down to the next heading of the same or a higher level.
+# Falls back to a Slice heading naming the key alone (`fe`).
+wf_slice_section() {
+  local file="$1" t="$2" key="$3"
+  [ -f "$file" ] || return 1
+  awk -v t="\`$t\`" -v k="\`$key\`" '
+    function lvl(s) { match(s, /^#+/); return RLENGTH }
+    { lines[NR] = $0 }
+    END {
+      for (pass = 1; pass <= 2 && !start; pass++)
+        for (i = 1; i <= NR; i++)
+          if (lines[i] ~ /^#+ Slice/ && index(lines[i], pass == 1 ? t : k)) { start = i; break }
+      if (!start) exit 1
+      L = lvl(lines[start])
+      for (i = start; i <= NR; i++) {
+        if (i > start && lines[i] ~ /^#+ / && lvl(lines[i]) <= L) break
+        print lines[i]
+      }
+    }' "$file"
+}
+
+# Everything a slice ticket needs from the workspace, ready to read: where the
+# spec is, the slice of plan.md and the slice of tasks.md.
+wf_slice() {
+  local t d key plan tasks
+  t="${1:-}"; [ -n "$t" ] || t="$(wf_ticket)" || return 1
+  d="$(wf_spec_dir "$t")" || return 1
+  key="$(wf_workspace_key)"
+  plan="$d/plan.md"; tasks="$d/tasks.md"
+  printf 'spec_dir=%s\nspec=%s\n' "$d" "$d/spec.md"
+  printf '\n===== plan.md — slice %s =====\n' "$t"
+  wf_slice_section "$plan" "$t" "$key" || printf '(plan.md has no slice for %s%s)\n' "$t" "$([ -f "$plan" ] || echo ': no plan.md yet')"
+  printf '\n===== tasks.md — slice %s =====\n' "$t"
+  wf_slice_section "$tasks" "$t" "$key" || printf '(tasks.md has no slice for %s%s)\n' "$t" "$([ -f "$tasks" ] || echo ': no tasks.md yet')"
+}
+
+# The slice's row number in the plan (the N of "Slice N").
+wf_slice_index() {
+  local t d
+  t="${1:-}"; [ -n "$t" ] || t="$(wf_ticket)" || return 1
+  d="$(wf_spec_dir "$t" 2>/dev/null)" || return 1
+  wf_slice_section "$d/plan.md" "$t" "$(wf_workspace_key)" 2>/dev/null | head -1 |
+    grep -oE 'Slice [0-9]+' | grep -oE '[0-9]+'
+}
+
+# The state of slice N in the plan's "## Delivery tracking" table (last column).
+wf_delivery_state() {
+  local plan="$1" n="$2"
+  awk -v n="$n" '
+    /^## Delivery tracking/ { s = 1; next }
+    /^## / { s = 0 }
+    s && /^\|/ {
+      c = split($0, f, "|"); x = f[2]; gsub(/[[:space:]]/, "", x)
+      if (x == n) { st = f[c - 1]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", st); print st; exit }
+    }' "$plan"
+}
+
+# The slices this one depends on that the plan does not record as merged.
+# Prints one line per pending slice; exits 1 when there is any.
+wf_slice_deps() {
+  local t d plan deps n st out=""
+  t="${1:-}"; [ -n "$t" ] || t="$(wf_ticket)" || return 0
+  d="$(wf_spec_dir "$t" 2>/dev/null)" || return 0
+  plan="$d/plan.md"
+  deps="$(wf_slice_section "$plan" "$t" "$(wf_workspace_key)" 2>/dev/null |
+    grep -iE '\*\*Depends on\*\*' | grep -oiE 'slice [0-9]+' | grep -oE '[0-9]+' | sort -u)"
+  for n in $deps; do
+    st="$(wf_delivery_state "$plan" "$n")"
+    printf '%s' "$st" | tr '[:upper:]' '[:lower:]' | grep -qE '^merged' && continue
+    out="${out}slice $n (${st:-no row in Delivery tracking})
+"
+  done
+  [ -n "$out" ] || return 0
+  printf '%s' "$out"
+  return 1
+}
+
+# Is the feature's spec on the workspace's main line? The workspace rule is to
+# merge the spec before slice 1 starts, so every repo builds from the same one.
+# Prints the main branch's name and exits 1 when it is not there yet.
+wf_spec_merged() {
+  local d ws rel b
+  d="$(wf_spec_dir "${1:-}" 2>/dev/null)" || return 0
+  ws="$(wf_workspace_root)" || return 0
+  rel="${d#"$ws"/}"
+  for b in main master; do
+    git -C "$ws" rev-parse --verify -q "$b" >/dev/null 2>&1 || continue
+    [ -n "$(git -C "$ws" ls-tree "$b" -- "$rel/plan.md" 2>/dev/null)" ] && return 0
+    printf '%s' "$b"; return 1
+  done
+  return 0
 }
 
 # Resolves a ticket's commits from git rather than from a stored hash. Hashes
@@ -741,11 +930,28 @@ wf_tracker_status() {
 wf_tracker_notice() {
   local ev="${1:-}" t st done
   case " $WF_TRACKER_EVENTS " in *" $ev "*) ;; *) echo "wf-lib: unknown tracker event '$ev' (valid: $WF_TRACKER_EVENTS)" >&2; return 1 ;; esac
-  [ "$(wf_config '.tracker.kind')" = "none" ] && return 0
   t="$(wf_ticket)" || return 0
   case "$t" in QUICK-*) return 0 ;; esac
   done="$(wf_state ".tracker[\"$ev\"]" 2>/dev/null)"
   [ -n "$done" ] && return 0
+  # A workspace slice is tracked in its feature's plan, not in a tracker: its
+  # ticket (001-fe) is no tracker key, and the plan's Delivery tracking is what
+  # the other slices and the end-to-end check read.
+  if wf_slice_number "$t" >/dev/null; then
+    local d n row
+    d="$(wf_spec_dir "$t" 2>/dev/null)" || return 0
+    n="$(wf_slice_index "$t")"; row="${n:+slice $n}"
+    case "$ev" in
+      start)    st="in progress" ;;
+      review)   st="in review — with the MR link" ;;
+      merged)   st="merged" ;;
+      *)        return 0 ;;
+    esac
+    printf '\xf0\x9f\x93\x8c Set %s to "%s" in %s/plan.md → Delivery tracking (workspace repo: commit it there), then record it:\n   wf-lib.sh tracker-done %s\n' \
+      "${row:-the $t row}" "$st" "$d" "$ev"
+    return 0
+  fi
+  [ "$(wf_config '.tracker.kind')" = "none" ] && return 0
   st="$(wf_tracker_status "$ev")"
   if [ -n "$st" ]; then
     printf '\xf0\x9f\x93\x8c Move %s to "%s" in the tracker now (tracker.transitions.%s), then record it:\n   wf-lib.sh tracker-done %s\n' "$t" "$st" "$ev" "$ev"
@@ -794,7 +1000,20 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       # The code starts here: the tracker should say so. On stderr, so the
       # stage name stays the only thing on stdout.
       case "$2" in quick|implement) wf_tracker_notice start >&2 ;; esac
+      # A slice that builds on another slice's contract should start once that
+      # one is merged. Warns, never blocks: the plan's table may simply be stale.
+      pending=""
+      [ "$2" = "implement" ] && { pending="$(wf_slice_deps)" || true; }
+      if [ -n "$pending" ]; then
+        printf '\xe2\x9a\xa0 %s depends on slices the plan does not record as merged:\n%s   Check Delivery tracking before building on their contracts.\n' \
+          "$(wf_ticket)" "$(printf '%s' "$pending" | sed 's/^/   - /')" >&2
+      fi
       ;;
+    workspace)   wf_workspace_root ;;
+    workspace-check) wf_workspace_check ;;
+    spec-dir)    wf_spec_dir "${2:-}" ;;
+    slice)       wf_slice "${2:-}" ;;
+    slice-deps)  wf_slice_deps "${2:-}" ;;
     tracker-notice) wf_tracker_notice "${2:-}" ;;
     tracker-done)   wf_tracker_done "${2:-}" ;;
     version-notice) wf_version_notice ;;
@@ -834,9 +1053,19 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       # A broken related_projects path has to surface at startup, not three
       # stages later when a cross-repo claim is already in a document.
       wf_related_projects_check || true
+      wf_workspace_check || true
+      # A workspace slice: say where its spec is, and whether it is merged.
+      if wf_slice_number "$t" >/dev/null; then
+        if sd="$(wf_spec_dir "$t")"; then
+          printf 'slice=%s\nspec_dir=%s\n' "$(wf_slice_index "$t")" "$sd"
+          if mb="$(wf_spec_merged "$t")"; then :; else
+            printf '\xe2\x9a\xa0 the spec of %s is not on %s of the workspace yet. Merge it before building the slice, so every repo builds from the same spec.\n' "$t" "$mb" >&2
+          fi
+        fi
+      fi
       ;;
     *)
-      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|worktree [ticket]|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|commits [ticket]|related-check|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
+      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|worktree [ticket]|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
       exit 1 ;;
   esac
 fi

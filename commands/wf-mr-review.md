@@ -234,6 +234,9 @@ same endpoint differently.
 Read:
 - `{workflowDir}/plan.md` → context of what was implemented
 - `{workflowDir}/refinement-summary.md` → acceptance criteria
+- For a workspace slice (`context` prints `slice=`): `wf-lib.sh slice` → the slice's FRs, tasks and
+  the contract rows it implements; the MR is checked against them as well as against `plan.md`,
+  and work that belongs to another repo's slice is a finding
 - `{workflowDir}/quick.md`, for a `/wf-quick` ticket → its *Root cause*, *Fix* and *Expected behaviour* stand in for the plan and the acceptance criteria
 - `CLAUDE.md` or `README.md` → stack and conventions
 - `.claude/workflow/config.json` → the project's stack

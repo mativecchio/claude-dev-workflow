@@ -119,6 +119,14 @@ a test.
 ### 6. Verify contracts with related projects (if applicable)
 If the plan touches state, storage, or a contract that another project listed in `related_projects` (config.json) also reads/writes — e.g. shared sessionStorage, a field another repo also persists, an endpoint consumed by another frontend — **don't assume the behavior**: if that project has a local `path`, use Grep/Read to inspect its real source code (how it writes/reads that structure: merge or replace, which types, which format) before designing the solution. Treat the external project as a black box only if its `path` doesn't exist on disk or isn't accessible. Record in the plan what was confirmed this way (with file:line from the external repo) or what remains an unverified risk.
 
+**A workspace slice** (`context` prints `slice=` and `spec_dir=`): the workspace plan already
+decided the cross-repo part. Run `wf-lib.sh slice` and read the plan's *Contracts* table. The
+contract changes, their owner and the merge order are settled there: this plan implements them
+for this repo, citing the row it implements, and does not redesign them. The slice's *Approach*
+and *Files likely touched* are the starting point — verify them against the code, and when the
+code says otherwise, record the deviation in the plan and tell the user it has to go back to the
+workspace spec. If this slice owns a contract, the plan includes updating its definition document.
+
 Before assuming a risk is "can't be confirmed, it's an external repo", run something like:
 ```bash
 grep -rln "<relevant key or symbol>" <path of the related_project>
