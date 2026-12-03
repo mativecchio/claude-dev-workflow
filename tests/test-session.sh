@@ -40,6 +40,13 @@ eq "the global ticket_pattern applies"      ""      "$(bash "$S" ticket "$SB/.wo
 mkdir -p "$SB/app/.claude/workflow"; echo '{"ticket_pattern":"MA-[0-9]+"}' > "$SB/app/.claude/workflow/config.json"
 eq "the project's pattern wins"             "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
 rm -f "$WF_HOME/config.json"
+# A repo of a workspace on a feature branch: the slice ticket.
+git init -q -b develop "$SB/fe"
+git -C "$SB/fe" -c user.email=t@t.t -c user.name=t commit -q --allow-empty -m base
+git -C "$SB/fe" checkout -q -b 001-upload
+eq "a feature branch outside a workspace: none" "" "$(bash "$S" ticket "$SB/fe")"
+mkdir -p "$SB/fe/.claude/workflow"; echo '{"workspace":{"path":"..","key":"fe"}}' > "$SB/fe/.claude/workflow/config.json"
+eq "in a workspace, the slice ticket"        "001-FE" "$(bash "$S" ticket "$SB/fe")"
 
 echo "═══ bind / allow ═══"
 export CLAUDE_CODE_SESSION_ID=s1

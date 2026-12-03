@@ -695,6 +695,95 @@ jq '.tracker.kind="none"' .claude/workflow/config.json > t && mv t .claude/workf
 eq  "tracker.kind none silences it" "" "$(bash "$S/wf-lib.sh" tracker-notice review)"
 cd /; rm -rf "$TK"
 
+echo "═══ workspace slices ═══"
+WS="$(mktemp -d)"; cd "$WS" || exit 1; WS="$(pwd -P)"
+git init -q -b main .; git config user.email t@t.t; git config user.name t
+mkdir -p .specify/memory specs/001-upload repos
+printf '| Key | Repo |\n|---|---|\n| `api` | api |\n| `fe` | fe |\n' > .specify/memory/registry.md
+echo "# Spec: upload" > specs/001-upload/spec.md
+cat > specs/001-upload/plan.md << 'EOF2'
+# Implementation Plan: upload
+
+## Slices
+
+### Slice 1 — `api` padelvision-api · wf ticket `001-api`
+
+- **Goal**: endpoint
+- **Depends on**: none
+
+### Slice 2 — `fe` padelvision-fe · wf ticket `001-fe`
+
+- **Goal**: screen
+- **Depends on**: Slice 1 merged
+
+## End-to-end verification
+
+1. upload
+
+## Delivery tracking
+
+| Slice | Repo | Branch | MR | State |
+|---|---|---|---|---|
+| 1 | api | `001-upload` | | in progress |
+| 2 | fe | `001-upload` | | not started |
+EOF2
+cat > specs/001-upload/tasks.md << 'EOF2'
+# Tasks
+
+## Slice 1 — `api` padelvision-api · branch `001-upload` · wf ticket `001-api`
+
+- [ ] T001 api: route
+
+## Slice 2 — `fe` padelvision-fe · branch `001-upload` · wf ticket `001-fe`
+
+- [ ] T010 fe: screen
+
+## End-to-end
+EOF2
+printf 'repos/\n' > .gitignore
+git add -A >/dev/null; git commit -qm "registry"
+# The fe repo, inside the workspace as repos/fe.
+FE="$WS/repos/fe"; mkdir -p "$FE"; cd "$FE" || exit 1
+git init -q -b develop .; git config user.email t@t.t; git config user.name t
+mkdir -p .claude/workflow; echo x > a; git add a; git commit -qm base
+echo '{ "base_branch": "develop", "tracker": { "transitions": { "start": "In Progress" } } }' > .claude/workflow/config.json
+git checkout -qb 001-upload
+
+bash "$S/wf-lib.sh" ticket >/dev/null 2>&1; eq "without a workspace, 001-upload names no ticket" "1" "$?"
+jq '.workspace={"path":"../..","key":"fe"}' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "in a workspace the feature branch names the slice ticket" "001-fe" "$(bash "$S/wf-lib.sh" ticket)"
+eq  "flagged as slice" "slice" "$(bash "$S/wf-lib.sh" ticket-source)"
+eq  "workspace resolves relative to the main checkout" "$WS" "$(bash "$S/wf-lib.sh" workspace)"
+eq  "workspace-check passes" "workspace=$WS key=fe" "$(bash "$S/wf-lib.sh" workspace-check 2>&1)"
+eq  "spec-dir finds the feature by number" "$WS/specs/001-upload" "$(bash "$S/wf-lib.sh" spec-dir)"
+OUT="$(bash "$S/wf-lib.sh" slice)"
+has "slice gives the plan's slice of this repo" "Goal\*\*: screen" "$OUT"
+has "and its tasks" "T010 fe: screen" "$OUT"
+if printf '%s' "$OUT" | grep -qE "T001|Goal\*\*: endpoint|End-to-end"; then bad "and nothing of the other slices" "no api slice" "$OUT"; else ok "and nothing of the other slices"; fi
+eq  "slice-deps lists the unmerged dependency" "slice 1 (in progress)" "$(bash "$S/wf-lib.sh" slice-deps)"
+has "entering implement warns about it" "depends on slices the plan does not record as merged" "$(bash "$S/wf-lib.sh" enter-stage implement 2>&1 >/dev/null)"
+OUT="$(bash "$S/wf-lib.sh" tracker-notice review)"
+has "a slice records its MR in the plan" "slice 2.*Delivery tracking" "$OUT"
+if printf '%s' "$OUT" | grep -q "tracker now"; then bad "and never asks for a tracker move" "no tracker" "$OUT"; else ok "and never asks for a tracker move"; fi
+eq  "deployed has no delivery step" "" "$(bash "$S/wf-lib.sh" tracker-notice deployed)"
+bash "$S/wf-lib.sh" tracker-done review
+eq  "a recorded delivery step stops asking" "" "$(bash "$S/wf-lib.sh" tracker-notice review)"
+OUT="$(bash "$S/wf-lib.sh" context 2>&1)"
+has "context names the slice" "slice=2" "$OUT"
+has "and its spec dir" "spec_dir=$WS/specs/001-upload" "$OUT"
+if printf '%s' "$OUT" | grep -q "not on main"; then bad "a merged spec raises no warning" "no warning" "$OUT"; else ok "a merged spec raises no warning"; fi
+sed -i.bak 's/| in progress |/| merged |/' "$WS/specs/001-upload/plan.md"
+eq  "a merged dependency is no longer listed" "" "$(bash "$S/wf-lib.sh" slice-deps)"
+mkdir -p "$WS/specs/002-live"; printf '### Slice 1 — `fe` · wf ticket `002-fe`\n- **Depends on**: none\n' > "$WS/specs/002-live/plan.md"
+has "an unmerged spec is flagged" "not on main of the workspace" "$(bash "$S/wf-lib.sh" context 002-fe 2>&1)"
+bash "$S/wf-lib.sh" spec-dir 003-fe >/dev/null 2>&1; eq "a feature not specified yet has no spec dir" "1" "$?"
+eq  "a ticket of another repo is not this repo's slice" "" "$(bash "$S/wf-lib.sh" spec-dir 001-api 2>/dev/null)"
+jq '.workspace.key="web"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+has "a key the registry does not know is refused" "not in .*registry.md" "$(bash "$S/wf-lib.sh" workspace-check 2>&1)"
+jq '.workspace.path="../nowhere"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+has "a workspace path that does not resolve is refused" "DOES NOT RESOLVE" "$(bash "$S/wf-lib.sh" workspace-check 2>&1)"
+cd /; rm -rf "$WS"
+
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
 cd /; rm -rf "$SB" "$NOWF" /tmp/wf-good.json

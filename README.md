@@ -202,6 +202,8 @@ Create `.claude/workflow/config.json` at the project root:
 
 The commands read this file to adapt the DoD, know about related projects and understand the stack. `/wf-init` generates it by detecting all of this from the project.
 
+**`workspace`** — for a repo that is part of a multi-repo feature workspace (a Spec Kit repo that specifies features across repos and splits each into one slice per repo): `{"path": "../..", "key": "fe"}`, the workspace's path and this repo's key in its registry. The feature branch `001-name` then resolves to the slice ticket `001-fe`, `/wf-refine` starts from that slice of the workspace plan, and the plan's *Delivery tracking* takes the tracker's place. See `docs/architecture.md` → *Workspaces*.
+
 `/wf-init` also offers to generate an **`AGENTS.md`** at the root. It isn't redundant with `config.json`: the latter is this system's format, while `AGENTS.md` is the one other tools read (Cursor, Codex, Copilot). The commands come from `checks`, so both files point at the same real commands.
 
 **`checks` vs `dod_checklist`.** Every DoD item that can be expressed as a command should live in `checks`. `/wf-validate` runs them **before** launching an agent: if the linter fails, there's no point spending an agent to opine on the same thing, with a chance of a false positive on top. `dod_checklist` is left for what genuinely requires judgment.

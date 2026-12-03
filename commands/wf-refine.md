@@ -16,8 +16,10 @@ so `context` — which is where every later stage gets the same notice — is no
 Silence means the installation is current.
 
 Detect the ticket ID in this order (`~/.claude/workflow/guides/ticket-resolution.md`):
-1. `$ARGUMENTS` — if it contains a pattern like `BC-1234`, `PROJ-99`, use it
-2. `~/.claude/scripts/wf-lib.sh ticket` — from the branch, or the ticket that records it; when
+1. `$ARGUMENTS` — if it contains a pattern like `BC-1234`, `PROJ-99`, or a workspace slice ticket
+   `001-fe` (number + this repo's `workspace.key`), use it
+2. `~/.claude/scripts/wf-lib.sh ticket` — from the branch, or the ticket that records it; in a
+   workspace repo the feature branch `001-name` gives the slice ticket `001-<key>`; when
    `wf-lib.sh ticket-source` says `pointer`, confirm it with the user
 3. If it's found in neither → **ask before continuing**: "What's the ticket number? (e.g. BC-1234)"
 
@@ -67,9 +69,37 @@ Read quickly so you don't ask what you can already infer:
 - If there's a ticket ID in `$ARGUMENTS`, try to infer context from the name
 - `{workflowDir}/quick.md`, if the ticket escalated from `/wf-quick` → its problem, root cause and the reason it escalated are already settled; start from them and ask only what they leave open
 
+### Step 1b — A workspace slice starts from its spec, not from scratch
+
+When the repo's config has `workspace` and the ticket is one of its slices (`001-fe`):
+
+```bash
+~/.claude/scripts/wf-lib.sh slice     # spec_dir, then this repo's slice of plan.md and tasks.md
+```
+
+The feature was already specified, clarified and planned in the workspace, across every repo it
+touches. Do not refine it again:
+
+- Read `spec.md` in full (the user stories, FRs and success criteria are the acceptance criteria)
+  and the slice printed above. Do not read the other repos' slices beyond what this one's
+  *Depends on* and *Contracts* name.
+- Write `refinement-summary.md` from them: *Objective* from the slice's goal, *Acceptance criteria*
+  from the FRs the slice covers (keep their ids, `FR-003: …`), *Dependencies* from *Depends on*
+  and the contracts, *Breaking changes* from the plan's Contracts table. Add a line at the top:
+  `Source: <spec_dir> — slice N (<ticket>)`.
+- Ask only what the spec leaves open **for this repo**: the edge-case situations of Step 3 that
+  the spec does not answer for this slice's flows, and the DoD (Step 4). Never re-ask what the
+  spec settles; if this repo's code shows the spec is wrong, say so and point at the workspace —
+  the fix belongs in the spec, so every slice sees it.
+- Record where it came from: `wf-lib.sh set-state spec_dir '"<spec_dir>"'`.
+
+If `context` warns that the spec is not merged into the workspace's main branch, tell the user
+before going on: every repo must build from the same spec. If `slice` finds no feature or no slice
+for this ticket, stop — the plan has to be written in the workspace first (`/speckit-plan`).
+
 ## Step 2 — Understand the initial request
 
-Read `$ARGUMENTS`. If it's a Jira ticket ID, ask the user to describe it briefly (or use `/wf-jira` to fetch the ticket if MCP is available).
+Skip to Step 4 when Step 1b applied. Read `$ARGUMENTS`. If it's a Jira ticket ID, ask the user to describe it briefly (or use `/wf-jira` to fetch the ticket if MCP is available).
 
 ## Step 3 — Ask questions one at a time
 
@@ -165,5 +195,8 @@ BASE=$(~/.claude/scripts/wf-lib.sh base)
   ```
   
 - If already on a branch containing the ticketId → don't suggest anything.
+- **A workspace slice** uses the feature's branch, the same in every repo: the spec directory's
+  name (`specs/001-upload/` → `001-upload`), cut from `$BASE`. Suggest
+  `git checkout -b 001-upload $BASE` instead, and record it the same way.
 
 Suggest: "Next step: `/wf-analyze` for the technical analysis." Remind the user they can run `/wf-refine BC-XXXX` to switch the active ticket without losing the previous one's artifacts.

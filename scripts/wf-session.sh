@@ -94,9 +94,25 @@ ws_ticket_of() {
   if [ -z "$key" ]; then
     branch="$(git -C "$top" branch --show-current 2>/dev/null)"
     key="$(ws_key "$branch" "$pat")"
+    # A repo of a workspace on a feature branch (001-upload): the slice ticket
+    # 001-<key>, as wf-lib.sh names it — the branch is the same in every repo.
+    [ -z "$key" ] && key="$(ws_slice_of "$top" "$branch")"
   fi
   [ -n "$key" ] || return 1
   printf '%s' "$key"
+}
+
+ws_slice_of() {  # ws_slice_of <toplevel> <branch>
+  local common main wskey num
+  have_jq || return 1
+  num="$(printf '%s' "$2" | grep -oE '^[0-9]{3,}-' | head -1)"
+  [ -n "$num" ] || return 1
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  case "$common" in */.git) main="${common%/.git}" ;; *) return 1 ;; esac
+  wskey="$(jq -r '.workspace.key // empty' "$main/.claude/workflow/config.json" 2>/dev/null)"
+  [ -n "$wskey" ] || return 1
+  # Upper case, like every ticket here: bind, allow and wait compare upper case.
+  printf '%s%s' "$num" "$wskey" | tr '[:lower:]' '[:upper:]'
 }
 
 ws_session_id() { printf '%s' "${WF_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}"; }

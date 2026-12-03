@@ -108,6 +108,11 @@ of the plan it is about.
 ### Contracts with related projects
 - If the plan touches state/storage/a contract shared with some `related_project` (config.json), does the plan document what was verified against that project's real source code (file:line), or does it assume the behavior without having reviewed it?
 - If the `related_project` has a local `path` and the plan treats it as "can't be confirmed, it's external" without having grepped that path, flag it as a finding — the path exists and is verifiable, it isn't a real black box.
+- **A workspace slice** (`state.spec_dir` is set; `wf-lib.sh slice` prints it): does the plan
+  cover every FR and task of this repo's slice, implement the contract rows of the workspace plan
+  as written (same fields, same owner), and stay inside the slice — no work that belongs to
+  another repo's slice? A deviation from the workspace plan that is not recorded as one, with the
+  reason, is 🔴: the other slices are being built against the workspace version.
 - Did the plan cross-reference `~/.claude/workflow/flow-history.json` looking for previous bugs at the same integration point? **This check only applies if the file has non-empty `entries`.** If the array is empty — its default state until Phase 4 populates it — it isn't a finding: there's no history to ignore. Flag it only when an entry exists with the same `related_project` in `key_findings`/`anomalies` and the plan doesn't mention it.
 
 ## Classify findings
