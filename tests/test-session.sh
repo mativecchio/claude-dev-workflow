@@ -1,0 +1,118 @@
+#!/bin/bash
+#
+# Validates wf-session.sh and hooks/wf-session-guard.sh against temporary
+# repositories and a temporary WF_HOME. It touches no real project or session.
+#
+# Usage:  ./tests/test-session.sh
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+S="$REPO/scripts/wf-session.sh"
+H="$REPO/hooks/wf-session-guard.sh"
+SB="$(mktemp -d)"; SB="$(cd "$SB" && pwd -P)"
+export WF_HOME="$SB/wfhome" HOME="$SB/home"
+mkdir -p "$WF_HOME" "$HOME"
+unset CLAUDE_CODE_SESSION_ID WF_SESSION_ID WF_TICKET_PATTERN WF_SESSION_GUARD
+PASS=0; FAIL=0
+ok()  { echo "  ✅ $1"; PASS=$((PASS+1)); }
+bad() { echo "  ❌ $1 — got: '$3', expected: '$2'"; FAIL=$((FAIL+1)); }
+eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "$2" "$3"; fi; }
+has() { if printf '%s' "$3" | grep -q -- "$2"; then ok "$1"; else bad "$1" "contains $2" "$3"; fi; }
+hasnt() { if printf '%s' "$3" | grep -q -- "$2"; then bad "$1" "no $2" "$3"; else ok "$1"; fi; }
+
+# A main clone and worktrees laid out as ~/x/.worktrees/<ticket>/<repo>.
+git init -q -b develop "$SB/app"
+git -C "$SB/app" -c user.email=t@t.t -c user.name=t commit -q --allow-empty -m base
+git -C "$SB/app" worktree add -q -b ma-12-ma-15-cart "$SB/.worktrees/ma-12/app"
+git -C "$SB/app" worktree add -q -b fix/ma-30-typo "$SB/.worktrees/plain"
+git -C "$SB/app" worktree add -q -b ma-40-x "$SB/.worktrees/MA-40/app"
+mkdir -p "$SB/.worktrees/ma-12/app/src/utf-8"
+
+echo "═══ ticket ═══"
+eq "from the worktree's folder, upper case" "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+eq "parent, not the subtask in the branch"  "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app/src")"
+eq "folders inside the repo are not read"   "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app/src/utf-8")"
+eq "a file that does not exist yet"         "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app/src/new/file.ts")"
+eq "from the branch when the path has none" "MA-30" "$(bash "$S" ticket "$SB/.worktrees/plain")"
+eq "main clone on its default branch: none" ""      "$(bash "$S" ticket "$SB/app")"
+eq "outside git: none"                      ""      "$(bash "$S" ticket "$SB")"
+echo '{"ticket_pattern":"ZZ-[0-9]+"}' > "$WF_HOME/config.json"
+eq "the global ticket_pattern applies"      ""      "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+mkdir -p "$SB/app/.claude/workflow"; echo '{"ticket_pattern":"MA-[0-9]+"}' > "$SB/app/.claude/workflow/config.json"
+eq "the project's pattern wins"             "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+rm -f "$WF_HOME/config.json"
+
+echo "═══ bind / allow ═══"
+export CLAUDE_CODE_SESSION_ID=s1
+has "whoami before binding" "ticket: none" "$(bash "$S" whoami)"
+bash "$S" bind ma-12 >/dev/null
+eq "bind upper-cases" "MA-12" "$(jq -r .ticket "$WF_HOME/sessions/s1.json")"
+bash "$S" allow ma-30 >/dev/null; bash "$S" allow MA-30 >/dev/null
+eq "allow adds once" '["MA-30"]' "$(jq -c .also "$WF_HOME/sessions/s1.json")"
+unset CLAUDE_CODE_SESSION_ID
+
+echo "═══ waits ═══"
+cd "$SB/.worktrees/ma-12/app" || exit 1
+OUT="$(bash "$S" wait ma-40 "the endpoint merged" --session MA-12)"
+has "wait queues for the checkout's ticket" "#1 queued: MA-12 waits on MA-40" "$OUT"
+eq  "a ticket cannot wait on itself" "1" "$(bash "$S" wait MA-12 x >/dev/null 2>&1; echo $?)"
+has "waiting lists it" "MA-12 waits on MA-40: the endpoint merged" "$(bash "$S" waiting MA-40)"
+eq  "nothing waits on MA-12" "" "$(bash "$S" waiting MA-12)"
+OUT="$(bash "$S" done 1 "merged in !7")"
+has "done says whom to tell" 'SendMessage to "MA-12"' "$OUT"
+eq  "done closes it" "" "$(bash "$S" waits)"
+eq  "the note is kept" "merged in !7" "$(jq -r '.[0].note' "$WF_HOME/waits.json")"
+cd "$SB" || exit 1
+
+echo "═══ statusline ═══"
+sl() { printf '{"session_id":"%s","workspace":{"current_dir":"%s"}%s}' "$1" "$2" "${3:-}" | bash "$S" statusline; }
+has   "shows the ticket"            "MA-12"      "$(sl nobody "$SB/.worktrees/ma-12/app")"
+has   "shows the repo and branch"   "app"        "$(sl nobody "$SB/.worktrees/ma-12/app")"
+has   "no ticket in the main clone" "no ticket"  "$(sl nobody "$SB/app")"
+has   "warns in another ticket's checkout" "this checkout is MA-40" "$(sl s1 "$SB/.worktrees/MA-40/app")"
+has   "suggests the name"           "/rename MA-12" "$(sl s1 "$SB/.worktrees/ma-12/app" ',"session_name":"specs-04"')"
+hasnt "quiet when named right"      "/rename"    "$(sl s1 "$SB/.worktrees/ma-12/app" ',"session_name":"ma-12"')"
+CLAUDE_CODE_SESSION_ID=s9 bash "$S" wait MA-12 "a fix" --for MA-40 >/dev/null
+has   "says who waits on this"      "MA-40 waits on this" "$(sl s1 "$SB/.worktrees/ma-12/app")"
+has   "says what this waits on"     "waits on MA-12" "$(sl x "$SB/.worktrees/MA-40/app")"
+echo 'cat >/dev/null; echo from-the-ide' > "$WF_HOME/statusline-chain"
+has   "a previous status line still runs" "from-the-ide" "$(sl nobody "$SB/app")"
+rm -f "$WF_HOME/statusline-chain"
+eq    "same colour every time"      "$(sl nobody "$SB/.worktrees/ma-12/app")" "$(sl nobody "$SB/.worktrees/ma-12/app")"
+
+echo "═══ guard ═══"
+hook() { bash "$H"; }
+edit() { printf '{"session_id":"%s","hook_event_name":"PreToolUse","cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$1" "$2" "$3" | hook; }
+bashc() { jq -cn --arg s "$1" --arg c "$2" --arg cmd "$3" '{session_id:$s,hook_event_name:"PreToolUse",cwd:$c,tool_name:"Bash",tool_input:{command:$cmd}}' | hook; }
+
+eq  "edit outside any ticket: silent, unbound" "" "$(edit g1 "$SB/app" "$SB/app/a.txt")"
+[ -f "$WF_HOME/sessions/g1.json" ] && bad "no binding outside a ticket" "no file" "file" || ok "no binding outside a ticket"
+eq  "first change binds silently" "" "$(edit g1 "$SB/app" "$SB/.worktrees/ma-12/app/a.ts")"
+eq  "bound to the file's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/sessions/g1.json")"
+eq  "same ticket: silent" "" "$(edit g1 "$SB/app" "$SB/.worktrees/ma-12/app/b.ts")"
+OUT="$(edit g1 "$SB/app" "$SB/.worktrees/MA-40/app/c.ts")"
+eq  "another ticket: asks" "ask" "$(printf '%s' "$OUT" | jq -r .hookSpecificOutput.permissionDecision)"
+has "and says how to hand it over" "wf-session.sh wait MA-40" "$OUT"
+has "the crossing is recorded" "session_cross" "$(cat "$WF_HOME/events.jsonl")"
+eq  "reading another ticket in Bash: silent" "" "$(bashc g1 "$SB/app" "cd $SB/.worktrees/MA-40/app && git log -1 2>/dev/null")"
+has "git commit after cd into it: asks" "ask" "$(bashc g1 "$SB/app" "cd $SB/.worktrees/MA-40/app && git commit -m x")"
+has "git -C into it: asks"   "ask" "$(bashc g1 "$SB/app" "git -C $SB/.worktrees/MA-40/app push")"
+has "sed -i run there: asks" "ask" "$(bashc g1 "$SB/.worktrees/MA-40/app" "sed -i s/a/b/ f")"
+eq  "a write in its own checkout: silent" "" "$(bashc g1 "$SB/.worktrees/ma-12/app" "git commit -m x")"
+WF_SESSION_ID=g1 bash "$S" allow MA-40 >/dev/null
+eq  "allowed after the user agreed: silent" "" "$(edit g1 "$SB/app" "$SB/.worktrees/MA-40/app/c.ts")"
+eq  "observe only records" "" "$(WF_SESSION_GUARD=observe edit g1 "$SB/app" "$SB/.worktrees/plain/d.ts")"
+eq  "off does nothing" "" "$(WF_SESSION_GUARD=off edit g1 "$SB/app" "$SB/.worktrees/plain/d.ts")"
+eq  "no session id: silent" "" "$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$SB/.worktrees/plain/d.ts" | hook)"
+eq  "garbage input: silent, exit 0" "0" "$(printf 'nope' | hook >/dev/null 2>&1; echo $?)"
+
+echo "═══ session title ═══"
+prompt() { printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"hi"}' "$1" "$SB" | hook; }
+eq  "names the session after its ticket" "MA-12" "$(prompt g1 | jq -r .hookSpecificOutput.sessionTitle)"
+eq  "only once" "" "$(prompt g1)"
+eq  "an unbound session is left alone" "" "$(prompt nobody)"
+
+git -C "$SB/app" worktree prune 2>/dev/null
+rm -rf "$SB"
+echo "═══════════════════════════"
+echo "  ✅ $PASS   ❌ $FAIL"
+[ "$FAIL" -eq 0 ]
