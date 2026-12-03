@@ -286,10 +286,38 @@ cmd_statusline() {
   # goes on the next line.
   local chain="$WF_HOME/statusline-chain" more
   if [ -s "$chain" ]; then
-    more="$(printf '%s' "$input" | timeout 3 sh -c "$(cat "$chain")" 2>/dev/null)"
+    more="$(ws_with_timeout 3 "$(cat "$chain")" "$input" 2>/dev/null)"
     [ -n "$more" ] && printf '%s\n' "$more"
   fi
   return 0
+}
+
+# Runs a shell command with the given input, killed after <secs>. macOS ships
+# no `timeout`: calling it failed in silence and the previous status line
+# (context, 5h and weekly usage) never showed. Uses timeout or gtimeout when
+# installed, else a background sleeper that kills the command.
+ws_with_timeout() {  # ws_with_timeout <secs> <command> <input>
+  local secs="$1" cmd="$2" in="$3" t pid rc
+  for t in timeout gtimeout; do
+    if command -v "$t" >/dev/null 2>&1; then
+      printf '%s' "$in" | "$t" "$secs" sh -c "$cmd"; return
+    fi
+  done
+  # Job control (set -m) puts the command in a process group of its own, so the
+  # sleeper kills it with everything it started: killing sh alone left its
+  # children holding stdout, and the caller's $( ) waited for them anyway. The
+  # input comes by redirection, not a pipe, so sh leads its group (in a pipe the
+  # group is printf's); the sleeper's stdout goes to /dev/null so $( ) does not
+  # wait for it either.
+  (
+    set -m
+    sh -c "$cmd" <<< "$in" &
+    pid=$!
+    ( sleep "$secs"; kill -TERM -- "-$pid" 2>/dev/null ) >/dev/null 2>&1 &
+    wait "$pid"; rc=$?
+    kill $! 2>/dev/null
+    exit "$rc"
+  )
 }
 
 # ── main ──────────────────────────────────────────────────────────────────────
