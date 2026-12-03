@@ -308,6 +308,7 @@ Slash commands are available for the full development cycle. Use them whenever t
 |---|---|
 | `/wf` | Orchestrator — detects the stage and routes |
 | `/wf-init` | Initializes the workflow in a project (once per repo) |
+| `/wf-discover` | (Trial) Discovery before the cycle: an area agent audits, researches and proposes 3 variants; the user co-creates; the product-owner shapes the choice into a backlog item or spec input. Areas: ux (arch, platform, ml planned) |
 | `/wf-quick` | Quick track for small changes: triage, short quick.md, fix + regression test, checks; escalates to the full flow when it outgrows it |
 | `/wf-refine` | Clarify scope and DoD |
 | `/wf-analyze` | Technical analysis → generates plan.md |
@@ -335,6 +336,13 @@ Python: `python-architect`
 Laravel: `laravel-architect`
 ML / CV: `ml-architect`, `ml-evaluator`, `ml-testing`, `cv-engineer`
 API: `backend-api`
+
+### Team agents — TRIAL (complement wf, never replace a stage; kept only if they pass the gate in docs/plan-discovery.md)
+- `discovery-ux` — proposes, launched by `/wf-discover ux`
+- `product-owner` — the what and why: shapes proposals and ideas, acceptance criteria, priority across lanes (product, foundation, platform, research)
+- `project-manager` — status across repos, sequencing, blockers, the single next step
+
+Roles: the user co-creates in discovery, approves scope and priority, and accepts deliveries; the session is the developer and the only one that writes code. Agents report, they don't hand work to each other.
 
 ### Workflow state
 Supports multiple tickets. The root state only records which one is active:
@@ -440,7 +448,7 @@ echo ""
 echo "Available commands: /wf, /wf-init, /wf-quick, /wf-refine, /wf-analyze, /wf-review-plan,"
 echo "  /wf-implement, /wf-validate, /wf-test, /wf-commit, /wf-deploy,"
 echo "  /wf-mr-desc, /wf-mr-review, /wf-retro, /wf-improve, /wf-jira, /wf-daily,"
-echo "  /wf-ready, /wf-demo, /wf-test-env"
+echo "  /wf-ready, /wf-demo, /wf-test-env, /wf-discover"
 echo ""
 echo "To set up a new project: run /wf-init from its root."
 echo "To verify that repo and installation match: install.sh --check"
