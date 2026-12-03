@@ -93,6 +93,10 @@ has   "says who waits on this"      "MA-40 waits on this" "$(sl s1 "$SB/.worktre
 has   "says what this waits on"     "waits on MA-12" "$(sl x "$SB/.worktrees/MA-40/app")"
 echo 'cat >/dev/null; echo from-the-ide' > "$WF_HOME/statusline-chain"
 has   "a previous status line still runs" "from-the-ide" "$(sl nobody "$SB/app")"
+echo 'sleep 10; echo late' > "$WF_HOME/statusline-chain"
+T0=$(date +%s); OUT="$(sl nobody "$SB/app")"; T1=$(date +%s)
+hasnt "a hung previous status line is cut" "late" "$OUT"
+eq    "within its 3 seconds" "1" "$([ $((T1 - T0)) -lt 6 ] && echo 1 || echo "$((T1 - T0))s")"
 rm -f "$WF_HOME/statusline-chain"
 eq    "same colour every time"      "$(sl nobody "$SB/.worktrees/ma-12/app")" "$(sl nobody "$SB/.worktrees/ma-12/app")"
 
