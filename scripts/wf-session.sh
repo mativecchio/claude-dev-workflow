@@ -29,7 +29,7 @@
 #
 # The session id comes from CLAUDE_CODE_SESSION_ID, which Claude Code exports to
 # the commands it runs; the hook gets it in its input. State lives in
-# ~/.claude/workflow/sessions/ and ~/.claude/workflow/waits.json, outside every
+# ~/.claude/workflow/session-tickets/ and ~/.claude/workflow/waits.json, outside every
 # project, since one ticket spans several repositories.
 #
 # The ticket pattern is the project's `ticket_pattern`, else the one in
@@ -39,7 +39,7 @@
 # PRINCIPLE: degrade, don't break. Without jq or git it prints nothing.
 
 WF_HOME="${WF_HOME:-$HOME/.claude/workflow}"
-SESS_DIR="$WF_HOME/sessions"
+SESS_DIR="$WF_HOME/session-tickets"   # sessions/ belongs to wf-telemetry.sh
 WAITS="$WF_HOME/waits.json"
 
 have_jq() { command -v jq >/dev/null 2>&1; }

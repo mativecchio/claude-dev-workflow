@@ -45,9 +45,9 @@ echo "═══ bind / allow ═══"
 export CLAUDE_CODE_SESSION_ID=s1
 has "whoami before binding" "ticket: none" "$(bash "$S" whoami)"
 bash "$S" bind ma-12 >/dev/null
-eq "bind upper-cases" "MA-12" "$(jq -r .ticket "$WF_HOME/sessions/s1.json")"
+eq "bind upper-cases" "MA-12" "$(jq -r .ticket "$WF_HOME/session-tickets/s1.json")"
 bash "$S" allow ma-30 >/dev/null; bash "$S" allow MA-30 >/dev/null
-eq "allow adds once" '["MA-30"]' "$(jq -c .also "$WF_HOME/sessions/s1.json")"
+eq "allow adds once" '["MA-30"]' "$(jq -c .also "$WF_HOME/session-tickets/s1.json")"
 unset CLAUDE_CODE_SESSION_ID
 
 echo "═══ waits ═══"
@@ -85,9 +85,9 @@ edit() { printf '{"session_id":"%s","hook_event_name":"PreToolUse","cwd":"%s","t
 bashc() { jq -cn --arg s "$1" --arg c "$2" --arg cmd "$3" '{session_id:$s,hook_event_name:"PreToolUse",cwd:$c,tool_name:"Bash",tool_input:{command:$cmd}}' | hook; }
 
 eq  "edit outside any ticket: silent, unbound" "" "$(edit g1 "$SB/app" "$SB/app/a.txt")"
-[ -f "$WF_HOME/sessions/g1.json" ] && bad "no binding outside a ticket" "no file" "file" || ok "no binding outside a ticket"
+[ -f "$WF_HOME/session-tickets/g1.json" ] && bad "no binding outside a ticket" "no file" "file" || ok "no binding outside a ticket"
 eq  "first change binds silently" "" "$(edit g1 "$SB/app" "$SB/.worktrees/ma-12/app/a.ts")"
-eq  "bound to the file's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/sessions/g1.json")"
+eq  "bound to the file's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/session-tickets/g1.json")"
 eq  "same ticket: silent" "" "$(edit g1 "$SB/app" "$SB/.worktrees/ma-12/app/b.ts")"
 OUT="$(edit g1 "$SB/app" "$SB/.worktrees/MA-40/app/c.ts")"
 eq  "another ticket: asks" "ask" "$(printf '%s' "$OUT" | jq -r .hookSpecificOutput.permissionDecision)"
