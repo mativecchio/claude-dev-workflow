@@ -22,7 +22,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 command -v jq >/dev/null 2>&1 || { echo "wf-checks: jq is required" >&2; exit 2; }
 
-CONFIG="$(wf_workflow_root)/config.json"
+CONFIG="$(wf_config_file)"
 [ -f "$CONFIG" ] || { echo "wf-checks: no config at $CONFIG" >&2; exit 2; }
 
 JSON=0; ONLY=""

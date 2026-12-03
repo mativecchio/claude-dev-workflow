@@ -44,23 +44,37 @@ WAITS="$WF_HOME/waits.json"
 
 have_jq() { command -v jq >/dev/null 2>&1; }
 
+# The project config of a checkout: its own when committed (it differs per
+# branch), else the main checkout's — the same rule as wf-lib.sh wf_config_file.
+ws_config_file() {
+  local dir="${1:-$PWD}" top common main
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -f "$top/.claude/workflow/config.json" ] && { printf '%s' "$top/.claude/workflow/config.json"; return 0; }
+  common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  case "$common" in */.git) main="${common%/.git}" ;; *) return 1 ;; esac
+  [ -f "$main/.claude/workflow/config.json" ] && printf '%s' "$main/.claude/workflow/config.json"
+}
+
 ws_pattern() {
-  local dir="${1:-$PWD}" p="" main common
+  local dir="${1:-$PWD}" p="" cfg
   if [ -n "${WF_TICKET_PATTERN:-}" ]; then printf '%s' "$WF_TICKET_PATTERN"; return; fi
   if have_jq; then
     common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
     case "$common" in */.git) main="${common%/.git}" ;; *) main="" ;; esac
-    [ -n "$main" ] && [ -f "$main/.claude/workflow/config.json" ] &&
-      p="$(jq -r '.ticket_pattern // empty' "$main/.claude/workflow/config.json" 2>/dev/null)"
+    cfg="$(ws_config_file "$dir")"
+    [ -n "$cfg" ] && p="$(jq -r '.ticket_pattern // empty' "$cfg" 2>/dev/null)"
     [ -z "$p" ] && [ -f "$WF_HOME/config.json" ] &&
       p="$(jq -r '.ticket_pattern // empty' "$WF_HOME/config.json" 2>/dev/null)"
   fi
   printf '%s' "${p:-[A-Z][A-Z0-9]+-[0-9]+}"
 }
 
-# The first ticket key in a string, upper case.
+# The first ticket key in a string, upper case. Only a whole key: not one
+# inside a longer run of letters and digits, as in a UUID folder
+# (622bb075-54e9-… is not BB075-54).
 ws_key() {  # ws_key <text> <pattern>
-  printf '%s' "$1" | grep -oiE "$2" | head -1 | tr '[:lower:]' '[:upper:]'
+  printf '%s' "$1" | grep -oiE "(^|[^[:alnum:]])($2)([^[:alnum:]]|\$)" | head -1 |
+    sed -E 's/^[^[:alnum:]]//; s/[^[:alnum:]]$//' | tr '[:lower:]' '[:upper:]'
 }
 
 # The nearest existing directory of a path (a file about to be created has none).
@@ -76,20 +90,22 @@ ws_existing_dir() {
 # that folder is how the user files the work, and a slice branch such as
 # bc-1903-bc-1922-cart names the subtask after the parent. Only the checkout's
 # top level is read, never the folders inside the repository, where names like
-# utf-8 or v2-3 would look like keys. Then the branch, first key in it.
+# utf-8 or v2-3 would look like keys. Only the checkout's folder and the one
+# above it: further up, a folder such as /private/tmp/claude-501 named a ticket
+# for every checkout under it. Then the branch, first key in it.
 ws_ticket_of() {
-  local dir top pat seg key="" branch rest
+  local dir top pat seg key="" branch rest lvl=0
   dir="$(ws_existing_dir "${1:-$PWD}")"
   [ -n "$dir" ] || return 1
   top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 1
   pat="$(ws_pattern "$top")"
   rest="$top"
-  while [ -n "$rest" ] && [ "$rest" != "/" ]; do
+  while [ "$lvl" -lt 2 ] && [ -n "$rest" ] && [ "$rest" != "/" ] && [ "$rest" != "$HOME" ]; do
     seg="$(basename "$rest")"
     key="$(ws_key "$seg" "$pat")"
     [ -n "$key" ] && break
     rest="$(dirname "$rest")"
-    [ "$rest" = "$HOME" ] && break
+    lvl=$((lvl + 1))
   done
   if [ -z "$key" ]; then
     branch="$(git -C "$top" branch --show-current 2>/dev/null)"
@@ -103,13 +119,12 @@ ws_ticket_of() {
 }
 
 ws_slice_of() {  # ws_slice_of <toplevel> <branch>
-  local common main wskey num
+  local cfg wskey num
   have_jq || return 1
   num="$(printf '%s' "$2" | grep -oE '^[0-9]{3,}-' | head -1)"
   [ -n "$num" ] || return 1
-  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
-  case "$common" in */.git) main="${common%/.git}" ;; *) return 1 ;; esac
-  wskey="$(jq -r '.workspace.key // empty' "$main/.claude/workflow/config.json" 2>/dev/null)"
+  cfg="$(ws_config_file "$1")" || return 1
+  wskey="$(jq -r '.workspace.key // empty' "$cfg" 2>/dev/null)"
   [ -n "$wskey" ] || return 1
   # Upper case, like every ticket here: bind, allow and wait compare upper case.
   printf '%s%s' "$num" "$wskey" | tr '[:lower:]' '[:upper:]'

@@ -47,6 +47,16 @@ git -C "$SB/fe" checkout -q -b 001-upload
 eq "a feature branch outside a workspace: none" "" "$(bash "$S" ticket "$SB/fe")"
 mkdir -p "$SB/fe/.claude/workflow"; echo '{"workspace":{"path":"..","key":"fe"}}' > "$SB/fe/.claude/workflow/config.json"
 eq "in a workspace, the slice ticket"        "001-FE" "$(bash "$S" ticket "$SB/fe")"
+# A key inside a longer word is no key: a UUID folder above the checkout.
+git -C "$SB/app" worktree add -q -b 001-upload "$SB/622bb075-54e9-4947/app"
+eq "no key from inside a UUID folder name"   ""      "$(bash "$S" ticket "$SB/622bb075-54e9-4947/app")"
+git -C "$SB/app" worktree add -q -b 003-x "$SB/tmp-501/scratch/smoke"
+eq "no key from a folder two levels above"   ""      "$(bash "$S" ticket "$SB/tmp-501/scratch/smoke")"
+# A worktree reads the config committed to its own branch.
+git -C "$SB/fe" worktree add -q -b 002-live "$SB/fe-wt" develop
+eq "a worktree without its own config uses the main one" "002-FE" "$(bash "$S" ticket "$SB/fe-wt")"
+mkdir -p "$SB/fe-wt/.claude/workflow"; echo '{"workspace":{"path":"..","key":"web"}}' > "$SB/fe-wt/.claude/workflow/config.json"
+eq "a worktree with its own config uses it"  "002-WEB" "$(bash "$S" ticket "$SB/fe-wt")"
 
 echo "═══ bind / allow ═══"
 export CLAUDE_CODE_SESSION_ID=s1
