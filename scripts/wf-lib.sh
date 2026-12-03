@@ -186,10 +186,23 @@ wf_scope_check() {
   return 1
 }
 
+# The project config. A checkout's own .claude/workflow/config.json when it has
+# one, else the main checkout's. A config committed to the repo differs per
+# branch, and a worktree must read the one of the branch it is on: reading the
+# main checkout's made a worktree on release/mobile-0.1 miss the "workspace"
+# entry that only that branch had yet (PadelVision fe). A config that is not
+# committed exists only in the main checkout, so worktrees still find it there.
+wf_config_file() {
+  local f
+  f="$(wf_repo_root)/.claude/workflow/config.json"
+  [ -f "$f" ] || f="$(wf_workflow_root)/config.json"
+  printf '%s' "$f"
+}
+
 # Reads a key from the project config. Usage: wf_config '.base_branch'
 wf_config() {
   local f
-  f="$(wf_workflow_root)/config.json"
+  f="$(wf_config_file)"
   [ -f "$f" ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
   jq -r "${1:-.} // empty" "$f" 2>/dev/null
@@ -214,7 +227,9 @@ wf_repo_slug() {
 wf_related_path() {
   local want="${1:-}" root n i name p abs
   [ -n "$want" ] || return 1
-  root="$(wf_repo_root)"
+  # Relative to the main checkout, like "workspace" and "specs_root": from a
+  # worktree elsewhere on disk, ../sibling points at nothing.
+  root="$(wf_main_root)"
   n="$(wf_config '.related_projects | length')"
   case "$n" in ''|*[!0-9]*) return 1 ;; esac
   i=0
@@ -242,7 +257,7 @@ wf_related_path() {
 # Prints one line per entry; returns 1 if any path is broken.
 wf_related_projects_check() {
   local root n i idx name p abs want slug kind bad=0
-  root="$(wf_repo_root)"
+  root="$(wf_main_root)"
   n="$(wf_config '.related_projects | length')" || return 0
   case "$n" in ''|*[!0-9]*) return 0 ;; esac
   [ "$n" -eq 0 ] && return 0
@@ -1005,7 +1020,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       pending=""
       [ "$2" = "implement" ] && { pending="$(wf_slice_deps)" || true; }
       if [ -n "$pending" ]; then
-        printf '\xe2\x9a\xa0 %s depends on slices the plan does not record as merged:\n%s   Check Delivery tracking before building on their contracts.\n' \
+        printf '\xe2\x9a\xa0 %s depends on slices the plan does not record as merged:\n%s\n   Check Delivery tracking before building on their contracts.\n' \
           "$(wf_ticket)" "$(printf '%s' "$pending" | sed 's/^/   - /')" >&2
       fi
       ;;

@@ -776,6 +776,17 @@ sed -i.bak 's/| in progress |/| merged |/' "$WS/specs/001-upload/plan.md"
 eq  "a merged dependency is no longer listed" "" "$(bash "$S/wf-lib.sh" slice-deps)"
 mkdir -p "$WS/specs/002-live"; printf '### Slice 1 — `fe` · wf ticket `002-fe`\n- **Depends on**: none\n' > "$WS/specs/002-live/plan.md"
 has "an unmerged spec is flagged" "not on main of the workspace" "$(bash "$S/wf-lib.sh" context 002-fe 2>&1)"
+# A worktree elsewhere on disk: config of its own branch, related paths from the main checkout.
+mkdir -p "$WS/repos/api"; git -C "$WS/repos/api" init -q -b develop; git -C "$WS/repos/api" remote add origin git@x:o/api.git
+jq '.related_projects=[{"name":"api","path":"../api"}]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+git add .claude/workflow/config.json && git commit -qm "config committed"
+git worktree add -q -b 004-far "$WS/../far-wt-$$" HEAD
+eq  "a worktree reads the config committed to its branch" "004-fe" "$(cd "$WS/../far-wt-$$" && bash "$S/wf-lib.sh" ticket)"
+jq '.workspace.key="api"' "$WS/../far-wt-$$/.claude/workflow/config.json" > t && mv t "$WS/../far-wt-$$/.claude/workflow/config.json"
+eq  "its own config wins over the main checkout's" "004-api" "$(cd "$WS/../far-wt-$$" && bash "$S/wf-lib.sh" ticket)"
+OUT="$(cd "$WS/../far-wt-$$" && bash "$S/wf-lib.sh" related-check 2>&1)"
+eq  "related paths resolve from the main checkout" "related_project=api:../api" "$OUT"
+git worktree remove --force "$WS/../far-wt-$$"
 bash "$S/wf-lib.sh" spec-dir 003-fe >/dev/null 2>&1; eq "a feature not specified yet has no spec dir" "1" "$?"
 eq  "a ticket of another repo is not this repo's slice" "" "$(bash "$S/wf-lib.sh" spec-dir 001-api 2>/dev/null)"
 jq '.workspace.key="web"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
