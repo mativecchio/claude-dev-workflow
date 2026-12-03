@@ -226,8 +226,8 @@ fi
 # --- Telemetry (docs/brainstorm-metrics-and-complexity.md §3.2) --------------
 echo "→ Installing hooks..."
 mkdir -p "$HOOKS_DIR"
-cp "$REPO_DIR/hooks/wf-telemetry.sh" "$REPO_DIR/hooks/wf-gate.sh" "$REPO_DIR/hooks/wf-shape.sh" "$REPO_DIR/hooks/wf-daily-hook.sh" "$REPO_DIR/hooks/wf-prod-guard.sh" "$HOOKS_DIR/"
-chmod +x "$HOOKS_DIR/wf-telemetry.sh" "$HOOKS_DIR/wf-gate.sh" "$HOOKS_DIR/wf-shape.sh" "$HOOKS_DIR/wf-daily-hook.sh" "$HOOKS_DIR/wf-prod-guard.sh"
+cp "$REPO_DIR/hooks/wf-telemetry.sh" "$REPO_DIR/hooks/wf-gate.sh" "$REPO_DIR/hooks/wf-shape.sh" "$REPO_DIR/hooks/wf-daily-hook.sh" "$REPO_DIR/hooks/wf-prod-guard.sh" "$REPO_DIR/hooks/wf-session-guard.sh" "$HOOKS_DIR/"
+chmod +x "$HOOKS_DIR/wf-telemetry.sh" "$HOOKS_DIR/wf-gate.sh" "$HOOKS_DIR/wf-shape.sh" "$HOOKS_DIR/wf-daily-hook.sh" "$HOOKS_DIR/wf-prod-guard.sh" "$HOOKS_DIR/wf-session-guard.sh"
 # 0.5.1 shipped a SessionStart hook for the update notice. It fired, but its
 # stdout never reached the terminal, so the notice moved into wf-lib.sh
 # `context`. Remove the leftover from any machine that installed that version.
@@ -243,8 +243,14 @@ else
   [ -f "$SETTINGS" ] || echo '{}' > "$SETTINGS"
 
   if jq -e . "$SETTINGS" >/dev/null 2>&1; then
+    PREV_SL="$(jq -r '.statusLine.command // empty' "$SETTINGS")"
+    case "$PREV_SL" in
+      ''|*wf-session.sh*) ;;
+      *) printf '%s' "$PREV_SL" > "$WORKFLOW_DIR/statusline-chain"
+         echo "  ✓ The previous status line keeps running after the ticket one ($WORKFLOW_DIR/statusline-chain)" ;;
+    esac
     TMP="$(mktemp)"
-    jq --arg h "$HOOKS_DIR/wf-telemetry.sh" --arg g "$HOOKS_DIR/wf-gate.sh" --arg s "$HOOKS_DIR/wf-shape.sh" --arg d "$HOOKS_DIR/wf-daily-hook.sh" --arg p "$HOOKS_DIR/wf-prod-guard.sh" '
+    jq --arg h "$HOOKS_DIR/wf-telemetry.sh" --arg g "$HOOKS_DIR/wf-gate.sh" --arg s "$HOOKS_DIR/wf-shape.sh" --arg d "$HOOKS_DIR/wf-daily-hook.sh" --arg p "$HOOKS_DIR/wf-prod-guard.sh" --arg sg "$HOOKS_DIR/wf-session-guard.sh" --arg sl "$SCRIPTS_DIR/wf-session.sh statusline" '
       def strip($needle):
         map(.hooks |= map(select((.command // "") | contains($needle) | not)))
         | map(select((.hooks | length) > 0));
@@ -252,7 +258,8 @@ else
         . + [{hooks: [{type: "command", command: $cmd}]}];
 
       .hooks                    //= {}
-      | .hooks.UserPromptSubmit //= [] | .hooks.UserPromptSubmit |= (strip("wf-telemetry.sh") | add($h + " prompt"))
+      | .hooks.UserPromptSubmit //= [] | .hooks.UserPromptSubmit |= (strip("wf-telemetry.sh") | add($h + " prompt")
+                                                                 | strip("wf-session-guard.sh") | add($sg))
       | .hooks.PostToolUse      //= [] | .hooks.PostToolUse      |= (strip("wf-telemetry.sh") | add($h + " tool")
                                                                  | strip("wf-shape.sh")     | add($s))
       | .hooks.Stop             //= [] | .hooks.Stop             |= (strip("wf-telemetry.sh") | add($h + " stop")
@@ -261,7 +268,11 @@ else
                                                                  | strip("wf-daily-hook.sh") | add($d + " session-end"))
       | .hooks.PreCompact       //= [] | .hooks.PreCompact       |= (strip("wf-daily-hook.sh") | add($d + " pre-compact"))
       | .hooks.PreToolUse       //= [] | .hooks.PreToolUse       |= (strip("wf-gate.sh")      | add($g)
-                                                                 | strip("wf-prod-guard.sh") | add($p))
+                                                                 | strip("wf-prod-guard.sh") | add($p)
+                                                                 | strip("wf-session-guard.sh") | add($sg))
+      # The ticket status line. One that was there before is kept running
+      # behind it (statusline-chain, saved below).
+      | .statusLine = {type: "command", command: $sl}
       | if has("hooks") and (.hooks | has("SessionStart"))
         then .hooks.SessionStart |= strip("wf-version.sh") else . end
       | if (.hooks.SessionStart // null) == [] then del(.hooks.SessionStart) else . end
@@ -382,6 +393,24 @@ hand, `--before` adds it, never one taken only for this:
 ~/.claude/scripts/wf-daily.sh note done|plan|doubt|blocker|decision "BC-1234: what happened"
 ~/.claude/scripts/wf-daily.sh show [--before <old screen>] <file> "BC-1234: where, what is on screen, what changed"
 ```
+
+### One session per ticket
+Each Claude Code session works on one ticket. `wf-session-guard.sh` ties the session to the
+ticket of the first checkout it changes, names the session after it, and asks before a change
+in another ticket's checkout. The status line shows the ticket in a colour of its own. Never
+make another ticket's change from here: queue what this ticket needs and tell that ticket's
+session, whose name is its ticket (`SendMessage` to `"BC-1234"`; `ListAgents` if it is not
+there). Before closing a slice, opening an MR or ending, check who waits on this ticket, and for
+each wait the work satisfies, close it and send the message `done` prints:
+
+```
+~/.claude/scripts/wf-session.sh wait BC-1234 "what this ticket needs" --session <this session's name>
+~/.claude/scripts/wf-session.sh waiting           # who waits on this session's ticket
+~/.claude/scripts/wf-session.sh done <id> "what was delivered"
+~/.claude/scripts/wf-session.sh allow BC-1234     # only after the user agreed to cross
+```
+
+A message from another session saying a wait is done means: pick that work back up.
 
 ### Improving the system
 The source repo (`repo_path` in `~/.claude/workflow/config.json`) is the source of truth.

@@ -1,0 +1,99 @@
+#!/bin/bash
+#
+# wf-session-guard — keeps a session on its own ticket (scripts/wf-session.sh).
+#
+#   PreToolUse (Edit, Write, MultiEdit, NotebookEdit, Bash)
+#     The first change made in a ticket's checkout ties the session to that
+#     ticket. A later change in another ticket's checkout asks the user first:
+#     the session that owns that ticket should make it, or be asked to through
+#     a queued wait. Edits are judged by the file's checkout; Bash by the
+#     directory it runs in and the `cd <dir>` / `git -C <dir>` it names. Reading
+#     another ticket's files is never stopped.
+#
+#   UserPromptSubmit
+#     Names the session after its ticket once it is tied to one, as /rename
+#     would, so other sessions can address it with SendMessage and the user sees
+#     the ticket in the session list.
+#
+# It asks, it never blocks. Fail-open: any error exits 0 with no output.
+# WF_SESSION_GUARD=ask (default) | observe (only records session_cross) | off
+
+MODE="${WF_SESSION_GUARD:-ask}"
+[ "$MODE" = "off" ] && exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+INPUT="$(cat)"; [ -n "$INPUT" ] || exit 0
+
+LIB="$(dirname "$0")/../scripts/wf-session.sh"
+[ -f "$LIB" ] || exit 0
+# Load the functions only: wf-session.sh's main part runs on its first argument.
+# shellcheck source=../scripts/wf-session.sh
+eval "$(sed -n '/^# ── main/q;p' "$LIB")" 2>/dev/null || exit 0
+
+jget() { printf '%s' "$INPUT" | jq -r "$1 // empty" 2>/dev/null; }
+
+SID="$(jget '.session_id')"; [ -n "$SID" ] || exit 0
+EVENT="$(jget '.hook_event_name')"
+CWD="$(jget '.cwd')"; [ -n "$CWD" ] || CWD="$PWD"
+
+if [ "$EVENT" = "UserPromptSubmit" ]; then
+  T="$(ws_bound "$SID" 2>/dev/null)" || exit 0
+  F="$(ws_session_file "$SID")"
+  [ "$(jq -r '.titled // empty' "$F" 2>/dev/null)" = "$T" ] && exit 0
+  ws_write_session "$SID" --arg t "$T" '.titled = $t' || exit 0
+  jq -cn --arg t "$T" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit", sessionTitle:$t}}'
+  exit 0
+fi
+
+TOOL="$(jget '.tool_name')"
+TARGETS=()
+case "$TOOL" in
+  Edit|Write|MultiEdit|NotebookEdit)
+    f="$(jget '.tool_input.file_path // .tool_input.notebook_path')"
+    [ -n "$f" ] || exit 0
+    case "$f" in /*) ;; *) f="$CWD/$f" ;; esac
+    TARGETS+=("$f") ;;
+  Bash)
+    cmd="$(jget '.tool_input.command')"
+    # Only a command that changes something counts: git writes, in-place edits,
+    # file moves and redirections. `cd other && git log` is reading, and reading
+    # another ticket's checkout is fine.
+    probe="$(printf '%s' "$cmd" | sed -E 's#[0-9]?>>?[[:space:]]*/dev/null##g; s#[0-9]?>&[0-9]##g')"
+    printf '%s' "$probe" | grep -qE \
+      'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push|add|rm|mv|checkout|switch|reset|rebase|merge|cherry-pick|revert|restore|stash|pull|tag|am|apply)([[:space:]]|$)|sed[[:space:]][^;&|]*-i|(^|[;&|([:space:]])(rm|mv|cp|tee|touch|mkdir|ln|truncate|patch)[[:space:]]|>|slice\.sh' \
+      || exit 0
+    TARGETS+=("$CWD")
+    # Directories the command moves into or points git at.
+    while IFS= read -r d; do
+      [ -n "$d" ] || continue
+      d="${d%\"}"; d="${d#\"}"; d="${d%\'}"; d="${d#\'}"
+      case "$d" in "~"/*) d="$HOME/${d#"~/"}" ;; /*) ;; *) continue ;; esac
+      TARGETS+=("$d")
+    done < <(printf '%s' "$cmd" | grep -oE '(^|[;&|( ])(cd|pushd)[[:space:]]+[^;&| ]+|git[[:space:]]+-C[[:space:]]+[^;&| ]+' \
+               | sed -E 's/^[;&|( ]?(cd|pushd)[[:space:]]+//; s/^git[[:space:]]+-C[[:space:]]+//' | head -5) ;;
+  *) exit 0 ;;
+esac
+
+BOUND="$(ws_bound "$SID" 2>/dev/null)" || BOUND=""
+
+for target in "${TARGETS[@]}"; do
+  T="$(ws_ticket_of "$target" 2>/dev/null)" || continue
+  if [ -z "$BOUND" ]; then
+    # The bash cwd at session start is often a main clone on its default
+    # branch, which names no ticket; the first checkout that does names it.
+    ws_bind "$SID" "$T" "first-change" >/dev/null 2>&1
+    BOUND="$T"; continue
+  fi
+  ws_allowed "$SID" "$T" && continue
+
+  mkdir -p "$WF_HOME" 2>/dev/null
+  { jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg ticket "$BOUND" --arg other "$T" \
+    --arg tool "$TOOL" --arg target "$target" --arg mode "$MODE" \
+    '{ts:$ts, project:null, ticket:$ticket, subtask:null, stage:null, source:"hook",
+      event:"session_cross", data:{other:$other, tool:$tool, target:$target, mode:$mode}}' >> "$WF_HOME/events.jsonl"; } 2>/dev/null
+  [ "$MODE" = "ask" ] || exit 0
+
+  why="This session works on $BOUND, and $target belongs to $T. The session of $T should make this change: queue it with \`wf-session.sh wait $T \"<what $BOUND needs>\"\` and tell that session (SendMessage to \"$T\"). If the user wants this session to do it anyway, they say yes here; for more than one change, run \`wf-session.sh allow $T\` after they agree."
+  jq -cn --arg r "$why" '{hookSpecificOutput:{hookEventName:"PreToolUse", permissionDecision:"ask", permissionDecisionReason:$r}}'
+  exit 0
+done
+exit 0
