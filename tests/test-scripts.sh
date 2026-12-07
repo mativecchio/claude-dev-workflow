@@ -593,7 +593,8 @@ unset WF_VOICE_HOME WF_VOICE_CONF
 
 echo "═══ ticket resolution ═══"
 # A fresh repo per section: the earlier sections leave state behind.
-TR="$(mktemp -d)"; cd "$TR" || exit 1; TR="$(pwd -P)"
+# The repo sits in a folder the test owns: worktree-new and the specs_root case write next to it.
+TRP="$(mktemp -d)"; mkdir "$TRP/repo"; cd "$TRP/repo" || exit 1; TR="$(pwd -P)"
 git init -q -b develop .; git config user.email t@t.t; git config user.name t
 mkdir -p .claude/workflow src; echo x > src/a.js
 echo '{ "base_branch": "develop" }' > .claude/workflow/config.json
@@ -637,6 +638,53 @@ git checkout -qb MA-803-other
 has "context warns when the ticket lives on another branch" "Its worktree is $TR-wt" "$(bash "$S/wf-lib.sh" context MA-803 2>&1)"
 git checkout -q develop
 
+# worktree-new creates the ticket's checkout next to the repo.
+echo "SECRET=1" > .env
+mkdir -p conf && echo tracked > conf/a.txt && git add conf/a.txt && git commit -qm conf && echo key > conf/secret.json
+cp .claude/workflow/config.json cfg.bak
+jq '.worktree={"copy":[".env","conf","missing.txt"],"install":"echo \"w=$WF_MAX_WORKERS\" > installed.txt"}' cfg.bak > .claude/workflow/config.json
+WTS="$(dirname "$TR")/.worktrees"; WT="$WTS/MA-810/$(basename "$TR")"
+OUT="$(bash "$S/wf-lib.sh" worktree-new MA-810 MA-810-cart 2>/dev/null)"; RC=$?
+eq  "worktree-new succeeds" "0" "$RC"
+eq  "and prints the path next to the repo" "$WT" "$OUT"
+eq  "on the new branch" "MA-810-cart" "$(git -C "$WT" branch --show-current)"
+eq  "copies a listed untracked file" "SECRET=1" "$(cat "$WT/.env" 2>/dev/null)"
+eq  "copies a listed directory into place, not nested" "key/no" "$(cat "$WT/conf/secret.json" 2>/dev/null)/$([ -e "$WT/conf/conf" ] && echo nested || echo no)"
+has "runs the install there with the worker budget" "^w=[0-9]" "$(cat "$WT/installed.txt" 2>/dev/null)"
+eq  "records the branch in the ticket's state" "MA-810-cart" "$(jq -r .branch .claude/workflow/MA-810/state.json 2>/dev/null)"
+rm -f "$WT/installed.txt"
+eq  "a second call returns the same path" "$WT" "$(bash "$S/wf-lib.sh" worktree-new MA-810 2>/dev/null)"
+eq  "without installing again" "no" "$([ -e "$WT/installed.txt" ] && echo yes || echo no)"
+bash "$S/wf-lib.sh" worktree-new MA-810 MA-810-other >/dev/null 2>&1; eq "a branch other than the worktree's is refused" "1" "$?"
+bash "$S/wf-lib.sh" worktree-new MA-810 a b >/dev/null 2>&1; eq "extra arguments are refused" "1" "$?"
+bash "$S/wf-lib.sh" worktree-new --help >/dev/null 2>&1; eq "an unknown option is refused" "1" "$?"
+bash "$S/wf-lib.sh" worktree-new ../MA-1 >/dev/null 2>&1; eq "a ticket that is not a key is refused" "1" "$?"
+WT2="$(bash "$S/wf-lib.sh" worktree-new MA-811 --no-install 2>/dev/null)"
+eq  "the ticket key is the default branch" "MA-811" "$(git -C "$WT2" branch --show-current 2>/dev/null)"
+eq  "a new branch starts from the base" "$(git rev-parse develop)" "$(git -C "$WT2" rev-parse HEAD 2>/dev/null)"
+eq  "--no-install skips the install" "no" "$([ -e "$WT2/installed.txt" ] && echo yes || echo no)"
+rm -rf "$WT2"
+eq  "a worktree deleted by hand is created again" "$WT2" "$(bash "$S/wf-lib.sh" worktree-new MA-811 --no-install 2>/dev/null)"
+eq  "and exists" "yes" "$([ -d "$WT2" ] && echo yes || echo no)"
+# Interrupted before the state was written: the folder is the ticket's on that branch.
+git worktree add -q -b feature/x "$WTS/MA-813/$(basename "$TR")" develop
+eq  "an interrupted run's worktree is taken back" "$WTS/MA-813/$(basename "$TR")" "$(bash "$S/wf-lib.sh" worktree-new MA-813 feature/x --no-install 2>/dev/null)"
+mkdir -p "$WTS/MA-812/$(basename "$TR")"
+bash "$S/wf-lib.sh" worktree-new MA-812 --no-install >/dev/null 2>&1; eq "an occupied target is refused" "1" "$?"
+# Branches that exist only on the remote.
+git init -q --bare "$TRP/origin.git"; git remote add origin "$TRP/origin.git"
+git push -q origin develop:main develop:MA-814-pushed 2>/dev/null
+git checkout -q -b MA-814-tmp; echo pushed > p.txt; git add p.txt; git commit -qm pushed; git push -q origin HEAD:MA-814-pushed -f 2>/dev/null
+git checkout -q develop; git branch -qD MA-814-tmp; git fetch -q origin
+WT4="$(bash "$S/wf-lib.sh" worktree-new MA-814 MA-814-pushed --no-install 2>/dev/null)"
+eq  "a remote-only branch is checked out with its commits" "$(git rev-parse origin/MA-814-pushed)" "$(git -C "$WT4" rev-parse HEAD 2>/dev/null)"
+jq '.base_branch="main"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+WT5="$(bash "$S/wf-lib.sh" worktree-new MA-815 --no-install 2>/dev/null)"
+eq  "a remote-only base is the start point" "$(git rev-parse origin/main)" "$(git -C "$WT5" rev-parse HEAD 2>/dev/null)"
+for w in "$WT" "$WT2" "$WT4" "$WT5" "$WTS/MA-813/$(basename "$TR")"; do git worktree remove -f "$w" 2>/dev/null; done
+git remote remove origin; rm -rf "$WTS" "$TRP/origin.git" .claude/workflow/MA-81[0-5]
+mv cfg.bak .claude/workflow/config.json; rm -f .env conf/secret.json
+
 # specs_root moves the ticket dirs, keyed by ticket.
 jq '.specs_root="../specs"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 eq  "specs_root relative to the main checkout" "$TR/../specs" "$(bash "$S/wf-lib.sh" tickets-root)"
@@ -674,7 +722,7 @@ eq  "observe records without asking" "" "$OUT"
 has "and the event is recorded" "scope_outside" "$(cat "$TR/home/.claude/workflow/events.jsonl")"
 OUT="$(gate_in "$TR/src/a.js" "$TR" | HOME="$TR/home" bash "$G")"
 eq  "a checkout with no ticket is left alone" "" "$OUT"
-cd /; git -C "$TR" worktree remove --force "$TR-wt" 2>/dev/null; rm -rf "$TR/../specs" "$TR" "$TR-wt"
+cd /; git -C "$TR" worktree remove --force "$TR-wt" 2>/dev/null; rm -rf "$TRP"
 
 echo "═══ tracker status ═══"
 TK="$(mktemp -d)"; cd "$TK" || exit 1

@@ -56,6 +56,11 @@ If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
    there. Otherwise save `{ "activeTicket": "BC-1522" }` to `.claude/workflow/state.json` — the
    pointer only matters on branches that name no ticket — and use `WF_TICKET=BC-1522` until its
    branch is recorded.
+   When it has no worktree and this checkout is busy with another ticket (its branch belongs to
+   another ticket and there are uncommitted changes or commits ahead of base), don't switch branch
+   under that work: offer `wf-lib.sh worktree-new BC-1522 [branch]`, which creates the worktree
+   next to the repo, copies `worktree.copy`, runs `worktree.install` and records the branch. Then
+   the user opens a session in the path it prints.
 2. Confirm: "🎯 Now active: BC-1522"
 3. Read `{workflowDir}/state.json` and show the current stage
 
