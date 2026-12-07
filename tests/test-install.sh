@@ -26,6 +26,8 @@ check "repo_path written"                "[ \"\$(jq -r .repo_path $C/workflow/co
 check "telemetry hook copied"            "[ -x $C/hooks/wf-telemetry.sh ]"
 check "hooks registered in settings"     "[ \$(jq '[.hooks[][].hooks[].command] | map(select(contains(\"wf-telemetry\"))) | length' $C/settings.json) -eq 4 ]"
 check "wf-shape registered on PostToolUse" "[ \$(jq '[.hooks.PostToolUse[].hooks[].command] | map(select(contains(\"wf-shape\"))) | length' $C/settings.json) -eq 1 ]"
+check "wf-ready registered on Stop"     "[ \$(jq '[.hooks.Stop[].hooks[].command] | map(select(contains(\"wf-ready\"))) | length' $C/settings.json) -eq 1 ]"
+check "wf-ready registered on Notification" "[ \$(jq '[.hooks.Notification[].hooks[].command] | map(select(contains(\"wf-ready\"))) | length' $C/settings.json) -eq 1 ]"
 check "CLAUDE.md lists wf-deploy"        "grep -q 'wf-deploy' $C/CLAUDE.md"
 check "CLAUDE.md lists wf-init"          "grep -q 'wf-init' $C/CLAUDE.md"
 

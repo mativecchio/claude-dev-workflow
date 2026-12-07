@@ -224,6 +224,33 @@ The commands read this file to adapt the DoD, know about related projects and un
 
 If a change touches state shared with a `related_project` (e.g. an object in sessionStorage that an external repo also reads), `wf-analyze` greps that project's local path to confirm the real behavior instead of assuming it, and `wf-review-plan`/`wf-validate`/`wf-mr-review` block the "APPROVED" if that verification wasn't done.
 
+### Ready tabs
+
+With several sessions open, the tab of one that waits for you is marked. When Claude finishes a turn or asks for something, `hooks/wf-ready.sh` rings the terminal bell and, in Terminal.app, puts 🟢 at the start of the tab title. While that tab is out of sight the mark blinks 🟢/⚪; once you look at it, it stays still, and the next prompt clears it. `install.sh` registers it; there is nothing to set up.
+
+To change it, add `ready` to the global `~/.claude/workflow/config.json` (every key is optional):
+
+```json
+{
+  "ready": {
+    "enabled": true,
+    "tab_mark": true,
+    "mark": "🟢",
+    "mark_off": "⚪",
+    "blink_secs": 900
+  }
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | `false` turns the whole hook off, bell included |
+| `tab_mark` | `true` | `false` keeps the bell and leaves the tab title alone |
+| `mark` / `mark_off` | `🟢` / `⚪` | The two states of the blink |
+| `blink_secs` | `900` | How long it blinks if you never look at the tab; `0` for a steady mark |
+
+The bell can also bounce or badge Terminal's Dock icon: Terminal → Settings → Profiles → Advanced → Bell. If you hear two sounds, untick *Audible bell* there. Terminal.app cannot colour a tab, so the title is the most visible mark it allows. In other terminals only the bell rings.
+
 ### Agents with project context
 
 To override a global agent with project-specific context, create `.claude/agents/rn-architect.md` (or whichever applies) in the project. Claude Code will use the local one instead of the global one.
