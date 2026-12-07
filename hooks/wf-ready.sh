@@ -9,14 +9,28 @@
 # Hooks run without a controlling terminal, so /dev/tty is not there: the device
 # is taken from the nearest ancestor process that has one (claude itself).
 #
-# In Terminal.app it also puts a coloured mark (WF_READY_MARK, default 🟢) at
-# the start of the tab title, blinking with WF_READY_MARK_OFF (⚪) while the tab
-# is out of sight; WF_READY_TITLE=off keeps only the bell.
+# In Terminal.app it also puts a coloured mark at the start of the tab title,
+# blinking while the tab is out of sight.
 #
-# Fail-open: it never prints and always exits 0. WF_READY=off disables it.
+# Settings: "ready" in ~/.claude/workflow/config.json (README → Ready tabs):
+#   {"enabled": true, "tab_mark": true, "mark": "🟢", "mark_off": "⚪", "blink_secs": 900}
+# Environment variables override it for one shell: WF_READY=off,
+# WF_READY_TITLE=off, WF_READY_MARK, WF_READY_MARK_OFF, WF_READY_BLINK_SECS.
+#
+# Fail-open: it never prints and always exits 0.
 
-[ "${WF_READY:-on}" = "off" ] && exit 0
 cat >/dev/null 2>&1   # drain the hook's JSON input
+
+CFG="${WF_HOME:-$HOME/.claude/workflow}/config.json"
+cfg() {   # cfg <key> <default>: "ready".<key> from the global config
+  local v=""
+  command -v jq >/dev/null 2>&1 && [ -f "$CFG" ] &&
+    v="$(jq -r --arg k "$1" '.ready[$k] | if . == null then empty else tostring end' "$CFG" 2>/dev/null)"
+  printf '%s' "${v:-$2}"
+}
+onoff() { [ "$1" = "false" ] || [ "$1" = "off" ] && echo off || echo on; }
+
+[ "${WF_READY:-$(onoff "$(cfg enabled true)")}" = "off" ] && exit 0
 
 pid=$PPID
 for _ in 1 2 3 4 5 6; do
@@ -37,12 +51,13 @@ printf '\a' > "$dev" 2>/dev/null
 # at it. Claude Code sets the title itself when the turn ends, so this waits a
 # moment first. The next prompt starts the spinner, which overwrites the mark:
 # the loop sees a title that is not its own and stops.
-[ "${WF_READY_TITLE:-on}" = "off" ] && exit 0
+[ "${WF_READY_TITLE:-$(onoff "$(cfg tab_mark true)")}" = "off" ] && exit 0
 [ "$(uname)" = "Darwin" ] && [ "${TERM_PROGRAM:-}" = "Apple_Terminal" ] || exit 0
 command -v osascript >/dev/null 2>&1 || exit 0
-ON="${WF_READY_MARK:-🟢}"
-OFF="${WF_READY_MARK_OFF:-⚪}"
-BLINK_SECS="${WF_READY_BLINK_SECS:-900}"   # stop blinking after this long
+ON="${WF_READY_MARK:-$(cfg mark 🟢)}"
+OFF="${WF_READY_MARK_OFF:-$(cfg mark_off ⚪)}"
+BLINK_SECS="${WF_READY_BLINK_SECS:-$(cfg blink_secs 900)}"   # 0 = steady mark, no blinking
+case "$BLINK_SECS" in ''|*[!0-9]*) BLINK_SECS=900 ;; esac
 
 # Prints "<seen>|<title>" for the tab on $dev; seen=1 when it is the selected
 # tab of the front window and Terminal is the frontmost app.
