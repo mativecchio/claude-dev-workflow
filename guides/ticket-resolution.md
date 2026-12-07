@@ -35,6 +35,12 @@ ticket on its own.
   session sitting in another checkout would describe the wrong one.
 - `context` warns when the ticket records a branch other than the one checked out, and names the
   ticket's worktree.
+- `wf-lib.sh worktree-new <ticket> [branch] [--no-install]` creates it: the branch given, else the
+  one the ticket records, else the ticket key (new branches start from the base), at
+  `<parent of the main checkout>/.worktrees/<ticket>/<repo>`. It copies the untracked files listed
+  in `worktree.copy` of `config.json`, runs `worktree.install` there in the foreground with
+  `WF_MAX_WORKERS` set, records the branch and prints the path. A ticket that already has a
+  worktree gets its path, unchanged.
 
 ## Before writing code
 
