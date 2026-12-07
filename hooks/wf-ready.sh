@@ -77,9 +77,15 @@ tab_state() {
 }
 set_title() { printf '\033]0;%s\007' "$1" > "$dev" 2>/dev/null; }
 
-# One blinker per tab: a new turn's end replaces the previous one.
+# One blinker per tab: a new turn's end replaces the previous one. The pid is
+# killed only if it is still a wf-ready process: a blinker that ended long ago
+# may have left its pid to something else.
 PIDF="${TMPDIR:-/tmp}/wf-ready-${dev##*/}.pid"
-[ -f "$PIDF" ] && kill "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
+old="$(cat "$PIDF" 2>/dev/null)"
+case "$old" in
+  ''|*[!0-9]*) ;;
+  *) ps -o command= -p "$old" 2>/dev/null | grep -q 'wf-ready' && kill "$old" 2>/dev/null ;;
+esac
 
 (
   sleep 1
