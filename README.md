@@ -224,6 +224,16 @@ The commands read this file to adapt the DoD, know about related projects and un
 
 If a change touches state shared with a `related_project` (e.g. an object in sessionStorage that an external repo also reads), `wf-analyze` greps that project's local path to confirm the real behavior instead of assuming it, and `wf-review-plan`/`wf-validate`/`wf-mr-review` block the "APPROVED" if that verification wasn't done.
 
+### A ticket's feature
+
+A ticket can belong to a **feature**: the spec all its tasks come from (`specs/001-match-setup`) or, in a project without specs, its tracker epic. The status line shows it next to the ticket, `AUTH-1 ‹ 001-match-setup`, so with several sessions open you can tell which feature each one is on. Short tasks have none and show nothing extra.
+
+- A workspace slice (`001-fe`) needs nothing: its spec folder is its feature.
+- Any other ticket gets it once, from its checkout: `wf-session.sh feature 001-match-setup`, or `wf-session.sh feature BC-1100 "Checkout redesign"` for an epic. Use `--ticket <ticket>` from elsewhere, and `feature --clear` to drop it. `/wf-refine` asks for it when the project has specs, and `/wf-quick` and `/wf-jira` record the epic of a Jira issue.
+- `wf-session.sh tickets` lists the project's tickets with stage, branch and feature. `--feature 001` filters by feature (a prefix is enough), and `--feature none` lists the tickets that have no feature.
+
+It is stored as `feature` in the ticket's `state.json`.
+
 ### Ready tabs
 
 With several sessions open, the tab of one that waits for you is marked. When Claude finishes a turn or asks for something, `hooks/wf-ready.sh` rings the terminal bell and, in Terminal.app, puts 🟢 at the start of the tab title. While that tab is out of sight the mark blinks 🟢/⚪; once you look at it, it stays still, and the next prompt clears it. `install.sh` registers it; there is nothing to set up.
