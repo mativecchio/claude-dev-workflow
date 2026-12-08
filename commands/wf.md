@@ -52,17 +52,29 @@ Show the dashboard:
 ```
 
 If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
-1. If its worktree is another checkout (`wf-lib.sh worktree BC-1522`), say so and continue from
-   there. Otherwise save `{ "activeTicket": "BC-1522" }` to `.claude/workflow/state.json` — the
-   pointer only matters on branches that name no ticket — and use `WF_TICKET=BC-1522` until its
-   branch is recorded.
-   When it has no worktree and this checkout is busy with another ticket (its branch belongs to
-   another ticket and there are uncommitted changes or commits ahead of base), don't switch branch
-   under that work: offer `wf-lib.sh worktree-new BC-1522 [branch]`, which creates the worktree
-   next to the repo, copies `worktree.copy`, runs `worktree.install` and records the branch. Then
-   the user opens a session in the path it prints.
-2. Confirm: "🎯 Now active: BC-1522"
-3. Read `{workflowDir}/state.json` and show the current stage
+1. **Its code is elsewhere.** If `wf-lib.sh worktree BC-1522` prints a checkout other than this one,
+   relay every ⚠ line it prints and say: "BC-1522 is in <path> — open a session there." Stop: don't
+   `cd` there, don't write the pointer, don't say it is active here.
+2. **No worktree yet.** Run `wf-lib.sh checkout-busy BC-1522`:
+   - exit 1 (`free`), or exit 2 (say the check could not run) → the ticket can be worked here: go on
+     with 3.
+   - exit 0 (`busy <owner|none> <reason>`) → don't switch branch under that work. Say whose work it
+     is and why (`busy MA-12 uncommitted changes` → "this checkout has MA-12's uncommitted changes";
+     `none` → "work that belongs to no ticket"), and offer
+     `wf-lib.sh worktree-new BC-1522 <branch>` — the recorded branch, else one from
+     `wf-lib.sh branch-name BC-1522 "<ticket title>"`. It prints only the path. Its exit:
+     - `0` ready, or `3` created with something pending → relay every ⚠ line verbatim. If one of them
+       is "install pending", start `wf-lib.sh worktree-new BC-1522 --install` in the background from
+       here (never `cd` there), within `WF_MAX_BACKGROUND` (`wf-resources.sh background`), and
+       report when it ends. Then say: "BC-1522 is in <path> — open a session there." Stop, as in 1.
+     - `1` refused → show its message and stop.
+3. Save `{ "activeTicket": "BC-1522" }` to `.claude/workflow/state.json` — the pointer only matters
+   on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
+4. Confirm: "🎯 Now active: BC-1522"
+5. Read `{workflowDir}/state.json` and show the current stage
+
+In the dashboard, a ticket whose `wf-lib.sh worktree` prints "install pending" or "install running"
+shows it after its stage (`⏳ install pending`, `⏳ installing`).
 
 **Retroactive ticket (code already implemented, no plan.md):** if on activating a new ticket there's no `{workflowDir}/plan.md` but the current branch already has commits with code changes (not just a freshly created empty branch), it's a ticket created *after* the implementation — don't force `refine`/`analyze`/`review-plan`. Instead:
 - Ask: "There's no plan.md and there's already code implemented on this branch — should we skip refine/analyze and go straight to implement/validate?"
@@ -75,7 +87,7 @@ If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
 ```
 Don't block — report it and offer a concrete action, not just a warning:
 - If `{workflowDir}/state.json` already has a `branch` field saved from a previous session → offer `git checkout [saved branch]` (if it exists locally or remotely).
-- If there's no saved branch and this is the first time this ticket is activated → offer to create a new one: `git checkout -b {ticketId}-{slug} [base branch]`, with `{slug}` = the ticket title in kebab-case (the same pattern `wf-refine` Step 5 uses). Ask before running it.
+- If there's no saved branch and this is the first time this ticket is activated → offer to create a new one: `git checkout -b <name> [base branch]`, with `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `set-state branch`.
 - If the user prefers to stay on the current branch as-is → continue without forcing anything.
 
 Ask: "Continue from here, switch branches, or reset with `/wf reset`?"

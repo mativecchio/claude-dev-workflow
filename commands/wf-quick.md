@@ -42,12 +42,22 @@ is working on needs no extra confirmation. If
 the ticket exists in the tracker and an MCP for it is available, read it; it
 is the source of the expected behaviour, not the summary in `$ARGUMENTS`.
 
-Branch: if the current branch is the base branch (`wf-lib.sh base`) or a protected one, offer
-`git checkout -b <ticket>-<slug> <base>` (or the hotfix base the project's `CLAUDE.md` names for
-deployed-version fixes) and wait for the answer. Save it with
-`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`; from then on any checkout of that
-branch, worktrees included, resolves the ticket on its own. When the code goes in a worktree, run
-the rest of the stage from it (`cd "$(wf-lib.sh worktree <ticket>)"`).
+Branch: if the ticket records no branch yet, first check this checkout with
+`wf-lib.sh checkout-busy <ticket>`:
+- exit 0 (`busy <owner|none> <reason>`) → don't switch branch under that work. Offer
+  `wf-lib.sh worktree-new <ticket> "$(wf-lib.sh branch-name <ticket> "<description>" fix)"` (type
+  `fix` for a bug, `feat` otherwise). On exit 0 or 3, relay every ⚠ line it prints verbatim,
+  say "<ticket> is in <path> — open a session there", and stop: no `cd`, the stage continues in
+  that session. Exit 1 → show its message and stop.
+- exit 1 (`free`) or 2 → if the current branch is the base branch (`wf-lib.sh base`) or a
+  protected one, offer `git checkout -b <name> <base>` with `<name>` from
+  `wf-lib.sh branch-name <ticket> "<description>" fix` (or `feat`), from the hotfix base the
+  project's `CLAUDE.md` names for deployed-version fixes when that applies, and wait for the answer.
+  Save it with `WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`; from then on any checkout
+  of that branch, worktrees included, resolves the ticket on its own.
+
+If the ticket already has a worktree in another checkout (`wf-lib.sh worktree <ticket>`), say
+"<ticket> is in <path> — open a session there" and stop.
 
 ## Step 1 — Understand before judging
 
