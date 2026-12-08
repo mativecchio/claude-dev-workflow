@@ -39,20 +39,29 @@ wf_main_root() {
 
 wf_workflow_root() { printf '%s/.claude/workflow' "$(wf_main_root)"; }
 
+# A path from config.json, made absolute: as written when absolute, under $HOME
+# for ~/..., else relative to the main checkout. Every path key resolves here
+# (workspace.path, specs_root, related_projects, backlog files), so a worktree
+# at any depth reads the same files as the main checkout. It does not check
+# that the path exists: each caller decides what a missing path means.
+wf_resolve_path() {
+  local p="${1:-}"
+  [ -n "$p" ] || return 1
+  case "$p" in
+    /*)    printf '%s' "$p" ;;
+    "~"/*) printf '%s/%s' "$HOME" "${p#"~/"}" ;;
+    *)     printf '%s/%s' "$(wf_main_root)" "$p" ;;
+  esac
+}
+
 # Where the ticket directories live. Defaults to the workflow root; "specs_root"
 # in config.json moves them (absolute, ~/..., or relative to the main checkout),
 # e.g. to a checkout of a central specs repository. Directories are keyed by
 # ticket, never by project, so one ticket that spans repos has one home.
 wf_tickets_root() {
-  local r main
+  local r
   r="$(wf_config '.specs_root')"
-  main="$(wf_main_root)"
-  case "$r" in
-    '')   printf '%s' "$(wf_workflow_root)" ;;
-    /*)   printf '%s' "$r" ;;
-    "~"/*) printf '%s/%s' "$HOME" "${r#"~/"}" ;;
-    *)    printf '%s/%s' "$main" "$r" ;;
-  esac
+  if [ -n "$r" ]; then wf_resolve_path "$r"; else wf_workflow_root; fi
 }
 
 wf_ticket_pattern() {
@@ -225,11 +234,10 @@ wf_repo_slug() {
 # Absolute path of a related_project by name. Empty exit 1 if it is not listed
 # or has no path.
 wf_related_path() {
-  local want="${1:-}" root n i name p abs
+  local want="${1:-}" n i name p abs
   [ -n "$want" ] || return 1
   # Relative to the main checkout, like "workspace" and "specs_root": from a
   # worktree elsewhere on disk, ../sibling points at nothing.
-  root="$(wf_main_root)"
   n="$(wf_config '.related_projects | length')"
   case "$n" in ''|*[!0-9]*) return 1 ;; esac
   i=0
@@ -239,7 +247,7 @@ wf_related_path() {
     i=$((i + 1))
     [ "$name" = "$want" ] || continue
     [ -n "$p" ] || return 1
-    case "$p" in /*) abs="$p" ;; *) abs="$root/$p" ;; esac
+    abs="$(wf_resolve_path "$p")"
     # Collapse the ../ so the path in an error message is one the reader can
     # paste, not main/../other.
     if [ -d "$abs" ]; then abs="$(cd "$abs" 2>/dev/null && pwd)" || return 1; fi
@@ -333,20 +341,107 @@ wf_related_projects_check() {
 # default ticket pattern matches neither 001-name nor 001-fe (PadelVision).
 
 wf_workspace_root() {
-  local p main abs
+  local p abs
   p="$(wf_config '.workspace.path')"
   [ -n "$p" ] || return 1
-  main="$(wf_main_root)"
-  case "$p" in
-    /*)    abs="$p" ;;
-    "~"/*) abs="$HOME/${p#"~/"}" ;;
-    *)     abs="$main/$p" ;;
-  esac
+  abs="$(wf_resolve_path "$p")"
   [ -d "$abs" ] || { printf '%s' "$abs"; return 2; }
   (cd "$abs" 2>/dev/null && pwd)
 }
 
 wf_workspace_key() { wf_config '.workspace.key'; }
+
+# The repo's backlog files, one per line: <absolute path>\t<source>\t<lane>.
+# Source is "config" (backlog.files, a path or {"path", "lane"}), "tech_debt_log"
+# (still read, as one more backlog file), or "convention" when neither key is
+# set: the usual places that exist. A configured file is printed even when it is
+# missing, so the caller can say so; a missing conventional one is not. Paths
+# resolve like workspace.path: from a worktree at any depth they name the main
+# checkout's files (PadelVision WS-9: "../../docs/backlog/api.md" pointed
+# elsewhere from a worktree).
+wf_backlog_files() {
+  local main n i p lane t f seen="" configured=""
+  main="$(wf_main_root)"
+  _wf_backlog_line() {
+    case "
+$seen
+" in *"
+$1
+"*) return 0 ;; esac
+    seen="$seen
+$1"
+    printf '%s\t%s\t%s\n' "$1" "$2" "$3"
+  }
+  n="$(wf_config '.backlog.files | length')"
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    t="$(wf_config ".backlog.files[$i] | type")"
+    if [ "$t" = "object" ]; then
+      p="$(wf_config ".backlog.files[$i].path")"; lane="$(wf_config ".backlog.files[$i].lane")"
+    else
+      p="$(wf_config ".backlog.files[$i]")"; lane=""
+    fi
+    i=$((i + 1))
+    [ -n "$p" ] || continue
+    configured=1
+    _wf_backlog_line "$(wf_resolve_path "$p")" config "$lane"
+  done
+  p="$(wf_config '.tech_debt_log')"
+  if [ -n "$p" ]; then
+    configured=1
+    _wf_backlog_line "$(wf_resolve_path "$p")" tech_debt_log ""
+  fi
+  [ -z "$configured" ] || return 0
+  for f in "$main"/docs/backlog/*.md "$main/docs/backlog.md" "$main/docs/BACKLOG.md" "$main/BACKLOG.md"; do
+    [ -f "$f" ] || continue
+    [ "$(basename "$f")" = "README.md" ] && continue
+    _wf_backlog_line "$f" convention ""
+  done
+  return 0
+}
+
+# The repos a Spec Kit workspace's registry lists, one per line: <key>\t<absolute
+# path>. The table is found by its header, not by position: PadelVision's
+# registry holds three tables, and only one has both "Key" and "Path" (the
+# others carry backticked keys too, which a loose match took for repos). Only
+# the first such table is read; cells lose their backticks; a path is relative
+# to the workspace. A registry with no Path column lists no repos and says so.
+wf_registry_repos() {
+  local ws="${1:-}" reg out rc=1
+  [ -n "$ws" ] || ws="$(wf_workspace_root 2>/dev/null)" || ws="$(wf_main_root)"
+  for reg in "$ws/.specify/memory/registry.md" "$ws/.specify/memory/repos.md"; do
+    [ -f "$reg" ] || continue
+    out="$(awk -F'|' '
+      function cell(s) { gsub(/`/, "", s); gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+      /^[ \t]*\|/ {
+        if (!intable) {                     # a header row
+          intable = 1; kc = 0; pc = 0
+          for (i = 2; i < NF; i++) { h = tolower(cell($i)); if (h == "key") kc = i; if (h == "path") pc = i }
+          if (kc) haskey = 1
+          next
+        }
+        if ($0 ~ /^[ \t]*\|[ \t:|-]*$/) next   # the separator row
+        if (kc && pc && !done) { k = cell($kc); p = cell($pc); if (k != "" && p != "") print k "\t" p }
+        next
+      }
+      { if (intable && kc && pc) done = 1; intable = 0 }
+      END { if (intable && kc && pc) done = 1; if (!done) exit (haskey ? 3 : 1) }
+    ' "$reg")"; rc=$?
+    if [ "$rc" -eq 3 ]; then
+      printf '\xe2\x9a\xa0 %s has no Path column: its repos cannot be located.\n' "$reg" >&2
+      return 3
+    fi
+    [ "$rc" -eq 0 ] || continue
+    printf '%s\n' "$out" | while IFS="$(printf '\t')" read -r k p; do
+      [ -n "$k" ] || continue
+      case "$p" in /*) ;; "~"/*) p="$HOME/${p#"~/"}" ;; *) p="$ws/$p" ;; esac
+      printf '%s\t%s\n' "$k" "$p"
+    done
+    return 0
+  done
+  return 1
+}
 
 # Is this ticket a slice of a workspace feature? Prints its number (001).
 wf_slice_number() {
@@ -996,6 +1091,10 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     ticket)      wf_ticket ;;
     ticket-source) wf_ticket_source ;;
     tickets-root) wf_tickets_root ;;
+    main-root)   wf_main_root ;;
+    resolve-path) shift; wf_resolve_path "${1:-}" ;;
+    backlog-files) wf_backlog_files ;;
+    registry-repos) shift; wf_registry_repos "${1:-}" ;;
     worktree)    wf_worktree "${2:-}" ;;
     scope-check) shift; wf_scope_check "$@" ;;
     dir)         wf_dir ;;
@@ -1080,7 +1179,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       fi
       ;;
     *)
-      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|worktree [ticket]|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
+      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
       exit 1 ;;
   esac
 fi
