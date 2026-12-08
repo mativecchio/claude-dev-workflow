@@ -299,6 +299,9 @@ XA="$X/repos/api"; mkdir -p "$XA/.claude/workflow"; cd "$XA" || exit 1
 g init -q -b main .; echo x > a; g add a; g commit -qm base
 echo '{ "workspace": { "path": "../..", "key": "api" }, "specs_root": "../../specs", "base_branch": "main" }' > .claude/workflow/config.json
 g branch feat/T-4; g branch feat/T-5
+for b in T-2 T-3; do   # unmerged branches of their own: only the tracker can make these Done
+  g checkout -qb "feat/$b"; echo "$b" > "$b"; g add "$b"; g commit -qm "$b"; g checkout -q main
+done
 g checkout -qb feat/T-1; echo y > b; g add b; g commit -qm wip; g checkout -q main
 XN="$X/repos/nob"; mkdir -p "$XN/.claude/workflow/U-1"; cd "$XN" || exit 1
 g init -q -b main .; echo x > a; g add a; g commit -qm base; g branch feat/U-1
@@ -334,6 +337,18 @@ if [ "$(id -u)" -ne 0 ]; then
   eq "an unreadable backlog file → a warning" '1' "$(warns unreadable)"
 fi
 chmod 644 "$X/docs/backlog/locked.md"
+
+echo "═══ wf-board: a workspace that is not a git repo ═══"
+N="$SB/ws4"; mkdir -p "$N/specs/T-9" "$N/.claude/workflow" "$N/repos/api/.claude/workflow"
+echo '{ "specs_root": "specs", "related_projects": [ { "name": "api", "path": "repos/api" } ] }' > "$N/.claude/workflow/config.json"
+cd "$N/repos/api" || exit 1
+g init -q -b main .; echo x > a; g add a; g commit -qm base
+echo '{ "specs_root": "../../specs" }' > .claude/workflow/config.json
+cd "$SB" || exit 1
+echo '{"stage":"mr-review","branch":"feat/T-9-merged-and-deleted"}' > "$N/specs/T-9/state.json"
+board "$N" > "$SB/m.json"
+eq  "a repo that is not git does not vote: a deleted branch → Done, owned by the repo that said so" \
+    '["done",["api"],0]' "$(jq -c "[([.items[] | select(.id == \"T-9\")][0] | .col, .repos), $(warns git_unknown)]" "$SB/m.json")"
 
 echo "═══ wf-board: a standalone repo ═══"
 P="$SB/solo"; mkdir -p "$P/.claude/workflow/QUICK-20261208-x"; cd "$P" || exit 1
