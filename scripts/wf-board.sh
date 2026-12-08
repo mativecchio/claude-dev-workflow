@@ -47,7 +47,7 @@ cfg() {  # <repo> <jq filter>: a key of the repo's config; empty when missing or
 # $TMP/tickets.tsv: <state> <repo> <exists> <ancestor> <tip_is_base>, each
 # fact true, false or null (git could not tell).
 ticket_facts() {  # <repo>
-  local repo="$1" refs="$TMP/refs" base bsha s br stage sha ex an tb
+  local repo="$1" refs="$TMP/refs" base bsha s br sha ex an tb
   local git_ok=1
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || git_ok=""
   if [ -n "$git_ok" ]; then
@@ -58,10 +58,7 @@ ticket_facts() {  # <repo>
   fi
   for s in "$(lib "$repo" tickets-root)"/*/state.json; do
     [ -f "$s" ] || continue
-    # \037 is not whitespace to read, so an empty branch stays an empty field.
-    IFS=$'\037' read -r br stage <<EOF
-$(jq -r '[.branch // "", .stage // ""] | map(tostring) | join("\u001f")' "$s" 2>/dev/null)
-EOF
+    br="$(jq -r '.branch // empty | tostring' "$s" 2>/dev/null)"
     ex=null; an=null; tb=null
     if [ -n "$br" ] && [ -n "$git_ok" ]; then
       sha="$(awk -v a="refs/heads/$br" -v b="refs/remotes/origin/$br" \

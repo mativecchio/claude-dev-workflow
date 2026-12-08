@@ -35,16 +35,19 @@ def blocking(dep):
 
 
 def merge_branch_facts(records):
-    """What the git of every repo that lists a ticket says, together: the branch
-    exists if any repo has it, is gone only if none has it; the repo that has
-    it owns the ticket and its merge facts count. Facts are True, False or None."""
+    """What the git of every repo that lists a ticket says, together. A repo
+    that is not a git repo (exists None) cannot hold the branch and does not
+    vote. The branch exists if any repo has it, and the first of those that can
+    tell whether it is merged decides; it is gone when every repo that votes
+    lacks it. The repo that decides owns the ticket. Facts: True, False, None."""
     have = [r for r in records if r.get("exists") is True]
     if have:
-        r = have[0]
+        r = next((r for r in have if r.get("ancestor") is not None), have[0])
         return {"repo": r["repo"], "exists": True, "ancestor": r.get("ancestor"),
                 "tip_is_base": r.get("tip_is_base")}
-    gone = records and all(r.get("exists") is False for r in records)
-    return {"repo": records[0]["repo"] if records else "", "exists": False if gone else None,
+    voters = [r for r in records if r.get("exists") is False]
+    owner = (voters or records or [{"repo": ""}])[0]["repo"]
+    return {"repo": owner, "exists": False if voters else None,
             "ancestor": None, "tip_is_base": None}
 
 
@@ -148,7 +151,7 @@ def _sccs(nodes, edges):
 def build_model(scope, files, tickets):
     """scope: root, project, generated_at, global_language, repos, lanes.
     files: owner_files() records, each with "parsed" (parse_backlog) or "error".
-    tickets: {repo, id, state, title, branch_exists, branch_merged}."""
+    tickets: {repo, id, state, title, src, git: merge_branch_facts()}."""
     warnings = list(scope.get("warnings", []))
     items, first = [], {}
     for f in files:
