@@ -130,6 +130,8 @@ In each repo's `.claude/workflow/config.json`, all optional:
 - `lanes`: lane → % of time, read from the project root's config. A sum other than 100 is a
   warning.
 
+`/wf-board` needs `jq` 1.6 or later, `git` and `python3` 3.9 or later (standard library only).
+
 ## Scope
 
 One board is one project: the directory it runs from, its workspace when `workspace.path` is set,

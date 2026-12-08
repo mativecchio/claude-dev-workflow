@@ -43,14 +43,16 @@ wf_workflow_root() { printf '%s/.claude/workflow' "$(wf_main_root)"; }
 # for ~/..., else relative to the main checkout. Every path key resolves here
 # (workspace.path, specs_root, related_projects, backlog files), so a worktree
 # at any depth reads the same files as the main checkout. It does not check
-# that the path exists: each caller decides what a missing path means.
+# that the path exists: each caller decides what a missing path means. A second
+# argument replaces the main checkout as the base of a relative path (a
+# registry's paths are relative to its workspace).
 wf_resolve_path() {
   local p="${1:-}"
   [ -n "$p" ] || return 1
   case "$p" in
     /*)    printf '%s' "$p" ;;
     "~"/*) printf '%s/%s' "$HOME" "${p#"~/"}" ;;
-    *)     printf '%s/%s' "$(wf_main_root)" "$p" ;;
+    *)     printf '%s/%s' "${2:-$(wf_main_root)}" "$p" ;;
   esac
 }
 
@@ -412,17 +414,18 @@ wf_registry_repos() {
   [ -n "$ws" ] || ws="$(wf_workspace_root 2>/dev/null)" || ws="$(wf_main_root)"
   for reg in "$ws/.specify/memory/registry.md" "$ws/.specify/memory/repos.md"; do
     [ -f "$reg" ] || continue
-    out="$(awk -F'|' '
+    out="$(awk '
       function cell(s) { gsub(/`/, "", s); gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
       /^[ \t]*\|/ {
+        line = $0; sub(/[ \t]*\|?[ \t]*$/, "|", line); n = split(line, F, "|")   # trailing | optional
         if (!intable) {                     # a header row
           intable = 1; kc = 0; pc = 0
-          for (i = 2; i < NF; i++) { h = tolower(cell($i)); if (h == "key") kc = i; if (h == "path") pc = i }
+          for (i = 2; i < n; i++) { h = tolower(cell(F[i])); if (h == "key") kc = i; if (h == "path") pc = i }
           if (kc) haskey = 1
           next
         }
         if ($0 ~ /^[ \t]*\|[ \t:|-]*$/) next   # the separator row
-        if (kc && pc && !done) { k = cell($kc); p = cell($pc); if (k != "" && p != "") print k "\t" p }
+        if (kc && pc && !done) { k = cell(F[kc]); p = cell(F[pc]); if (k != "" && p != "") print k "\t" p }
         next
       }
       { if (intable && kc && pc) done = 1; intable = 0 }
@@ -435,8 +438,7 @@ wf_registry_repos() {
     [ "$rc" -eq 0 ] || continue
     printf '%s\n' "$out" | while IFS="$(printf '\t')" read -r k p; do
       [ -n "$k" ] || continue
-      case "$p" in /*) ;; "~"/*) p="$HOME/${p#"~/"}" ;; *) p="$ws/$p" ;; esac
-      printf '%s\t%s\n' "$k" "$p"
+      printf '%s\t%s\n' "$k" "$(wf_resolve_path "$p" "$ws")"
     done
     return 0
   done

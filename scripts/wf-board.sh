@@ -40,41 +40,50 @@ cfg() {  # <repo> <jq filter>: a key of the repo's config; empty when missing or
   [ -f "$f" ] && jq -r "$2 // empty" "$f" 2>/dev/null
 }
 
-# Is the ticket's branch merged into the repo's base, or gone? Prints
-# "<exists> <merged>", each true, false or null (git could not tell).
-branch_state() {  # <repo> <branch> <stage>
-  local repo="$1" br="$2" stage="$3" base ref bref
-  git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "null null"; return 1; }
-  if git -C "$repo" show-ref --verify --quiet "refs/heads/$br"; then ref="refs/heads/$br"
-  elif git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$br"; then ref="refs/remotes/origin/$br"
-  else echo "false null"; return 0
+# What git says about one repo's ticket branches, as raw facts; the rule that
+# turns them into "finished" is wf_board_model.py's. Per repo: the base's tip
+# and every local and origin branch, listed once. Per ticket: one jq read and,
+# when the branch exists, one merge-base. Writes one line per ticket to
+# $TMP/tickets.tsv: <state> <repo> <exists> <ancestor> <tip_is_base>, each
+# fact true, false or null (git could not tell).
+ticket_facts() {  # <repo>
+  local repo="$1" refs="$TMP/refs" base bsha s br stage sha ex an tb
+  local git_ok=1
+  git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || git_ok=""
+  if [ -n "$git_ok" ]; then
+    git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/remotes/origin > "$refs" 2>/dev/null
+    base="$(lib "$repo" base)"
+    bsha="$(awk -v a="refs/heads/$base" -v b="refs/remotes/origin/$base" \
+      '$1 == a { print $2; f = 1; exit } $1 == b { o = $2 } END { if (!f && o) print o }' "$refs")"
   fi
-  base="$(lib "$repo" base)"
-  if git -C "$repo" show-ref --verify --quiet "refs/heads/$base"; then bref="refs/heads/$base"
-  elif git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$base"; then bref="refs/remotes/origin/$base"
-  else echo "true null"; return 1
-  fi
-  # A branch with no commits of its own is an ancestor of its base too. So a
-  # ticket still planning is never merged, and one in implement only when its
-  # tip is not the base's (a fresh branch is the base's tip; a fast-forwarded
-  # merge at a later stage is too, and that one did merge).
-  case "$stage" in refine|analyze|review-plan|"") echo "true false"; return 0 ;; esac
-  if [ "$stage" = implement ] &&
-     [ "$(git -C "$repo" rev-parse "$ref")" = "$(git -C "$repo" rev-parse "$bref")" ]; then
-    echo "true false"; return 0
-  fi
-  if git -C "$repo" merge-base --is-ancestor "$ref" "$bref" 2>/dev/null; then
-    echo "true true"
-  else
-    echo "true false"
-  fi
+  for s in "$(lib "$repo" tickets-root)"/*/state.json; do
+    [ -f "$s" ] || continue
+    # \037 is not whitespace to read, so an empty branch stays an empty field.
+    IFS=$'\037' read -r br stage <<EOF
+$(jq -r '[.branch // "", .stage // ""] | map(tostring) | join("\u001f")' "$s" 2>/dev/null)
+EOF
+    ex=null; an=null; tb=null
+    if [ -n "$br" ] && [ -n "$git_ok" ]; then
+      sha="$(awk -v a="refs/heads/$br" -v b="refs/remotes/origin/$br" \
+        '$1 == a { print $2; f = 1; exit } $1 == b { o = $2 } END { if (!f && o) print o }' "$refs")"
+      if [ -z "$sha" ]; then ex=false
+      else
+        ex=true
+        if [ -n "$bsha" ]; then
+          [ "$sha" = "$bsha" ] && tb=true || tb=false
+          if git -C "$repo" merge-base --is-ancestor "$sha" "$bsha" 2>/dev/null; then an=true; else an=false; fi
+        fi
+      fi
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$repo" "$ex" "$an" "$tb" >> "$TMP/tickets.tsv"
+  done
 }
 
 SEEN=""
 # One repo of the scope: a label hint always; its config, backlog files and
 # tickets the first time its real path is seen.
 add_repo() {  # <path> <label source> <label> [has_registry]
-  local path="$1" src="$2" label="$3" reg="${4:-false}" real f lane source line s br stage ex me
+  local path="$1" src="$2" label="$3" reg="${4:-false}" real f lane source line
   if [ ! -d "$path" ]; then
     warn repo_missing repo "$label" path "$path"
     return
@@ -105,25 +114,13 @@ $real"
       '{path: $p, source: $s, lane: $l, found_in: $r}' >> "$TMP/files"
   done
 
-  for s in "$(lib "$real" tickets-root)"/*/state.json; do
-    [ -f "$s" ] || continue
-    br="$(jq -r '.branch // empty' "$s" 2>/dev/null)"
-    stage="$(jq -r '.stage // empty' "$s" 2>/dev/null)"
-    ex=null; me=null
-    if [ -n "$br" ]; then
-      read -r ex me <<EOF
-$(branch_state "$real" "$br" "$stage")
-EOF
-      [ "$me" != null ] || [ "$ex" = false ] || warn git_unknown repo "$label" ticket "$(basename "$(dirname "$s")")"
-    fi
-    jq -nc --arg s "$s" --arg r "$real" --argjson e "$ex" --argjson m "$me" \
-      '{state: $s, repo: $r, branch_exists: $e, branch_merged: $m}' >> "$TMP/tickets"
-  done
+  ticket_facts "$real"
 }
 
 related_of() {  # <repo>: its related_projects, as label hints
   local repo="$1" name p
-  cfg "$repo" '.related_projects[]? | [.name // "", .path // ""] | @tsv' |
+  cfg "$repo" '.related_projects[]? | select((.path // "") != "")
+    | [(.name // "" | if . == "" then null else . end) // (.path | rtrimstr("/") | split("/") | last), .path] | @tsv' |
   while IFS="$(printf '\t')" read -r name p; do
     [ -n "$p" ] || continue
     printf '%s\t%s\n' "$name" "$(lib "$repo" resolve-path "$p")"
@@ -161,15 +158,18 @@ collect() {  # <dir>: writes the manifest to stdout
     while IFS="$(printf '\t')" read -r key p; do add_repo "$p" related "$key"; done < <(related_of "$main")
   fi
 
+  jq -Rs 'split("\n") | map(select(. != "") | split("\t")
+    | {state: .[0], repo: .[1], exists: (.[2] | fromjson), ancestor: (.[3] | fromjson),
+       tip_is_base: (.[4] | fromjson)})' "$TMP/tickets.tsv" > "$TMP/tickets.json"
   jq -n \
     --arg root "$root" --arg project "$(basename "$root")" \
     --arg now "${WF_BOARD_NOW:-$(date '+%Y-%m-%dT%H:%M:%S%z')}" \
     --arg lang "$(jq -r '.language // empty' "$HOME/.claude/workflow/config.json" 2>/dev/null)" \
     --argjson lanes "$(lanes_of "$root")" \
     --slurpfile repos "$TMP/repos" --slurpfile files "$TMP/files" \
-    --slurpfile tickets "$TMP/tickets" --slurpfile warnings "$TMP/warnings" \
+    --slurpfile tickets "$TMP/tickets.json" --slurpfile warnings "$TMP/warnings" \
     '{root: $root, project: $project, generated_at: $now, global_language: $lang, lanes: $lanes,
-      repos: $repos, files: $files, tickets: $tickets, warnings: $warnings}'
+      repos: $repos, files: $files, tickets: $tickets[0], warnings: $warnings}'
 }
 
 main() {
@@ -191,7 +191,7 @@ main() {
 
   TMP="$(mktemp -d "${TMPDIR:-/tmp}/wf-board.XXXXXX")" || die "cannot create a temporary folder"
   trap 'rm -rf "$TMP"' EXIT
-  : > "$TMP/repos"; : > "$TMP/files"; : > "$TMP/tickets"; : > "$TMP/warnings"
+  : > "$TMP/repos"; : > "$TMP/files"; : > "$TMP/tickets.tsv"; : > "$TMP/warnings"
   collect "$dir" > "$TMP/manifest.json" || die "could not collect the board's inputs"
   python3 -I -B "$HERE/wf-board.py" model "$TMP/manifest.json" > "$TMP/model.json" ||
     die "wf-board.py failed"

@@ -242,13 +242,98 @@ eq  "counts add up" "true" "$(jq '.counts.open + .counts.done == (.items | lengt
 
 echo "═══ wf-board: the same board from anywhere ═══"
 board "$M" > "$SB/from-ma.json"
-eq  "from a registry repo, the same board" "$(jq -c .counts "$SB/m.json")" "$(jq -c .counts "$SB/from-ma.json")"
+same() { jq -c '[.repos, ([.items[] | [.id, .col]] | sort)]' "$1"; }
+eq  "from a registry repo, the same board" "$(same "$SB/m.json")" "$(same "$SB/from-ma.json")"
 g -C "$M" worktree add -q -b wt "$SB/far/deeper/ma-wt" HEAD
 board "$SB/far/deeper/ma-wt" > "$SB/from-wt.json"
-eq  "from a worktree at another depth, the same board" "$(jq -c .counts "$SB/m.json")" "$(jq -c .counts "$SB/from-wt.json")"
+eq  "from a worktree at another depth, the same board" "$(same "$SB/m.json")" "$(same "$SB/from-wt.json")"
 mkdir -p "$HOME/.claude/workflow"; echo '{ "language": "en" }' > "$HOME/.claude/workflow/config.json"
 eq  "the global language wins" "en" "$(board "$W" | jq -r .language)"
 rm -f "$HOME/.claude/workflow/config.json"
+
+echo "═══ wf-board: graph, shared tickets and silent cases ═══"
+X="$SB/ws3"; mkdir -p "$X/.specify/memory" "$X/docs/backlog" "$X/.claude/workflow" "$X/specs" "$SB/rel3"
+cd "$X" && g init -q -b main . && echo x > a && g add a && g commit -qm base && cd "$SB" || exit 1
+printf '| Key | Path\n|---|---\n| api | repos/api\n| nob | repos/nob\n' > "$X/.specify/memory/registry.md"
+echo '{ "specs_root": "specs", "backlog": { "lanes": { "Product": 100 } },
+  "related_projects": [ { "path": "../rel3" } ] }' > "$X/.claude/workflow/config.json"
+cat > "$X/docs/backlog/common.md" << 'EOF'
+## Open
+
+### A-1 — Depends on a closed item that named it
+
+**Status:** blocked · **Horizon:** now · **Lane:** Product
+**Depends on:** B-1
+
+### C-1 — Soft one way
+
+**Status:** ready · **Horizon:** now
+**Depends on:** D-1 (soft)
+
+### D-1 — Soft the other way
+
+**Status:** ready · **Horizon:** now
+**Depends on:** C-1 (soft)
+
+## Done
+
+### B-1 — Closed
+
+**Status:** done
+**Depends on:** A-1
+EOF
+cat > "$X/docs/backlog/boxes.md" << 'EOF'
+## Open
+
+- [ ] **E-1** Lists with dots inside.
+  ⛓ depende de: GT-12 ✓ (DEC-1, a) · (blanda) SHOT-27 ✗ (no) · bloquea: NOPE-9
+
+```
+<!-- an unclosed comment inside code
+```
+
+- [ ] **F-1** After the fence.
+EOF
+echo "# Locked" > "$X/docs/backlog/locked.md"; chmod 000 "$X/docs/backlog/locked.md"
+XA="$X/repos/api"; mkdir -p "$XA/.claude/workflow"; cd "$XA" || exit 1
+g init -q -b main .; echo x > a; g add a; g commit -qm base
+echo '{ "workspace": { "path": "../..", "key": "api" }, "specs_root": "../../specs", "base_branch": "main" }' > .claude/workflow/config.json
+g branch feat/T-4; g branch feat/T-5
+g checkout -qb feat/T-1; echo y > b; g add b; g commit -qm wip; g checkout -q main
+XN="$X/repos/nob"; mkdir -p "$XN/.claude/workflow/U-1"; cd "$XN" || exit 1
+g init -q -b main .; echo x > a; g add a; g commit -qm base; g branch feat/U-1
+echo '{ "base_branch": "nope" }' > .claude/workflow/config.json
+echo '{"stage":"test","branch":"feat/U-1"}' > .claude/workflow/U-1/state.json
+cd "$SB" || exit 1
+st() { mkdir -p "$X/specs/$1"; printf '%s\n' "$2" > "$X/specs/$1/state.json"; }
+st T-1 '{"stage":"implement","branch":"feat/T-1"}'
+st T-2 '{"stage":"test","branch":"feat/T-2","tracker":{"merged":"2026-12-01"}}'
+st T-3 '{"stage":"mr-review","branch":"feat/T-3","tracker":{"deployed":true}}'
+st T-4 '{"stage":"refine","branch":"feat/T-4"}'
+st T-5 '{"stage":"implement","branch":"feat/T-5"}'
+board "$X" > "$SB/m.json"
+eq  "no cycle through a closed item" '[false,false,0]' \
+    "$(jq -c "[(.items[] | select(.id == \"A-1\" or .id == \"B-1\") | .cycle), $(warns cycle)]" "$SB/m.json")"
+eq  "no cycle over soft edges only" '[false,false]' "$(jq -c '[.items[] | select(.id == "C-1" or .id == "D-1") | .cycle]' "$SB/m.json")"
+eq  "· inside the depends list does not end it" '[["GT-12","SHOT-27"],"ready"]' "$(item E-1 '[[.deps[].id], .col]')"
+eq  "bloquea naming an unknown id → not found warning" '1' \
+    "$(jq -c '[.warnings[] | select(.kind == "not_found" and .id == "E-1" and .dep == "NOPE-9")] | length' "$SB/m.json")"
+eq  "an unclosed <!-- inside code hides nothing after the fence" '"ready"' "$(item F-1 .col)"
+eq  "a lane in another case is the same lane" '[["product"],[100],"product"]' \
+    "$(jq -c "[[.lanes[].key], [.lanes[].share], ([.items[] | select(.id == \"A-1\")][0].lane)]" "$SB/m.json")"
+eq  "a registry table without trailing pipes, a nameless related project" '["workspace","api","nob","rel3"]' "$(jq -c .repos "$SB/m.json")"
+eq  "shared tickets folder: the branch in a second repo → In progress, owned there" '["doing",["api"]]' \
+    "$(item T-1 '[.col, .repos]')"
+eq  "tracker.merged → Done" '"done"' "$(item T-2 .col)"
+eq  "tracker.deployed → Done" '"done"' "$(item T-3 .col)"
+eq  "a planning ticket whose branch is an ancestor of the base stays In progress" '"doing"' "$(item T-4 .col)"
+eq  "an implement ticket at the base's tip stays In progress" '"doing"' "$(item T-5 .col)"
+eq  "git cannot tell (no base) → a warning, the ticket keeps its column" '[1,"doing"]' \
+    "$(jq -c "[([.warnings[] | select(.kind == \"git_unknown\" and .ticket == \"U-1\")] | length), ([.items[] | select(.id == \"U-1\")][0].col)]" "$SB/m.json")"
+if [ "$(id -u)" -ne 0 ]; then
+  eq "an unreadable backlog file → a warning" '1' "$(warns unreadable)"
+fi
+chmod 644 "$X/docs/backlog/locked.md"
 
 echo "═══ wf-board: a standalone repo ═══"
 P="$SB/solo"; mkdir -p "$P/.claude/workflow/QUICK-20261208-x"; cd "$P" || exit 1

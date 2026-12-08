@@ -80,7 +80,7 @@ def lanes_of(config_lanes, items):
             share = max(0, min(100, int(round(float(v)))))
         except (TypeError, ValueError):
             share = None
-        lanes.append({"key": k, "share": share})
+        lanes.append({"key": str(k).strip().lower(), "share": share})   # items' lanes are lowercase
     shares = [l["share"] for l in lanes if l["share"] is not None]
     if shares and sum(shares) != 100:
         warn.append({"kind": "lanes_sum", "sum": sum(shares)})

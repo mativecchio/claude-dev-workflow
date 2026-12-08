@@ -186,6 +186,7 @@ def parse_backlog(text):
                 flines.append(body[i])
                 i += 1
             e["fields"] = parse_fields(flines)
+            e["deps"], e["outside"] = split_deps(e["fields"].get("depends on", ""))
             e["note"] = note_of(body[i:])
             entries.append(e)
             cur = None
@@ -200,7 +201,7 @@ def parse_backlog(text):
         if in_comment:
             in_comment = "-->" not in line
             continue
-        if line.lstrip().startswith("<!--"):
+        if not in_fence and line.lstrip().startswith("<!--"):
             in_comment = "-->" not in line
             continue
         if FENCE.match(line):
@@ -259,7 +260,7 @@ def _looks_like_items(lines):
         if in_comment:
             in_comment = "-->" not in s
             continue
-        if s.startswith("<!--"):
+        if not in_fence and s.startswith("<!--"):
             in_comment = "-->" not in s
             continue
         if FENCE.match(line):
