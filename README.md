@@ -45,6 +45,7 @@ You can also invoke each command directly if you already know what you need:
 
 | Command | When to use it |
 |---|---|
+| `/wf-discover` | *(Trial)* Before the cycle, when you have a direction and not a ticket ("the match screens need work"): an area agent audits what exists, looks at comparable products and proposes three variants — safe, ambitious, disruptive — in `docs/discovery/`; you choose or mix them; the `product-owner` shapes the choice into a backlog item or a `/speckit-specify` input. Areas: `ux` today; `arch`, `platform` and `ml` planned — see `docs/plan-discovery.md` |
 | `/wf-quick` | A small, well-understood change (a bug with a clear repro, a copy or style fix): triage against three criteria (no risk surface, ≤ 100 production lines / 3 files by default via `quick` in `config.json`, unambiguous behaviour), a short `quick.md` written before the code, the fix with a regression test, and the project's checks. Escalates to `/wf-refine` with `quick.md` as input when it outgrows the track |
 | `/wf-refine` | Starting a new feature or ticket |
 | `/wf-analyze` | When you need the technical plan |
@@ -164,6 +165,18 @@ Agents are domain experts invoked on demand. They don't load context automatical
 | `ml-evaluator` | Ground truth comparison, detection/tracking metrics, failure cases, threshold tuning |
 | `ml-testing` | Testing ML pipelines without GPU, `MockModelBackend`, event contract tests, fixture-based tests |
 | `cv-engineer` | Video/frame processing, object detection/tracking, trajectory analysis, camera calibration |
+
+### Team (trial)
+
+**On trial** — kept only if they pass the gate in `docs/plan-discovery.md`. They complement wf; none replaces a stage. They report to the session, which is the developer and the only one that writes code.
+
+| Agent | When to use |
+|---|---|
+| `discovery-ux` | Launched by `/wf-discover ux`: audit of screens and flows, comparable products, three variants |
+| `product-owner` | Shape an idea or a discovery proposal (problem, value, scope, acceptance criteria), prioritize across lanes, accept a delivery |
+| `project-manager` | Status across repos (backlog, branches, MRs, wf state), sequencing, blockers, the single next step. Inside one project; `/pm` stays the cross-client layer |
+
+The user's role: co-creator in discovery, sponsor who approves scope and priority, and the one who accepts the delivery. The why and the versions ahead: `docs/plan-discovery.md`.
 
 **Decision tree for RN:**
 ```
