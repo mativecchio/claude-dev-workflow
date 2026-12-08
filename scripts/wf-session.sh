@@ -26,6 +26,11 @@
 #   waiting [ticket]     open waits on a ticket (default: this session's)
 #   waits                every open wait
 #   done <id> [note]     close a wait; prints whom to tell
+#   feature [--ticket T] [<key> [name] | --clear]
+#                        the feature (spec or epic) this checkout's ticket
+#                        belongs to: show, set or clear it
+#   tickets [--feature <key>|none]
+#                        this project's tickets with stage, branch and feature
 #
 # The session id comes from CLAUDE_CODE_SESSION_ID, which Claude Code exports to
 # the commands it runs; the hook gets it in its input. State lives in
@@ -128,6 +133,122 @@ ws_slice_of() {  # ws_slice_of <toplevel> <branch>
   [ -n "$wskey" ] || return 1
   # Upper case, like every ticket here: bind, allow and wait compare upper case.
   printf '%s%s' "$num" "$wskey" | tr '[:lower:]' '[:upper:]'
+}
+
+# ── Feature: the spec a ticket's tasks come from ──────────────────────────────
+# A ticket may belong to a feature: the spec all its tasks come from
+# (001-match-setup) or, in a project without specs, its tracker epic. It is
+# `feature` in the ticket's state.json ({"key": "...", "name": "..."}, name
+# optional), set with `feature`; a workspace slice NNN-<key> needs none, its
+# spec folder is the feature. Short tasks have none, and show nothing.
+
+ws_main_of() {  # ws_main_of <dir> → the main checkout
+  local common
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  case "$common" in */.git) printf '%s' "${common%/.git}" ;; *) return 1 ;; esac
+}
+
+ws_abs() {  # ws_abs <path> <base>
+  case "$1" in
+    /*)    printf '%s' "$1" ;;
+    "~"/*) printf '%s/%s' "$HOME" "${1#"~/"}" ;;
+    *)     printf '%s/%s' "$2" "$1" ;;
+  esac
+}
+
+# Where the ticket folders live: "specs_root" in the project config, else the
+# main checkout's .claude/workflow (the same rule as wf-lib.sh wf_tickets_root).
+ws_tickets_root() {  # ws_tickets_root <dir>
+  local main cfg r=""
+  main="$(ws_main_of "$1")" || return 1
+  cfg="$(ws_config_file "$1")"
+  [ -n "$cfg" ] && r="$(jq -r '.specs_root // empty' "$cfg" 2>/dev/null)"
+  if [ -n "$r" ]; then ws_abs "$r" "$main"; else printf '%s/.claude/workflow' "$main"; fi
+}
+
+# A ticket's folder, spelled as on disk. Case is ignored: this script prints
+# keys in upper case, while QUICK folders keep a lower-case slug.
+ws_ticket_dir() {  # ws_ticket_dir <dir> <ticket>
+  local root d want
+  root="$(ws_tickets_root "$1")" || return 1
+  # The listing gives each folder's own spelling; testing "$root/$2" would
+  # answer yes in any case on a case-insensitive disk (macOS).
+  want="$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')"
+  for d in "$root"/*/; do
+    [ -d "$d" ] || continue
+    [ "$(basename "$d" | tr '[:lower:]' '[:upper:]')" = "$want" ] && { printf '%s' "${d%/}"; return 0; }
+  done
+  return 1
+}
+
+ws_feature_of() {  # ws_feature_of <dir> <ticket> → "<key>[ <name>]"
+  local d f="" num key cfg ws main hits
+  have_jq || return 1
+  if d="$(ws_ticket_dir "$1" "$2")" && [ -f "$d/state.json" ]; then
+    f="$(jq -r '.feature | if type == "object" and (.key // "") != ""
+                then .key + (if (.name // "") != "" then " " + .name else "" end)
+                else empty end' "$d/state.json" 2>/dev/null)"
+  fi
+  [ -n "$f" ] && { printf '%s' "$f"; return 0; }
+  # A slice NNN-<key> of a workspace feature: the spec folder it comes from.
+  num="$(printf '%s' "$2" | grep -oE '^[0-9]{3,}-' | tr -d -)"; [ -n "$num" ] || return 1
+  cfg="$(ws_config_file "$1")" || return 1
+  key="$(jq -r '.workspace.key // empty' "$cfg" 2>/dev/null)"
+  [ -n "$key" ] && [ "$(printf '%s' "${2#*-}" | tr '[:lower:]' '[:upper:]')" = "$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')" ] || return 1
+  ws="$(jq -r '.workspace.path // empty' "$cfg" 2>/dev/null)"; [ -n "$ws" ] || return 1
+  main="$(ws_main_of "$1")" || return 1
+  hits=( "$(ws_abs "$ws" "$main")"/specs/"$num"-*/ )
+  [ ${#hits[@]} -eq 1 ] && [ -d "${hits[0]}" ] || return 1
+  basename "${hits[0]}"
+}
+
+# feature [--ticket T] [<key> [name] | --clear]: show, set or clear the feature
+# of this checkout's ticket.
+cmd_feature() {
+  local t="" d tmp
+  [ "${1:-}" = "--ticket" ] && { t="${2:-}"; shift 2; }
+  have_jq || { echo "wf-session: jq is required" >&2; return 1; }
+  [ -n "$t" ] || t="$(ws_ticket_of "$PWD")" ||
+    { echo "wf-session: this checkout names no ticket; pass --ticket <ticket>" >&2; return 1; }
+  d="$(ws_ticket_dir "$PWD" "$t")" ||
+    { echo "wf-session: $t has no workflow folder yet (wf-lib.sh context $t creates it)" >&2; return 1; }
+  t="$(basename "$d")"   # the folder's own spelling
+  case "${1:-}" in
+    '')
+      if ws_feature_of "$PWD" "$t" >/dev/null; then echo "$t ‹ $(ws_feature_of "$PWD" "$t")"; else echo "$t: no feature"; fi
+      return 0 ;;
+  esac
+  [ -f "$d/state.json" ] || echo '{}' > "$d/state.json"
+  tmp="$(mktemp)"
+  if [ "$1" = "--clear" ]; then
+    jq 'del(.feature)' "$d/state.json" > "$tmp"
+  else
+    jq --arg k "$1" --arg n "${2:-}" '.feature = ({key: $k} + (if $n != "" then {name: $n} else {} end))' "$d/state.json" > "$tmp"
+  fi && mv "$tmp" "$d/state.json" || { rm -f "$tmp"; return 1; }
+  if [ "$1" = "--clear" ]; then echo "$t: no feature"; else echo "$t ‹ $(ws_feature_of "$PWD" "$t")"; fi
+}
+
+# tickets [--feature <key or prefix>|none]: this project's tickets, with stage,
+# branch and feature; filtered by feature, case ignored (001 matches
+# 001-match-setup).
+cmd_tickets() {
+  local want="" root d t f st br
+  [ "${1:-}" = "--feature" ] && want="$(printf '%s' "${2:-}" | tr '[:lower:]' '[:upper:]')"
+  have_jq || { echo "wf-session: jq is required" >&2; return 1; }
+  root="$(ws_tickets_root "$PWD")" || { echo "wf-session: not inside a git checkout" >&2; return 1; }
+  for d in "$root"/*/; do
+    [ -f "$d/state.json" ] || continue
+    t="$(basename "$d")"
+    f="$(ws_feature_of "$PWD" "$t" 2>/dev/null)" || f=""
+    case "$want" in
+      '') ;;
+      NONE) [ -z "$f" ] || continue ;;
+      *) case "$(printf '%s' "$f" | tr '[:lower:]' '[:upper:]')" in "$want"*) ;; *) continue ;; esac ;;
+    esac
+    st="$(jq -r '.stage // "-"' "$d/state.json" 2>/dev/null)"
+    br="$(jq -r '.branch // "-"' "$d/state.json" 2>/dev/null)"
+    printf '%-36s %-12s %-28s %s\n' "$t" "$st" "$br" "${f:+‹ $f}"
+  done
 }
 
 ws_session_id() { printf '%s' "${WF_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}"; }
@@ -240,7 +361,7 @@ ws_colour() {
 }
 
 cmd_statusline() {
-  local input cwd sid name ticket bound top repo branch out c mine theirs
+  local input cwd sid name ticket bound top repo branch out c mine theirs feat
   input="$(cat)"
   have_jq || { printf '%s' "${PWD##*/}"; return 0; }
   cwd="$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)"
@@ -264,6 +385,10 @@ cmd_statusline() {
     out="$(printf '\033[1;97;48;5;%sm %s \033[0m' "$c" "$shown")"
   else
     out="$(printf '\033[2m no ticket \033[0m')"
+  fi
+  if [ -n "$shown" ]; then
+    feat="$(ws_feature_of "$cwd" "$shown" 2>/dev/null)" || feat=""
+    [ -n "$feat" ] && out="$out $(printf '\033[36m‹ %s\033[0m' "$feat")"
   fi
   out="$out $repo"
   [ -n "$branch" ] && out="$out $(printf '\033[2m%s\033[0m' "$branch")"
@@ -342,7 +467,9 @@ case "${1:-}" in
   waiting) shift; cmd_waiting "$@" ;;
   waits)   ws_waits_read | jq '[.[] | select(.status == "open")]' | ws_print_waits ;;
   done)    shift; cmd_done "$@" ;;
+  feature) shift; cmd_feature "$@" ;;
+  tickets) shift; cmd_tickets "$@" ;;
   *)
-    echo "usage: wf-session.sh {statusline|ticket [dir]|bind <ticket>|allow <ticket>|whoami|wait <ticket> <need> [--session <name>] [--for <ticket>]|waiting [ticket]|waits|done <id> [note]}" >&2
+    echo "usage: wf-session.sh {statusline|ticket [dir]|bind <ticket>|allow <ticket>|whoami|wait <ticket> <need> [--session <name>] [--for <ticket>]|waiting [ticket]|waits|done <id> [note]|feature [--ticket T] [<key> [name]|--clear]|tickets [--feature <key>|none]}" >&2
     exit 2 ;;
 esac
