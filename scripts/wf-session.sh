@@ -169,16 +169,15 @@ ws_tickets_root() {  # ws_tickets_root <dir>
 # A ticket's folder, spelled as on disk. Case is ignored: this script prints
 # keys in upper case, while QUICK folders keep a lower-case slug.
 ws_ticket_dir() {  # ws_ticket_dir <dir> <ticket>
-  local root d want
+  local root name
+  [ -n "$2" ] || return 1
   root="$(ws_tickets_root "$1")" || return 1
   # The listing gives each folder's own spelling; testing "$root/$2" would
-  # answer yes in any case on a case-insensitive disk (macOS).
-  want="$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')"
-  for d in "$root"/*/; do
-    [ -d "$d" ] || continue
-    [ "$(basename "$d" | tr '[:lower:]' '[:upper:]')" = "$want" ] && { printf '%s' "${d%/}"; return 0; }
-  done
-  return 1
+  # answer yes in any case on a case-insensitive disk (macOS). One grep, not a
+  # loop: the status line runs this on every refresh.
+  name="$(ls -1 "$root" 2>/dev/null | grep -ixF -- "$2" | head -1)"
+  [ -n "$name" ] && [ -d "$root/$name" ] || return 1
+  printf '%s' "$root/$name"
 }
 
 ws_feature_of() {  # ws_feature_of <dir> <ticket> → "<key>[ <name>]"
