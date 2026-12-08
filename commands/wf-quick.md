@@ -41,6 +41,9 @@ that moment (its MCP, else its CLI, else tell the user to do it) and record it w
 is working on needs no extra confirmation. If
 the ticket exists in the tracker and an MCP for it is available, read it; it
 is the source of the expected behaviour, not the summary in `$ARGUMENTS`.
+If that issue has a parent epic, or the ticket comes from a spec (`specs/NNN-*`), record it as the
+ticket's feature: `~/.claude/scripts/wf-session.sh feature --ticket <ticket> <key> ["<name>"]`.
+A short task with neither has no feature, and that is fine.
 
 Branch: if the current branch is the base branch (`wf-lib.sh base`) or a protected one, offer
 `git checkout -b <ticket>-<slug> <base>` (or the hotfix base the project's `CLAUDE.md` names for

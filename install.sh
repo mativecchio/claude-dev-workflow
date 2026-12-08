@@ -226,8 +226,8 @@ fi
 # --- Telemetry (docs/brainstorm-metrics-and-complexity.md §3.2) --------------
 echo "→ Installing hooks..."
 mkdir -p "$HOOKS_DIR"
-cp "$REPO_DIR/hooks/wf-telemetry.sh" "$REPO_DIR/hooks/wf-gate.sh" "$REPO_DIR/hooks/wf-shape.sh" "$REPO_DIR/hooks/wf-daily-hook.sh" "$REPO_DIR/hooks/wf-prod-guard.sh" "$REPO_DIR/hooks/wf-session-guard.sh" "$HOOKS_DIR/"
-chmod +x "$HOOKS_DIR/wf-telemetry.sh" "$HOOKS_DIR/wf-gate.sh" "$HOOKS_DIR/wf-shape.sh" "$HOOKS_DIR/wf-daily-hook.sh" "$HOOKS_DIR/wf-prod-guard.sh" "$HOOKS_DIR/wf-session-guard.sh"
+cp "$REPO_DIR/hooks/wf-telemetry.sh" "$REPO_DIR/hooks/wf-gate.sh" "$REPO_DIR/hooks/wf-shape.sh" "$REPO_DIR/hooks/wf-daily-hook.sh" "$REPO_DIR/hooks/wf-prod-guard.sh" "$REPO_DIR/hooks/wf-session-guard.sh" "$REPO_DIR/hooks/wf-ready.sh" "$HOOKS_DIR/"
+chmod +x "$HOOKS_DIR/wf-telemetry.sh" "$HOOKS_DIR/wf-gate.sh" "$HOOKS_DIR/wf-shape.sh" "$HOOKS_DIR/wf-daily-hook.sh" "$HOOKS_DIR/wf-prod-guard.sh" "$HOOKS_DIR/wf-session-guard.sh" "$HOOKS_DIR/wf-ready.sh"
 # 0.5.1 shipped a SessionStart hook for the update notice. It fired, but its
 # stdout never reached the terminal, so the notice moved into wf-lib.sh
 # `context`. Remove the leftover from any machine that installed that version.
@@ -250,7 +250,7 @@ else
          echo "  ✓ The previous status line keeps running after the ticket one ($WORKFLOW_DIR/statusline-chain)" ;;
     esac
     TMP="$(mktemp)"
-    jq --arg h "$HOOKS_DIR/wf-telemetry.sh" --arg g "$HOOKS_DIR/wf-gate.sh" --arg s "$HOOKS_DIR/wf-shape.sh" --arg d "$HOOKS_DIR/wf-daily-hook.sh" --arg p "$HOOKS_DIR/wf-prod-guard.sh" --arg sg "$HOOKS_DIR/wf-session-guard.sh" --arg sl "$SCRIPTS_DIR/wf-session.sh statusline" '
+    jq --arg h "$HOOKS_DIR/wf-telemetry.sh" --arg g "$HOOKS_DIR/wf-gate.sh" --arg s "$HOOKS_DIR/wf-shape.sh" --arg d "$HOOKS_DIR/wf-daily-hook.sh" --arg p "$HOOKS_DIR/wf-prod-guard.sh" --arg sg "$HOOKS_DIR/wf-session-guard.sh" --arg r "$HOOKS_DIR/wf-ready.sh" --arg sl "$SCRIPTS_DIR/wf-session.sh statusline" '
       def strip($needle):
         map(.hooks |= map(select((.command // "") | contains($needle) | not)))
         | map(select((.hooks | length) > 0));
@@ -263,7 +263,9 @@ else
       | .hooks.PostToolUse      //= [] | .hooks.PostToolUse      |= (strip("wf-telemetry.sh") | add($h + " tool")
                                                                  | strip("wf-shape.sh")     | add($s))
       | .hooks.Stop             //= [] | .hooks.Stop             |= (strip("wf-telemetry.sh") | add($h + " stop")
-                                                                 | strip("wf-daily-hook.sh") | add($d + " stop"))
+                                                                 | strip("wf-daily-hook.sh") | add($d + " stop")
+                                                                 | strip("wf-ready.sh")     | add($r + " stop"))
+      | .hooks.Notification     //= [] | .hooks.Notification     |= (strip("wf-ready.sh")     | add($r + " notification"))
       | .hooks.SessionEnd       //= [] | .hooks.SessionEnd       |= (strip("wf-telemetry.sh") | add($h + " session-end")
                                                                  | strip("wf-daily-hook.sh") | add($d + " session-end"))
       | .hooks.PreCompact       //= [] | .hooks.PreCompact       |= (strip("wf-daily-hook.sh") | add($d + " pre-compact"))

@@ -3,7 +3,9 @@
 Status: **trial** — v1 built and installed, not yet used on a real topic. Written 2026-12-03.
 
 > **This is a trial.** `/wf-discover` and the team agents stay only if v1 passes its gate (below).
-> If it fails, they are fixed or removed — nothing else in wf depends on them.
+> If it fails, they are fixed or removed — nothing else in wf depends on them. They are merged into
+> `main` as a trial, so they install like the rest of wf; removing them is one revert of that merge,
+> or one commit deleting the files listed in its pull request (#1).
 
 ## The thesis
 
