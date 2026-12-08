@@ -204,6 +204,10 @@ The commands read this file to adapt the DoD, know about related projects and un
 
 **`workspace`** — for a repo that is part of a multi-repo feature workspace (a Spec Kit repo that specifies features across repos and splits each into one slice per repo): `{"path": "../..", "key": "fe"}`, the workspace's path and this repo's key in its registry. The feature branch `001-name` then resolves to the slice ticket `001-fe`, `/wf-refine` starts from that slice of the workspace plan, and the plan's *Delivery tracking* takes the tracker's place. See `docs/architecture.md` → *Workspaces*.
 
+**`worktree`** — what a ticket's worktree needs that git does not bring: `{"copy": [".env", "ios/config.xcconfig"], "install": "pnpm install --frozen-lockfile"}`. `wf-lib.sh worktree-new <ticket>` copies the untracked files under each `copy` path from the main checkout when they are absent, and `--install` runs `install` in the worktree with `WF_MAX_WORKERS` exported (`/wf` does it in the background). List config files, not dependency or data folders: they are copied file by file.
+
+**`branch_pattern`** / **`branch_pattern_no_key`** — how `wf-lib.sh branch-name` names a ticket's branch, with `{ticket}`, `{slug}` and `{type}`: `branch_pattern` for tickets with a tracker key (default `{ticket}-{slug}`), `branch_pattern_no_key` for QUICK tickets and projects without a tracker (default `{type}/{slug}`).
+
 `/wf-init` also offers to generate an **`AGENTS.md`** at the root. It isn't redundant with `config.json`: the latter is this system's format, while `AGENTS.md` is the one other tools read (Cursor, Codex, Copilot). The commands come from `checks`, so both files point at the same real commands.
 
 **`checks` vs `dod_checklist`.** Every DoD item that can be expressed as a command should live in `checks`. `/wf-validate` runs them **before** launching an agent: if the linter fails, there's no point spending an agent to opine on the same thing, with a chance of a false positive on top. `dod_checklist` is left for what genuinely requires judgment.
