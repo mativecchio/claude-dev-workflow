@@ -94,7 +94,7 @@ if [ "$CHECK" = 1 ]; then
     fi
   done
 
-  for s in "$REPO_DIR/scripts/"*.sh; do
+  for s in "$REPO_DIR/scripts/"*.sh "$REPO_DIR/scripts/"*.py; do
     [ -e "$s" ] || continue
     b="$(basename "$s")"
     if [ ! -f "$SCRIPTS_DIR/$b" ] || ! diff -q "$s" "$SCRIPTS_DIR/$b" >/dev/null 2>&1; then
@@ -223,8 +223,10 @@ echo "  ✓ $(ls "$REPO_DIR/commands/"*.md | wc -l | tr -d ' ') commands install
 echo "→ Copying scripts..."
 mkdir -p "$SCRIPTS_DIR"
 cp "$REPO_DIR/scripts/"*.sh "$SCRIPTS_DIR/"
-chmod +x "$SCRIPTS_DIR/"*.sh
-echo "  ✓ $(ls "$REPO_DIR/scripts/"*.sh | wc -l | tr -d ' ') scripts installed in $SCRIPTS_DIR"
+# The board's Python modules (wf-board.py and the pure wf_board_*.py it imports).
+cp "$REPO_DIR/scripts/"*.py "$SCRIPTS_DIR/"
+chmod +x "$SCRIPTS_DIR/"*.sh "$SCRIPTS_DIR/wf-board.py"
+echo "  ✓ $(ls "$REPO_DIR/scripts/"*.sh "$REPO_DIR/scripts/"*.py | wc -l | tr -d ' ') scripts installed in $SCRIPTS_DIR"
 
 # Copy guides: checklists several commands read at a fixed path, so one rule
 # lives in one file instead of being copied into each command's prompt.
