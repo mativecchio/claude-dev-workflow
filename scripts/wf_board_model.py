@@ -5,7 +5,6 @@ Columns: classify, decide, ready, blocked, doing, parked, done.
 """
 import re
 
-from wf_board_parse import split_deps
 from wf_board_scope import board_language, lanes_of
 
 STATUS = {"to decide": "decide", "ready": "ready", "blocked": "blocked",
@@ -27,6 +26,51 @@ def clean_title(line, ticket):
     return t
 
 
+PLANNING = ("", "refine", "analyze", "review-plan")
+
+
+def blocking(dep):
+    """A dependency that holds its item back: neither soft nor settled."""
+    return not dep["soft"] and not dep["settled"]
+
+
+def merge_branch_facts(records):
+    """What the git of every repo that lists a ticket says, together: the branch
+    exists if any repo has it, is gone only if none has it; the repo that has
+    it owns the ticket and its merge facts count. Facts are True, False or None."""
+    have = [r for r in records if r.get("exists") is True]
+    if have:
+        r = have[0]
+        return {"repo": r["repo"], "exists": True, "ancestor": r.get("ancestor"),
+                "tip_is_base": r.get("tip_is_base")}
+    gone = records and all(r.get("exists") is False for r in records)
+    return {"repo": records[0]["repo"] if records else "", "exists": False if gone else None,
+            "ancestor": None, "tip_is_base": None}
+
+
+def ticket_finished(state, git):
+    """(finished, unknown): Done when the tracker says merged or deployed, at
+    retro, when its branch is gone, or merged into the base. A branch with no
+    commits of its own is an ancestor of the base too: so a ticket still
+    planning is never merged, and one in implement not while its tip is the
+    base's. unknown: a branch is recorded and git could not tell."""
+    tr = state.get("tracker") or {}
+    if not isinstance(tr, dict):
+        tr = {}
+    stage = state.get("stage") or ""
+    if tr.get("merged") or tr.get("deployed") or stage == "retro":
+        return True, False
+    if not state.get("branch"):
+        return False, False
+    if git.get("exists") is False:
+        return True, False
+    if git.get("exists") is None or git.get("ancestor") is None:
+        return False, True
+    if stage in PLANNING or (stage == "implement" and git.get("tip_is_base")):
+        return False, False
+    return bool(git["ancestor"]), False
+
+
 def _common_item(e, f):
     fl = e.get("fields", {})
     status = norm_status(fl.get("status"))
@@ -46,10 +90,10 @@ def _common_item(e, f):
     if missing and col != "done":
         col = "classify"
     need = (fl.get("needs you") or fl.get("needs") or "").strip()
-    deps, outside = fl.get("_deps", ([], []))
+    deps, outside = list(e.get("deps", [])), list(e.get("outside", []))
     repos = [r.strip() for r in re.split(r"[,·]", fl.get("repos", "")) if r.strip()]
     extra = {k: v for k, v in fl.items() if k not in
-             ("status", "horizon", "lane", "depends on", "needs you", "needs", "repos", "_deps")}
+             ("status", "horizon", "lane", "depends on", "needs you", "needs", "repos")}
     return {
         "col": col, "missing": missing, "bad_status": fl.get("status") if status and not STATUS.get(status) else "",
         "horizon": horizon, "lane": (fl.get("lane") or f.get("lane") or "").strip().lower(),
@@ -114,7 +158,6 @@ def build_model(scope, files, tickets):
         for e in p["entries"]:
             fl = e.get("fields", {})
             if e["format"] == "common":
-                fl["_deps"] = split_deps(fl.get("depends on", ""))
                 base = _common_item(e, f)
             else:
                 base = _check_item(e, f)
@@ -150,6 +193,7 @@ def build_model(scope, files, tickets):
         for b in it["blocks"]:
             tgt = first.get(b["id"])
             if tgt is None:
+                warnings.append({"kind": "not_found", "id": it["id"], "dep": b["id"]})
                 continue
             tgt["deps"].append({"id": it["id"], "soft": b["soft"], "settled": False})
     for it in items:
@@ -166,9 +210,9 @@ def build_model(scope, files, tickets):
     # Tickets: attach to the item with the same id, else a card of their own.
     for t in tickets:
         st = t.get("state") or {}
-        tr = st.get("tracker") or {}
-        finished = bool(tr.get("merged") or tr.get("deployed")) or st.get("stage") == "retro" \
-            or t.get("branch_merged") is True or t.get("branch_exists") is False
+        finished, unknown = ticket_finished(st, t.get("git") or {})
+        if unknown:
+            warnings.append({"kind": "git_unknown", "repo": t["repo"], "ticket": t["id"]})
         info = {"stage": st.get("stage", ""), "branch": st.get("branch", ""),
                 "updated": st.get("updated_at") or st.get("started_at") or "", "finished": finished}
         host = first.get(t["id"])
@@ -190,8 +234,7 @@ def build_model(scope, files, tickets):
         it.setdefault("ticket", None)
         for d in it["deps"]:
             d["state"] = "missing" if d["id"] not in first else ("open" if d["id"] in open_ids else "closed")
-        it["waits"] = [d["id"] for d in it["deps"]
-                       if not d["soft"] and not d["settled"] and d["state"] == "open"]
+        it["waits"] = [d["id"] for d in it["deps"] if blocking(d) and d["state"] == "open"]
         it["not_found"] = [d["id"] for d in it["deps"] if d["state"] == "missing" and not d["settled"]]
         if it["col"] == "open":     # checkbox [ ]: its own rule, guides/backlog.md
             it["col"] = "blocked" if (it["waits"] or it["outside"]) else "ready"
@@ -199,10 +242,9 @@ def build_model(scope, files, tickets):
             warnings.append({"kind": "not_found", "id": it["id"], "dep": i})
 
     # Cycles and transitive unblocks, over the open graph.
-    edges = {}
-    for i, it in first.items():
-        edges[i] = [d["id"] for d in it["deps"] if d["id"] in first]
-    for comp in _sccs(list(first), edges):
+    edges = {i: [d["id"] for d in first[i]["deps"] if blocking(d) and d["id"] in open_ids]
+             for i in open_ids}
+    for comp in _sccs(sorted(open_ids), edges):
         if len(comp) > 1 or comp[0] in edges.get(comp[0], []):
             for i in comp:
                 first[i]["cycle"] = True
@@ -210,7 +252,7 @@ def build_model(scope, files, tickets):
     dependents = {}
     for i, it in first.items():
         for d in it["deps"]:
-            if not d["soft"] and not d["settled"] and d["id"] in first:
+            if blocking(d) and d["id"] in first:
                 dependents.setdefault(d["id"], []).append(i)
     for it in items:
         it.setdefault("cycle", False)

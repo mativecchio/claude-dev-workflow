@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from wf_board_model import build_model, clean_title   # noqa: E402
+from wf_board_model import build_model, clean_title, merge_branch_facts  # noqa: E402
 from wf_board_parse import parse_backlog              # noqa: E402
 from wf_board_scope import assign_repos, owner_files  # noqa: E402
 
@@ -81,13 +81,19 @@ def ticket_title(folder, ticket_id):
 
 
 def load_tickets(manifest, key_of, warnings):
+    """One ticket per state file. A tickets folder shared by several repos
+    (specs_root) is listed once per repo: those records carry what each repo's
+    git says, and merge_branch_facts decides what they say together."""
     root = os.path.realpath(manifest.get("root", ""))
-    out, seen = [], set()
+    groups, order = {}, []
     for t in manifest.get("tickets", []):
         real = os.path.realpath(t["state"])
-        if real in seen:
-            continue
-        seen.add(real)
+        if real not in groups:
+            groups[real] = []
+            order.append(real)
+        groups[real].append(dict(t, repo=key_of.get(os.path.realpath(t.get("repo", "")), "")))
+    out = []
+    for real in order:
         folder = os.path.dirname(real)
         tid = os.path.basename(folder)
         try:
@@ -97,12 +103,9 @@ def load_tickets(manifest, key_of, warnings):
         except ValueError:
             warnings.append({"kind": "bad_state", "file": shown_path(real, root), "id": tid})
             continue
-        out.append({
-            "repo": key_of.get(os.path.realpath(t.get("repo", "")), ""),
-            "id": tid, "state": state, "title": ticket_title(folder, tid),
-            "branch_exists": t.get("branch_exists"), "branch_merged": t.get("branch_merged"),
-            "src": shown_path(real, root),
-        })
+        git = merge_branch_facts(groups[real])
+        out.append({"repo": git.pop("repo"), "id": tid, "state": state,
+                    "title": ticket_title(folder, tid), "git": git, "src": shown_path(real, root)})
     return out
 
 

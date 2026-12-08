@@ -847,6 +847,8 @@ eq  "and prints the path it tried" "$A/../nowhere" "$OUT"
 eq  "registry-repos reads only the table with Key and Path" \
     "api	$RW/ws/repos/api
 ma	$RW/ws/repos/ma" "$(bash "$S/wf-lib.sh" registry-repos "$RW/ws")"
+printf '| Key | Path\n|---|---\n| api | repos/api\n' > "$RW/ws/.specify/memory/registry.md"
+eq  "registry-repos: a table without trailing pipes" "api	$RW/ws/repos/api" "$(bash "$S/wf-lib.sh" registry-repos "$RW/ws")"
 printf '| Key | Repo |\n|---|---|\n| `api` | api |\n' > "$RW/ws/.specify/memory/registry.md"
 OUT="$(bash "$S/wf-lib.sh" registry-repos "$RW/ws" 2>&1)"; RC=$?
 eq  "a registry with no Path column exits 3" "3" "$RC"
