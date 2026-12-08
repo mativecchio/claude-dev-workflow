@@ -779,6 +779,9 @@ has "the worktree command reports it too" "install running" "$(cd "$SW3" && WF_T
 kill "$SP" 2>/dev/null; wait "$SP" 2>/dev/null
 setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
 eq  "a lock left by a dead process is taken over" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -L "$LK" ] && echo yes || echo no)"
+rm -f "$SW3/installed.txt"; echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; mkdir -p "$LK"
+setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
+eq  "a directory lock of the earlier format is treated as stale" "0/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)"
 echo garbage > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; rm -f "$SW3/installed.txt"
 setup MA-872 "$SW3" 0 >/dev/null 2>&1; RC=$?
 eq  "a marker with unknown content is not ready" "3/pending" "$RC/$(marker "$SW3")"

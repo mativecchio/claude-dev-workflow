@@ -389,6 +389,9 @@ _wf_install_running() {
 _wf_install_take() {
   local l v pid
   l="$(_wf_install_lock "$1")" || return 2
+  # A directory there is a lock of the earlier format, never released: ln -s
+  # would create the link inside it and "succeed".
+  [ -d "$l" ] && [ ! -L "$l" ] && rm -rf "$l"
   ln -s "$$ $(date +%s)" "$l" 2>/dev/null && return 0
   v="$(readlink "$l" 2>/dev/null)" || return 2
   if pid="$(_wf_install_running "$1")"; then
