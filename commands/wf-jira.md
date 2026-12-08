@@ -10,6 +10,8 @@ Your role is to generate or enrich a Jira ticket with the level of detail needed
 **If `$ARGUMENTS` contains an issue key (e.g. BC-1429, PROJ-123):**
 Try to fetch the ticket via MCP:
 - Use `mcp__mcp-atlassian__jira_get_issue` with the issue key
+- If the issue has a parent epic and the ticket already has a workflow folder, record the epic as
+  its feature: `~/.claude/scripts/wf-session.sh feature --ticket <key> <epic key> "<epic summary>"`
 - If MCP isn't available: ask the user to paste the ticket's content
 
 **If `$ARGUMENTS` is a free-form description:**

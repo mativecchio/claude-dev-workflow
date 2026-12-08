@@ -99,6 +99,15 @@ for this ticket, stop — the plan has to be written in the workspace first (`/s
 
 ## Step 2 — Understand the initial request
 
+**The ticket's feature.** A slice needs nothing: its spec is its feature. Any other ticket may still
+belong to one: the spec its tasks come from (a `specs/NNN-*` folder in the project or its workspace)
+or, in a project without specs, the tracker epic (the issue's parent). Record it once, from the
+ticket's folder: `~/.claude/scripts/wf-session.sh feature [--ticket <ticket>] <key> ["<name>"]`
+(`001-match-setup`, or `BC-1100 "Checkout redesign"`). The status line then shows it and
+`wf-session.sh tickets --feature <key>` lists its tickets. When the project has specs and the
+ticket names none, ask once which one it belongs to, or none. A short task without a feature is
+normal: do not ask again.
+
 Skip to Step 4 when Step 1b applied. Read `$ARGUMENTS`. If it's a Jira ticket ID, ask the user to describe it briefly (or use `/wf-jira` to fetch the ticket if MCP is available).
 
 ## Step 3 — Ask questions one at a time
