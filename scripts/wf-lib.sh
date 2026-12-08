@@ -368,33 +368,38 @@ _wf_gitdir() { git -C "$1" rev-parse --absolute-git-dir 2>/dev/null; }
 wf_worktree_marker() { local g; g="$(_wf_gitdir "$1")" || return 1; printf '%s/wf-setup' "$g"; }
 _wf_install_lock()   { local g; g="$(_wf_gitdir "$1")" || return 1; printf '%s/wf-install.lock' "$g"; }
 
+# The lock is a symlink whose target is "<pid> <epoch>": creating it is atomic
+# and carries its owner, so no other process ever sees a lock without one.
+
 # The pid of a live install holding the worktree's lock, or exit 1.
 _wf_install_running() {
-  local l pid
+  local l v pid
   l="$(_wf_install_lock "$1")" || return 1
-  [ -d "$l" ] || return 1
-  pid="$(sed -n 1p "$l/pid" 2>/dev/null)"
+  v="$(readlink "$l" 2>/dev/null)" || return 1
+  pid="${v%% *}"
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
   kill -0 "$pid" 2>/dev/null || return 1
   printf '%s' "$pid"
 }
 
 # Takes the install lock: 0 taken; 1 another install is running; 2 the lock
-# cannot be created. mkdir is atomic, so two installs started at once cannot
-# both win. A lock whose process is gone is stale and retaken once.
+# cannot be created. Two installs started at once cannot both win. A lock whose
+# process is gone is stale: removed only if it is still the same stale lock,
+# then retaken once.
 _wf_install_take() {
-  local l pid
+  local l v pid
   l="$(_wf_install_lock "$1")" || return 2
-  if ! mkdir "$l" 2>/dev/null; then
-    [ -d "$l" ] || return 2
-    if pid="$(_wf_install_running "$1")"; then
-      echo "⚠ install running (pid $pid) in $1" >&2; return 1
-    fi
-    rm -rf "$l"
-    mkdir "$l" 2>/dev/null || return 2
+  ln -s "$$ $(date +%s)" "$l" 2>/dev/null && return 0
+  v="$(readlink "$l" 2>/dev/null)" || return 2
+  if pid="$(_wf_install_running "$1")"; then
+    echo "⚠ install running (pid $pid) in $1" >&2; return 1
   fi
-  printf '%s\n%s\n' "$$" "$(date +%s)" > "$l/pid" 2>/dev/null
-  return 0
+  [ "$(readlink "$l" 2>/dev/null)" = "$v" ] && rm -f "$l"
+  ln -s "$$ $(date +%s)" "$l" 2>/dev/null && return 0
+  if pid="$(_wf_install_running "$1")"; then
+    echo "⚠ install running (pid $pid) in $1" >&2; return 1
+  fi
+  return 2
 }
 
 # wf-resources.sh without BASH_SOURCE, which is empty when this file is
@@ -452,7 +457,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   if [ "$installed" = 0 ] && [ "$install" = 1 ]; then
     _wf_install_take "$wt"; lk=$?
     if [ "$lk" = 0 ]; then
-      trap 'rm -rf "$(_wf_install_lock "$wt")"' EXIT
+      trap 'rm -f "$(_wf_install_lock "$wt")"' EXIT
       trap 'exit 130' INT TERM
       workers=""
       if bin="$(_wf_resources_bin)"; then workers="$("$bin" workers 2>/dev/null)"; fi
@@ -461,7 +466,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
       esac
       if ( cd "$wt" && WF_MAX_WORKERS="$workers" bash -c "$cmd" ) >&2; then installed=1
       else echo "⚠ install failed in $wt ($cmd)" >&2; fi
-      rm -rf "$(_wf_install_lock "$wt")"; trap - EXIT
+      rm -f "$(_wf_install_lock "$wt")"; trap - EXIT
     elif [ "$lk" = 1 ]; then running=1
     else echo "⚠ cannot create the install lock in $(dirname "$marker")" >&2
     fi
@@ -470,7 +475,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
     echo "⚠ install running (pid $(_wf_install_running "$wt")) in $wt" >&2
   fi
   if [ "$installed" = 1 ] && [ "$copied" = 1 ]; then new=ready
-  elif [ "$installed" = 1 ] && [ -n "$cmd" ]; then new=installed
+  elif [ "$installed" = 1 ]; then new=installed   # only a copy is missing
   else new=pending; fi
   tmp="$marker.$$"
   { printf '%s\n' "$new" > "$tmp" && mv -f "$tmp" "$marker"; } 2>/dev/null || {
