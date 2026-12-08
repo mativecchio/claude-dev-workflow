@@ -771,14 +771,22 @@ has "and says so" "install failed" "$ERR"
 cfg '.worktree.install="echo \"w=$WF_MAX_WORKERS\" > installed.txt"'
 SW3="$TRP/s3"; git worktree add -q -b s3 "$SW3" develop
 LK="$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-install.lock"
-sleep 30 & SP=$!; mkdir "$LK"; echo "$SP" > "$LK/pid"
+sleep 30 & SP=$!; ln -s "$SP 0" "$LK"
 ERR="$(setup MA-872 "$SW3" 1 2>&1)"; RC=$?
 eq  "an install running elsewhere is not started again" "3/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)"
 has "and is reported as running" "install running (pid $SP)" "$ERR"
 has "the worktree command reports it too" "install running" "$(cd "$SW3" && WF_TICKET= bash -c 'source "$1"; _wf_setup_notice MA-872 "$2"' _ "$L" "$SW3" 2>&1)"
 kill "$SP" 2>/dev/null; wait "$SP" 2>/dev/null
 setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
-eq  "a lock left by a dead process is taken over" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -e "$LK" ] && echo yes || echo no)"
+eq  "a lock left by a dead process is taken over" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -L "$LK" ] && echo yes || echo no)"
+echo garbage > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; rm -f "$SW3/installed.txt"
+setup MA-872 "$SW3" 0 >/dev/null 2>&1; RC=$?
+eq  "a marker with unknown content is not ready" "3/pending" "$RC/$(marker "$SW3")"
+G3="$(git -C "$SW3" rev-parse --absolute-git-dir)"; chmod 555 "$G3"
+ERR="$(setup MA-872 "$SW3" 1 2>&1)"; RC=$?
+chmod 755 "$G3"
+eq  "an install lock that cannot be created: no install, not ready" "3/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)"
+has "and it says so" "cannot create the install lock" "$ERR"
 cfg 'del(.worktree.install)'
 SW4="$TRP/s4"; git worktree add -q -b s4 "$SW4" develop
 G4="$(git -C "$SW4" rev-parse --absolute-git-dir)"; chmod 555 "$G4"
@@ -796,6 +804,8 @@ cfg '.worktree.copy=["../outside"]'
 ERR="$(setup MA-873 "$SW4" 0 2>&1)"; RC=$?
 eq  "a copy entry outside the repo is not ready" "3" "$RC"
 has "and is named" "not a path in the repo" "$ERR"
+eq  "a failed copy with no install configured is 'installed', not 'pending'" "installed" "$(marker "$SW4")"
+has "and the worktree command says setup incomplete, not install pending" "setup incomplete" "$(bash -c 'source "$1"; _wf_setup_notice MA-873 "$2"' _ "$L" "$SW4" 2>&1)"
 rm -rf data target.txt link.lnk
 mkdir -p "$TRP/lonely"; cp "$L" "$TRP/lonely/"
 cfg '.worktree={"install":"echo \"w=$WF_MAX_WORKERS\" > installed.txt"}'
@@ -833,6 +843,13 @@ OUT="$(bash "$L" worktree-new MA-813 2>/dev/null)"
 eq  "an interrupted run's worktree is found by its folder" "$WTS/MA-813/$RN" "$OUT"
 eq  "set up" "SECRET=1" "$(cat "$WTS/MA-813/$RN/.env" 2>/dev/null)"
 eq  "and its branch recorded" "feature/x" "$(jq -r .branch .claude/workflow/MA-813/state.json 2>/dev/null)"
+echo '{"branch":"other"}' > .claude/workflow/MA-813/state.json
+ERR="$(bash "$L" worktree-new MA-813 2>&1 >/dev/null)"
+has "a worktree on another branch than the recorded one warns" "the state is kept" "$ERR"
+eq  "and keeps the state" "other" "$(jq -r .branch .claude/workflow/MA-813/state.json)"
+OUT="$(bash "$L" worktree-new MA-842 2>/dev/null)"
+eq  "worktree-new on a detached worktree returns it" "$WTS/MA-842/$RN" "$OUT"
+eq  "without recording a branch" "" "$(jq -r '.branch // empty' .claude/workflow/MA-842/state.json 2>/dev/null)"
 ERR="$(bash "$L" worktree-new MA-814 2>&1)"; RC=$?
 eq  "no branch given or recorded is refused" "1" "$RC"
 has "with a branch-name example" "branch-name MA-814" "$ERR"

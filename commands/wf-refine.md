@@ -208,10 +208,12 @@ Otherwise, check this checkout first: `~/.claude/scripts/wf-lib.sh checkout-busy
   `branch_pattern_no_key`), and the feature's branch for a workspace slice (`001-upload`, the same
   in every repo). If it refuses a name that another ticket or branch already has, ask for another
   description. Show the exact command and ask: "Should I create the branch?" If the user confirms,
-  run it, save the branch and the pointer:
+  run it and save the branch:
   ```bash
   WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""
   ```
-  and `{ "activeTicket": "BC-XXXX" }` in `.claude/workflow/state.json`.
+  Either way — branch created or declined — the work stays in this checkout: save
+  `{ "activeTicket": "BC-XXXX" }` in `.claude/workflow/state.json`. Without it, a branch that names
+  no ticket would resolve to the previous ticket's pointer and the next stage would write there.
 
 Suggest: "Next step: `/wf-analyze` for the technical analysis." Remind the user they can run `/wf-refine BC-XXXX` to switch the active ticket without losing the previous one's artifacts.
