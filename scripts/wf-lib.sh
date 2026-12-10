@@ -148,6 +148,86 @@ wf_worktree() {
   }
 }
 
+# Creates the ticket's worktree and prints its path; an existing one is printed
+# untouched. Lookup alone left parallel work to a hand-made `git worktree add`,
+# the untracked files copied by memory and the install forgotten, so every
+# ticket ended up in the main checkout. Config.json:
+#   "worktree": { "copy": [".env", "ios/config.xcconfig"], "install": "pnpm install" }
+# The install runs in the foreground with WF_MAX_WORKERS exported, so the
+# command can cap itself; a failure warns and keeps the worktree.
+wf_worktree_new() {
+  local t="" branch="" install=1 a wt main dest base start p src cmd cur workers
+  for a in "$@"; do
+    case "$a" in
+      --no-install) install=0 ;;
+      -*) echo "wf-lib: unknown option $a; usage: wf-lib.sh worktree-new <ticket> [branch] [--no-install]" >&2; return 1 ;;
+      *) if [ -z "$t" ]; then t="$a"
+         elif [ -z "$branch" ]; then branch="$a"
+         else echo "wf-lib: too many arguments; usage: wf-lib.sh worktree-new <ticket> [branch] [--no-install]" >&2; return 1; fi ;;
+    esac
+  done
+  [ -n "$t" ] || { echo "usage: wf-lib.sh worktree-new <ticket> [branch] [--no-install]" >&2; return 1; }
+  # The ticket becomes a path segment: a "/" or ".." would put the worktree elsewhere.
+  case "$t" in */*|*..*|.*) echo "wf-lib: '$t' is not a ticket key" >&2; return 1 ;; esac
+  main="$(wf_main_root)"
+  # A worktree whose folder was deleted by hand is still listed until pruned.
+  git -C "$main" worktree prune 2>/dev/null
+  if wt="$(wf_worktree "$t")" && [ -d "$wt" ]; then
+    cur="$(git -C "$wt" branch --show-current 2>/dev/null)"
+    if [ -n "$branch" ] && [ "$branch" != "$cur" ]; then
+      echo "wf-lib: $t already has a worktree on $cur ($wt), not on $branch" >&2; return 1
+    fi
+    printf '%s\n' "$wt"; return 0
+  fi
+  [ -n "$branch" ] || branch="$(WF_TICKET="$t" wf_state '.branch' 2>/dev/null)"
+  [ -n "$branch" ] || branch="$t"
+  dest="$(dirname "$main")/.worktrees/$t/$(basename "$main")"
+  if [ -e "$dest" ]; then
+    # Left by an interrupted run: a registered worktree on this branch is the ticket's.
+    if [ "$(git -C "$dest" branch --show-current 2>/dev/null)" = "$branch" ] &&
+       [ "$(cd "$dest" && wf_main_root)" = "$main" ]; then
+      WF_TICKET="$t" wf_set_state branch "\"$branch\"" || true
+      printf '%s\n' "$dest"; return 0
+    fi
+    echo "wf-lib: $dest already exists and is not $t's worktree; move it or pick another ticket" >&2; return 1
+  fi
+  mkdir -p "$(dirname "$dest")" || return 1
+  # A branch that exists locally or on the remote is checked out as it is (git
+  # tracks a remote-only one); only a new branch starts from the base.
+  if git -C "$main" show-ref --verify -q "refs/heads/$branch" ||
+     git -C "$main" show-ref --verify -q "refs/remotes/origin/$branch"; then
+    git -C "$main" worktree add -q "$dest" "$branch" >&2
+  else
+    base="$(wf_base)"; start=HEAD
+    if [ -n "$base" ]; then
+      if git -C "$main" show-ref --verify -q "refs/heads/$base"; then start="$base"
+      elif git -C "$main" show-ref --verify -q "refs/remotes/origin/$base"; then start="origin/$base"; fi
+    fi
+    git -C "$main" worktree add -q --no-track -b "$branch" "$dest" "$start" >&2
+  fi || {
+    rmdir "$(dirname "$dest")" 2>/dev/null
+    echo "wf-lib: could not create the worktree of $t on $branch" >&2; return 1; }
+  # Recorded before the slow part, so an interrupted install leaves a ticket that finds its worktree.
+  WF_TICKET="$t" wf_set_state branch "\"$branch\"" || echo "⚠ could not record branch $branch in $t's state" >&2
+  # The branch's own config, as every command run in the worktree will read it.
+  ( cd "$dest" && wf_config '.worktree.copy[]?' ) | while IFS= read -r p; do
+    [ -n "$p" ] && [ -e "$main/$p" ] || continue
+    src="$main/$p"
+    if [ -d "$src" ]; then
+      mkdir -p "$dest/$p" && cp -R "$src/." "$dest/$p/"
+    else
+      mkdir -p "$(dirname "$dest/$p")" && cp "$src" "$dest/$p"
+    fi || echo "⚠ could not copy $p into $dest" >&2
+  done
+  cmd="$(cd "$dest" && wf_config '.worktree.install')"
+  if [ "$install" = 1 ] && [ -n "$cmd" ]; then
+    workers="$("$(dirname "${BASH_SOURCE[0]}")/wf-resources.sh" workers 2>/dev/null || echo 1)"
+    ( cd "$dest" && WF_MAX_WORKERS="$workers" bash -c "$cmd" ) >&2 ||
+      echo "⚠ install failed in $dest ($cmd); the worktree is kept — run it there by hand" >&2
+  fi
+  printf '%s\n' "$dest"
+}
+
 # Files outside the ticket's spec. Reads the file table of quick.md (## Files)
 # or plan.md (## Files to modify/create): the first backticked path of each row.
 # Paths are relative to the checkout; an entry ending in / covers a directory.
@@ -997,6 +1077,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     ticket-source) wf_ticket_source ;;
     tickets-root) wf_tickets_root ;;
     worktree)    wf_worktree "${2:-}" ;;
+    worktree-new) shift; wf_worktree_new "$@" ;;
     scope-check) shift; wf_scope_check "$@" ;;
     dir)         wf_dir ;;
     base)        wf_base ;;
@@ -1080,7 +1161,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       fi
       ;;
     *)
-      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|worktree [ticket]|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
+      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|worktree [ticket]|worktree-new <ticket> [branch] [--no-install]|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
       exit 1 ;;
   esac
 fi
