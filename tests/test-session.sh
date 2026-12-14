@@ -68,6 +68,9 @@ mkdir -p "$SB/app/.claude/workflow/QUICK-20261208-add-login" "$SB/app/.claude/wo
 echo 'broken{' > "$SB/app/.claude/workflow/MA-99/state.json"
 echo '{"branch":"feat/add-login"}' > "$SB/app/.claude/workflow/QUICK-20261208-add-login/state.json"
 eq "a keyless branch: the ticket whose state records it" "QUICK-20261208-ADD-LOGIN" "$(bash "$S" ticket "$SB/app")"
+git -C "$SB/app" checkout -q -b QUICK-20261208-add-login-the-form
+echo '{"branch":"QUICK-20261208-add-login-the-form"}' > "$SB/app/.claude/workflow/QUICK-20261208-add-login/state.json"
+eq "a QUICK branch named <ticket>-<slug>: the ticket that records it" "QUICK-20261208-ADD-LOGIN" "$(bash "$S" ticket "$SB/app")"
 git -C "$SB/app" checkout -q develop
 rm -rf "$SB/app/.claude/workflow/QUICK-20261208-add-login" "$SB/app/.claude/workflow/MA-99"
 

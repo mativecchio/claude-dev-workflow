@@ -52,22 +52,11 @@ Show the dashboard:
 ```
 
 If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
-1. **Its code is elsewhere.** If `wf-lib.sh worktree BC-1522` prints a checkout other than this one,
-   relay every ⚠ line it prints and say: "BC-1522 is in <path> — open a session there." Stop: don't
-   `cd` there, don't write the pointer, don't say it is active here.
-2. **No worktree yet.** Run `wf-lib.sh checkout-busy BC-1522`:
-   - exit 1 (`free`), or exit 2 (say the check could not run) → the ticket can be worked here: go on
-     with 3.
-   - exit 0 (`busy <owner|none> <reason>`) → don't switch branch under that work. Say whose work it
-     is and why (`busy MA-12 uncommitted changes` → "this checkout has MA-12's uncommitted changes";
-     `none` → "work that belongs to no ticket"), and offer
-     `wf-lib.sh worktree-new BC-1522 <branch>` — the recorded branch, else one from
-     `wf-lib.sh branch-name BC-1522 "<ticket title>"`. It prints only the path. Its exit:
-     - `0` ready, or `3` created with something pending → relay every ⚠ line verbatim. If one of them
-       is "install pending", start `wf-lib.sh worktree-new BC-1522 --install` in the background from
-       here (never `cd` there), within `WF_MAX_BACKGROUND` (`wf-resources.sh background`), and
-       report when it ends. Then say: "BC-1522 is in <path> — open a session there." Stop, as in 1.
-     - `1` refused → show its message and stop.
+1. **Where its work goes** — follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* for BC-1522, with the
+   recorded branch, else a name from `wf-lib.sh branch-name BC-1522 "<ticket title>"`. When it
+   stops (its code is elsewhere, the checkout is busy, the user declined), stop here too: don't
+   write the pointer, don't say it is active here.
+2. **Work stays here** → go on with 3.
 3. Save `{ "activeTicket": "BC-1522" }` to `.claude/workflow/state.json` — the pointer only matters
    on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
 4. Confirm: "🎯 Now active: BC-1522"

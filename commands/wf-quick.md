@@ -45,22 +45,13 @@ If that issue has a parent epic, or the ticket comes from a spec (`specs/NNN-*`)
 ticket's feature: `~/.claude/scripts/wf-session.sh feature --ticket <ticket> <key> ["<name>"]`.
 A short task with neither has no feature, and that is fine.
 
-Branch: if the ticket records no branch yet, first check this checkout with
-`wf-lib.sh checkout-busy <ticket>`:
-- exit 0 (`busy <owner|none> <reason>`) → don't switch branch under that work. Offer
-  `wf-lib.sh worktree-new <ticket> "$(wf-lib.sh branch-name <ticket> "<description>" fix)"` (type
-  `fix` for a bug, `feat` otherwise). On exit 0 or 3, relay every ⚠ line it prints verbatim,
-  say "<ticket> is in <path> — open a session there", and stop: no `cd`, the stage continues in
-  that session. Exit 1 → show its message and stop.
-- exit 1 (`free`) or 2 → if the current branch is the base branch (`wf-lib.sh base`) or a
-  protected one, offer `git checkout -b <name> <base>` with `<name>` from
-  `wf-lib.sh branch-name <ticket> "<description>" fix` (or `feat`), from the hotfix base the
-  project's `CLAUDE.md` names for deployed-version fixes when that applies, and wait for the answer.
-  Save it with `WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`; from then on any checkout
-  of that branch, worktrees included, resolves the ticket on its own.
-
-If the ticket already has a worktree in another checkout (`wf-lib.sh worktree <ticket>`), say
-"<ticket> is in <path> — open a session there" and stop.
+Branch: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* before anything else. The name comes from
+`wf-lib.sh branch-name <ticket> "<description>" fix` (type `fix` for a bug, `feat` otherwise), and
+a new branch starts from the base branch (`wf-lib.sh base`), or from the hotfix base the project's
+`CLAUDE.md` names for deployed-version fixes when that applies. When the guide stops (the code is
+elsewhere, the checkout is busy, the user declined), stop: the stage continues in that session.
+Once the branch is recorded (`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`), any
+checkout of it, worktrees included, resolves the ticket on its own.
 
 ## Step 1 — Understand before judging
 
