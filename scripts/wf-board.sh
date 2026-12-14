@@ -41,38 +41,48 @@ cfg() {  # <repo> <jq filter>: a key of the repo's config; empty when missing or
 }
 
 # What git says about one repo's ticket branches, as raw facts; the rule that
-# turns them into "finished" is wf_board_model.py's. Per repo: the base's tip
-# and every local and origin branch, listed once. Per ticket: one jq read and,
-# when the branch exists, one merge-base. Writes one line per ticket to
-# $TMP/tickets.tsv: <state> <repo> <exists> <ancestor> <tip_is_base>, each
-# fact true, false or null (git could not tell).
+# turns them into "finished" is wf_board_tickets.py's. Per repo: every local and
+# origin branch, listed once; the base's tip (origin's when the local base is
+# behind it: a merge on the host counts before anyone pulls); and the base's
+# first-parent line. Per ticket: one jq read and, when the branch exists, one
+# merge-base and one lookup. Writes one line per ticket to $TMP/tickets.tsv:
+# <state> <repo> <exists> <ancestor> <first_parent>, each fact true, false or
+# null (git could not tell).
+ref_sha() {  # <branch>: its sha from $TMP/refs, local first, else origin's
+  awk -v a="refs/heads/$1" -v b="refs/remotes/origin/$1" \
+    '$1 == a { print $2; f = 1; exit } $1 == b { o = $2 } END { if (!f && o) print o }' "$TMP/refs"
+}
+
 ticket_facts() {  # <repo>
-  local repo="$1" refs="$TMP/refs" base bsha s br sha ex an tb
-  local git_ok=1
+  local repo="$1" base bsha osha s br sha ex an fp git_ok=1
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || git_ok=""
+  : > "$TMP/fp"
   if [ -n "$git_ok" ]; then
-    git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/remotes/origin > "$refs" 2>/dev/null
+    git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/remotes/origin > "$TMP/refs" 2>/dev/null
     base="$(lib "$repo" base)"
-    bsha="$(awk -v a="refs/heads/$base" -v b="refs/remotes/origin/$base" \
-      '$1 == a { print $2; f = 1; exit } $1 == b { o = $2 } END { if (!f && o) print o }' "$refs")"
+    bsha="$(ref_sha "$base")"
+    osha="$(awk -v b="refs/remotes/origin/$base" '$1 == b { print $2; exit }' "$TMP/refs")"
+    if [ -n "$osha" ] && [ "$osha" != "$bsha" ] && git -C "$repo" merge-base --is-ancestor "$bsha" "$osha" 2>/dev/null; then
+      bsha="$osha"
+    fi
+    [ -n "$bsha" ] && git -C "$repo" rev-list --first-parent "$bsha" > "$TMP/fp" 2>/dev/null
   fi
   for s in "$(lib "$repo" tickets-root)"/*/state.json; do
     [ -f "$s" ] || continue
     br="$(jq -r '.branch // empty | tostring' "$s" 2>/dev/null)"
-    ex=null; an=null; tb=null
+    ex=null; an=null; fp=null
     if [ -n "$br" ] && [ -n "$git_ok" ]; then
-      sha="$(awk -v a="refs/heads/$br" -v b="refs/remotes/origin/$br" \
-        '$1 == a { print $2; f = 1; exit } $1 == b { o = $2 } END { if (!f && o) print o }' "$refs")"
+      sha="$(ref_sha "$br")"
       if [ -z "$sha" ]; then ex=false
       else
         ex=true
         if [ -n "$bsha" ]; then
-          [ "$sha" = "$bsha" ] && tb=true || tb=false
           if git -C "$repo" merge-base --is-ancestor "$sha" "$bsha" 2>/dev/null; then an=true; else an=false; fi
+          if grep -qxF "$sha" "$TMP/fp"; then fp=true; else fp=false; fi
         fi
       fi
     fi
-    printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$repo" "$ex" "$an" "$tb" >> "$TMP/tickets.tsv"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$repo" "$ex" "$an" "$fp" >> "$TMP/tickets.tsv"
   done
 }
 
@@ -124,13 +134,13 @@ related_of() {  # <repo>: its related_projects, as label hints
   done
 }
 
-lanes_of() {  # <root>: backlog.lanes of the root's config, {} when missing or not an object
+root_lanes() {  # <root>: backlog.lanes of the root's config, {} when missing or not an object
   local f; f="$(config_of "$1")"
   jq -c '.backlog.lanes | if type == "object" then . else {} end' "$f" 2>/dev/null || echo '{}'
 }
 
 collect() {  # <dir>: writes the manifest to stdout
-  local dir="$1" main root ws rc key p regs regrc
+  local dir="$1" main root ws rc key p regs regrc f
   main="$(lib "$dir" main-root)"
   main="$(cd "$main" && pwd -P)"
   root="$main"
@@ -141,7 +151,10 @@ collect() {  # <dir>: writes the manifest to stdout
   esac
 
   regs="$(lib "$root" registry-repos "$root" 2>/dev/null)"; regrc=$?
-  [ "$regrc" -eq 3 ] && warn registry_no_path file "$root/.specify/memory/registry.md"
+  if [ "$regrc" -eq 3 ]; then
+    f="$root/.specify/memory/registry.md"; [ -f "$f" ] || f="$root/.specify/memory/repos.md"
+    warn registry_no_path file "$f"
+  fi
   if [ "$regrc" -eq 0 ]; then add_repo "$root" dir "$(basename "$root")" true
   else add_repo "$root" dir "$(basename "$root")"
   fi
@@ -157,12 +170,12 @@ collect() {  # <dir>: writes the manifest to stdout
 
   jq -Rs 'split("\n") | map(select(. != "") | split("\t")
     | {state: .[0], repo: .[1], exists: (.[2] | fromjson), ancestor: (.[3] | fromjson),
-       tip_is_base: (.[4] | fromjson)})' "$TMP/tickets.tsv" > "$TMP/tickets.json"
+       first_parent: (.[4] | fromjson)})' "$TMP/tickets.tsv" > "$TMP/tickets.json"
   jq -n \
     --arg root "$root" --arg project "$(basename "$root")" \
     --arg now "${WF_BOARD_NOW:-$(date '+%Y-%m-%dT%H:%M:%S%z')}" \
     --arg lang "$(jq -r '.language // empty' "$HOME/.claude/workflow/config.json" 2>/dev/null)" \
-    --argjson lanes "$(lanes_of "$root")" \
+    --argjson lanes "$(root_lanes "$root")" \
     --slurpfile repos "$TMP/repos" --slurpfile files "$TMP/files" \
     --slurpfile tickets "$TMP/tickets.json" --slurpfile warnings "$TMP/warnings" \
     '{root: $root, project: $project, generated_at: $now, global_language: $lang, lanes: $lanes,

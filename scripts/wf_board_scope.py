@@ -50,7 +50,7 @@ def owner_files(files, repos, root):
             continue
         owner = key_of.get(f["found_in"], "")
         m = re.match(r"^%s/docs/backlog/([^/]+)\.md$" % re.escape(root), f["real"])
-        if f["source"] == "convention" and m and m.group(1) in keys:
+        if m and m.group(1) in keys:
             owner = m.group(1)
         chosen[ident] = dict(f, owner=owner)
     return list(chosen.values())

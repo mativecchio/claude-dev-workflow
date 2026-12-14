@@ -24,6 +24,11 @@ board() { bash "$S/wf-board.sh" --json "$@" 2>"$SB/err"; }
 item()  { jq -c --arg id "$1" "[.items[] | select(.id == \$id)][0] | $2" "$SB/m.json"; }
 warns() { jq -r --arg k "$1" '[.warnings[] | select(.kind == $k)] | length' "$SB/m.json"; }
 
+echo "═══ wf-board: pure rules (unit) ═══"
+OUT="$(python3 -I -B "$REPO/tests/board_rules_test.py" 2>&1)"; RC=$?
+eq  "the rules' unit tests pass ($(printf '%s' "$OUT" | grep -o 'Ran [0-9]* tests'))" "0" "$RC"
+[ "$RC" -eq 0 ] || printf '%s\n' "$OUT"
+
 # --- the workspace ----------------------------------------------------------
 W="$SB/ws"; mkdir -p "$W/.specify/memory" "$W/docs/backlog" "$W/.claude/workflow" "$W/repos"
 cd "$W" && g init -q -b main . && cd "$SB" || exit 1
@@ -116,10 +121,13 @@ cat > "$W/docs/backlog/api.md" << 'EOF'
 **Status:** parked
 EOF
 
-# api: a git repo whose tech_debt_log is the workspace's api.md, and its tickets.
+printf '## Open\n\n### MA-1 — Kept in the workspace\n\n**Status:** parked\n' > "$W/docs/backlog/ma.md"
+
+# api: a git repo that lists the workspace's api.md with a lane, and its tickets.
 A="$W/repos/api"; mkdir -p "$A/.claude/workflow"; cd "$A" || exit 1
 g init -q -b main .; echo x > a; g add a; g commit -qm base
-echo '{ "workspace": { "path": "../..", "key": "api" }, "tech_debt_log": "../../docs/backlog/api.md" }' > .claude/workflow/config.json
+echo '{ "workspace": { "path": "../..", "key": "api" },
+  "backlog": { "files": [ { "path": "../../docs/backlog/api.md", "lane": "platform" } ] } }' > .claude/workflow/config.json
 g checkout -qb feat/API-7; echo y > b; g add b; g commit -qm wip; g checkout -q main
 g checkout -qb feat/API-8; echo z > c; g add c; g commit -qm done; g checkout -q main
 g merge -q --no-ff -m "merge API-8" feat/API-8
@@ -165,7 +173,9 @@ cat > docs/BACKLOG.md << 'EOF'
 ## Hecho
 
 - [x] **OLD-1** Done long ago.
+- [ ] **OLD-2** Closed, box never ticked.
 EOF
+mkdir -p .claude/workflow/API-7; echo '{"stage":"retro"}' > .claude/workflow/API-7/state.json
 cd "$SB" || exit 1
 
 echo "═══ wf-board: workspace ═══"
@@ -195,6 +205,8 @@ eq  "Needs you → needs the user, with its text" '[true,"the consent text"]' "$
 eq  "Repos lists the repos it touches" '["api","ma"]' "$(item WS-6 .repos)"
 eq  "with no Repos, the repo that owns the file" '["api"]' "$(item API-1 .repos)"
 eq  "docs/backlog/<key>.md belongs to the repo with that key" '["workspace"]' "$(item WS-1 .repos)"
+eq  "even when the key repo does not list it" '["ma"]' "$(item MA-1 .repos)"
+eq  "a file a repo lists with a lane, also found by convention, keeps the lane" '"platform"' "$(item API-1 .lane)"
 eq  "a table inside an open entry is not read as Done" "null" "$(item X-1 .id)"
 eq  "Done rows: newest first" '["WS-91","WS-90"]' \
     "$(jq -c '[.items[] | select(.format == "table") | .id]' "$SB/m.json")"
@@ -218,7 +230,7 @@ eq  "non-id text after bloquea is a note" '["the paper draft"]' "$(item BALL-13 
 eq  "an outside wait → Blocked" '"blocked"' "$(item HW-1 .col)"
 eq  "nothing to wait on → Ready" '"ready"' "$(item PLAYER-5 .col)"
 eq  "lines in fenced code are not items" "null" "$(item FAKE-1 .id)"
-eq  "items under the Done section are done" '"done"' "$(item OLD-1 .col)"
+eq  "items under the Done section are done, ticked or not" '["done","done"]' "$(jq -c '[.items[] | select(.id == "OLD-1" or .id == "OLD-2") | .col]' "$SB/m.json")"
 eq  "the file's default lane applies" '"research"' "$(item BALL-13 .lane)"
 eq  "unblocks is transitive and counts only open hard edges" '["BALL-13","SHOT-21"]' "$(item BALL-12 .unblocks)"
 
@@ -230,14 +242,16 @@ eq  "branch gone → Done" '"done"' "$(item API-9 .col)"
 eq  "stage retro → Done" '"done"' "$(item API-11 .col)"
 eq  "an invalid state.json → a warning, skipped" '[1,null]' \
     "$(jq -c "[$(warns bad_state), ([.items[] | select(.id == \"API-10\")][0].id)]" "$SB/m.json")"
+eq  "one id with tickets in two repos → two cards and a warning" '[2,1]' \
+    "$(jq -c '[([.items[] | select(.id == "API-7")] | length), ([.warnings[] | select(.kind == "duplicate" and .id == "API-7")] | length)]' "$SB/m.json")"
 eq  "a ticket with an item's id is attached, adds no card" '[1,"implement"]' \
     "$(jq -c '[([.items[] | select(.id == "API-1")] | length), ([.items[] | select(.id == "API-1")][0].ticket.stage)]' "$SB/m.json")"
 
 echo "═══ wf-board: lanes and counts ═══"
-eq  "configured lanes in order, then the others" '["product","research","odd"]' "$(jq -c '[.lanes[].key]' "$SB/m.json")"
-eq  "shares are integers; a non-number has none" '[30,50,null]' "$(jq -c '[.lanes[].share]' "$SB/m.json")"
+eq  "configured lanes in order, then the others" '["product","research","odd","platform"]' "$(jq -c '[.lanes[].key]' "$SB/m.json")"
+eq  "shares are integers; a non-number has none" '[30,50,null,null]' "$(jq -c '[.lanes[].share]' "$SB/m.json")"
 eq  "a sum other than 100 warns" '80' "$(jq -c '[.warnings[] | select(.kind == "lanes_sum")][0].sum' "$SB/m.json")"
-eq  "colour classes go by position" '[0,1,2]' "$(jq -c '[.lanes[].cls]' "$SB/m.json")"
+eq  "colour classes go by position" '[0,1,2,3]' "$(jq -c '[.lanes[].cls]' "$SB/m.json")"
 eq  "counts add up" "true" "$(jq '.counts.open + .counts.done == (.items | length)' "$SB/m.json")"
 
 echo "═══ wf-board: the same board from anywhere ═══"
@@ -303,6 +317,13 @@ for b in T-2 T-3; do   # unmerged branches of their own: only the tracker can ma
   g checkout -qb "feat/$b"; echo "$b" > "$b"; g add "$b"; g commit -qm "$b"; g checkout -q main
 done
 g checkout -qb feat/T-1; echo y > b; g add b; g commit -qm wip; g checkout -q main
+g branch feat/T-7; g branch feat/T-8                # cut at the base, never committed to
+g checkout -qb feat/T-6; echo 6 > six; g add six; g commit -qm T-6; g checkout -q main
+g merge -q --no-ff -m "merge T-6" feat/T-6          # the base moves on: T-8 is left behind
+g checkout -qb feat/T-10; echo t > ten; g add ten; g commit -qm T-10; g checkout -q main
+g checkout -q --detach main; g merge -q --no-ff -m "merge T-10 on the host" feat/T-10
+g update-ref refs/remotes/origin/main HEAD; g checkout -q main   # the local base is behind origin's
+cd "$X" && g checkout -qb feat/T-6 && echo 6 > six && g add six && g commit -qm "T-6 here too" && g checkout -q main
 XN="$X/repos/nob"; mkdir -p "$XN/.claude/workflow/U-1"; cd "$XN" || exit 1
 g init -q -b main .; echo x > a; g add a; g commit -qm base; g branch feat/U-1
 echo '{ "base_branch": "nope" }' > .claude/workflow/config.json
@@ -314,6 +335,10 @@ st T-2 '{"stage":"test","branch":"feat/T-2","tracker":{"merged":"2026-12-01"}}'
 st T-3 '{"stage":"mr-review","branch":"feat/T-3","tracker":{"deployed":true}}'
 st T-4 '{"stage":"refine","branch":"feat/T-4"}'
 st T-5 '{"stage":"implement","branch":"feat/T-5"}'
+st T-6 '{"stage":"mr-review","branch":"feat/T-6"}'
+st T-7 '{"stage":"quick","branch":"feat/T-7"}'
+st T-8 '{"stage":"implement","branch":"feat/T-8"}'
+st T-10 '{"stage":"mr-review","branch":"feat/T-10"}'
 board "$X" > "$SB/m.json"
 eq  "no cycle through a closed item" '[false,false,0]' \
     "$(jq -c "[(.items[] | select(.id == \"A-1\" or .id == \"B-1\") | .cycle), $(warns cycle)]" "$SB/m.json")"
@@ -330,7 +355,13 @@ eq  "shared tickets folder: the branch in a second repo → In progress, owned t
 eq  "tracker.merged → Done" '"done"' "$(item T-2 .col)"
 eq  "tracker.deployed → Done" '"done"' "$(item T-3 .col)"
 eq  "a planning ticket whose branch is an ancestor of the base stays In progress" '"doing"' "$(item T-4 .col)"
-eq  "an implement ticket at the base's tip stays In progress" '"doing"' "$(item T-5 .col)"
+eq  "an implement ticket cut at the base, never committed to, stays In progress" '"doing"' "$(item T-5 .col)"
+eq  "merged in one repo, open in another → In progress, owned where it is open" '["doing",["workspace"],0]' \
+    "$(jq -c "[([.items[] | select(.id == \"T-6\")][0] | .col, .repos), ([.warnings[] | select(.ticket == \"T-6\")] | length)]" "$SB/m.json")"
+eq  "a quick ticket whose branch has no commits yet stays In progress" '"doing"' "$(item T-7 .col)"
+eq  "a branch left on the base's line while the base moved on is not merged" '"doing"' "$(item T-8 .col)"
+eq  "merged on the host with the local base behind: origin's base decides → Done" '"done"' "$(item T-10 .col)"
+eq  "a done item unblocks nothing" '[]' "$(item B-1 .unblocks)"
 eq  "git cannot tell (no base) → a warning, the ticket keeps its column" '[1,"doing"]' \
     "$(jq -c "[([.warnings[] | select(.kind == \"git_unknown\" and .ticket == \"U-1\")] | length), ([.items[] | select(.id == \"U-1\")][0].col)]" "$SB/m.json")"
 if [ "$(id -u)" -ne 0 ]; then
@@ -367,7 +398,7 @@ echo "═══ wf-board: done order, titles, language tie, a workspace that doe
 Z="$SB/z"; mkdir -p "$Z/.claude/workflow/Z-5" "$Z/.claude/workflow/Z-6" "$SB/rel5/.claude/workflow"
 cd "$Z" || exit 1
 g init -q -b main .; echo x > a; g add a; g commit -qm base; g branch feat/Z-5-kept; cd "$SB" || exit 1
-echo '{ "language": "es", "workspace": { "path": "../nowhere" },
+echo '{ "language": "es", "workspace": { "path": "../nowhere" }, "tech_debt_log": "docs/tech-debt.md",
   "related_projects": [ { "name": "rel5", "path": "../rel5" } ] }' > "$Z/.claude/workflow/config.json"
 echo '{ "language": "pt" }' > "$SB/rel5/.claude/workflow/config.json"
 cat > "$Z/BACKLOG.md" << 'EOF'
@@ -396,6 +427,8 @@ EOF
 echo '{"stage":"implement","branch":"feat/Z-5-kept"}' > "$Z/.claude/workflow/Z-5/state.json"
 echo '{"stage":"implement"}' > "$Z/.claude/workflow/Z-6/state.json"
 board "$Z" > "$SB/m.json"
+eq  "a tech_debt_log never written: no warning, and BACKLOG.md is still read" '[0,"ready"]' \
+    "$(jq -c "[$(warns missing), ([.items[] | select(.id == \"Z-0\")][0].col)]" "$SB/m.json")"
 eq  "an entry under Done is done whatever its Status says" '"done"' "$(item Z-1 .col)"
 eq  "undated done items go after the dated ones" '["Z-2","Z-90","Z-1"]' \
     "$(jq -c '[.items[] | select(.col == "done") | .id]' "$SB/m.json")"

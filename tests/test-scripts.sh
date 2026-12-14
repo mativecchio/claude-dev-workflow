@@ -836,6 +836,16 @@ OUT="$(bash "$S/wf-lib.sh" backlog-files)"
 eq  "with neither key, the conventional files that exist (README.md skipped)" \
     "$A/docs/backlog/x.md	convention	
 $A/BACKLOG.md	convention	" "$OUT"
+jq '.tech_debt_log="docs/never-written.md"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "a tech_debt_log never written is not listed, and the conventions are still read" "$OUT" \
+    "$(bash "$S/wf-lib.sh" backlog-files)"
+jq '.tech_debt_log="../../docs/backlog/api.md"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "an existing tech_debt_log is read beside the conventions" \
+    "$(printf '%s\ttech_debt_log\t\n%s' "$A/../../docs/backlog/api.md" "$OUT")" "$(bash "$S/wf-lib.sh" backlog-files)"
+jq 'del(.tech_debt_log) | .backlog.files="docs/backlog/x.md"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "backlog.files as one path: that file, no conventions" "$A/docs/backlog/x.md	config	" \
+    "$(bash "$S/wf-lib.sh" backlog-files)"
+jq 'del(.backlog)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 jq ".workspace.path=\"$RW/ws\"" .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 eq  "workspace: an absolute path" "$RW/ws" "$(bash "$S/wf-lib.sh" workspace)"
 jq '.workspace.path="~/ws"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
