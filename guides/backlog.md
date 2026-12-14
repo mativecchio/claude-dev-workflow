@@ -12,7 +12,7 @@ format** of lab-notebook backlogs, read as it is.
 ## Common format
 
 A backlog is a markdown file with an open section and a *Done* section. Section names are free,
-except *Done*, which is `## Done`, `## Closed` or `## Cerrado`. Each item is one entry:
+except *Done*, which is `## Done`, `## Closed`, `## Cerrado(s)`, `## Hecho(s)` or `## Terminado(s)`. Each item is one entry:
 
 ```markdown
 ### <ID> — <title>
@@ -36,7 +36,7 @@ Why it matters and what closes it. The first paragraph is the card's note.
 | `Status` | `to decide`, `ready`, `blocked`, `in progress`, `parked`, `done` | yes | The board column. Written by whoever keeps the backlog; the board never derives it. |
 | `Horizon` | `now`, `next`, `later` | while open | The roadmap column. |
 | `Lane` | a key of `backlog.lanes`, or any word | no | The roadmap row and the lane filter. |
-| `Depends on` | ids and free text, comma-separated; `—` or `none` for nothing | no | What it waits on. `X (soft)` does not block. Text that is not an id is an outside wait ("merge of the analyzer's branch"). |
+| `Depends on` | ids and free text, comma-separated; `—`, `none` or `nada` for nothing | no | What it waits on. `X (soft)` does not block. Text that is not an id is an outside wait ("merge of the analyzer's branch"). |
 | `Needs you` | what is needed from the user, or `—` / `no` | no | Anything else marks the item "needs you". |
 | `Repos` | repo keys of the project | no | The repos it touches; by default, the repo that owns the file. |
 | `Area`, `Opened`, `Closed` | free / dates | no | Shown in the detail; `Closed` dates an item closed with `Status: done`. |
@@ -46,7 +46,8 @@ Why it matters and what closes it. The first paragraph is the card's note.
 - A `ready` item that depends on an open item stays in *Ready* with a "waits on" tag: the status
   is what the backlog says.
 - **Done table:** under the *Done* section, rows `| Item | Closed | Commit |`, the first cell
-  `ID — title` (or `ID`), the second a `YYYY-MM-DD` date. Tables elsewhere are entry text.
+  `ID — title` (or `ID`), the second a `YYYY-MM-DD` date. Under *Done* a table row is a Done row
+  even below an entry; elsewhere tables are entry text.
 - An entry under the *Done* section is done whatever its `Status` says.
 
 ### Example
@@ -121,11 +122,12 @@ In each repo's `.claude/workflow/config.json`, all optional:
 }
 ```
 
-- `files`: paths or `{ "path", "lane" }` (a default lane for the file's items). A path is absolute,
+- `files`: a path, or a list of paths or `{ "path", "lane" }` (a default lane for the file's items). A path is absolute,
   `~/…`, or relative to the repo's main checkout, like `workspace.path`, so a worktree reads the
   same files. `wf-lib.sh backlog-files` prints what a repo resolves.
-- `tech_debt_log` is still read, as one more backlog file.
-- With neither key, the board looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md`
+- `tech_debt_log` is read as one more backlog file when it exists. It does not replace the usual
+  places: `/wf-init` proposes it for any repo with `docs/`.
+- Unless `files` is set, the board also looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md`
   and `BACKLOG.md`.
 - `lanes`: lane → % of time, read from the project root's config. A sum other than 100 is a
   warning.
@@ -138,4 +140,8 @@ One board is one project: the directory it runs from, its workspace when `worksp
 the repos of the workspace's registry (`.specify/memory/registry.md`, its `Key` / `Path` table) and
 the `related_projects` of both. A standalone repo is a board of itself. In a workspace,
 `docs/backlog/<key>.md` belongs to the repo with that key. Each repo's wf tickets join the board
-too: in progress at their stage, done once merged.
+too: in progress at their stage, done when the tracker says merged or deployed, at `retro`, when
+the branch is gone, or once git shows it merged into the base. Merged means through a merge
+commit: a branch on the base's own line has no commits of its own yet, and a squash or rebase
+merge counts once the branch is deleted. The base is `origin`'s when the local one is behind. A
+ticket in several repos is merged when no repo still has its branch open.

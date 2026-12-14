@@ -11,7 +11,7 @@ ID = r"[A-Za-z][A-Za-z0-9]*-[0-9]+[A-Za-z0-9]*"
 ID_AT_START = re.compile(r"^(%s)\b" % ID)
 HEADING = re.compile(r"^###\s+(%s)\s+(?:—|–|-)\s+(.+?)\s*$" % ID)
 SECTION = re.compile(r"^##\s+(.*?)\s*$")
-DONE_SECTION = re.compile(r"^(done|closed|cerrado)\b", re.I)
+DONE_SECTION = re.compile(r"^(done|closed|cerrad[oa]s?|hechos?|terminad[oa]s?)\b", re.I)
 FIELD_LINE = re.compile(r"^\s*(?:-\s+)?\*\*[^*]+:\*\*")
 FIELD = re.compile(r"\*\*([^*]+?):\*\*\s*(.*)")
 CHECKBOX = re.compile(r"^- \[([ ~xX])\]\s+(.*)$")
@@ -19,7 +19,7 @@ BOLD_ID = re.compile(r"\*\*(%s)\*\*" % ID)
 DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 FENCE = re.compile(r"^\s*(```|~~~)")
 SOFT = re.compile(r"\((?:blanda|soft)\)", re.I)
-NONE_WORDS = {"", "—", "–", "-", "none", "no", "ninguna", "ninguno", "n/a"}
+NONE_WORDS = {"", "—", "–", "-", "none", "no", "nothing", "ninguna", "ninguno", "nada", "n/a"}
 
 
 def strip_md(text):
@@ -76,7 +76,7 @@ def split_deps(text):
             outside.append(part)
             continue
         rest = part[m.end():]
-        head = re.split(r"\(", rest, 1)[0]
+        head = re.split(r"\(", rest, maxsplit=1)[0]
         deps.append({
             "id": m.group(1),
             "soft": soft or bool(SOFT.search(rest)),
@@ -142,7 +142,7 @@ def _checkbox_item(mark, lines, line_no, in_done):
     head = text[m.end():]
     head = re.sub(r"^\s*`[a-z]{1,8}`\s*", "", head)    # the kind tag: `gt`, `exp`
     title = strip_md(head.split("⛓")[0].replace("🧑", ""))
-    title = re.split(r"(?<=[.;])\s+(?=[A-Z0-9¿*])", title, 1)[0]   # first sentence
+    title = re.split(r"(?<=[.;])\s+(?=[A-Z0-9¿*])", title, maxsplit=1)[0]   # first sentence
     deps, outside, blocks, block_notes = parse_chain(text)
     state = {" ": "open", "~": "doing", "x": "done", "X": "done"}[mark]
     return {
@@ -232,11 +232,14 @@ def parse_backlog(text):
         if line.startswith("### "):
             close_entry()
             continue
+        cb = CHECKBOX.match(line)
+        is_box = bool(cb and BOLD_ID.search(cb.group(2)))
+        if cur and in_done and (is_box or line.lstrip().startswith("|")):
+            close_entry()       # under Done, a table row or a checkbox item is not an entry's body
         if cur:
             cur[1].append(line)
             continue
-        cb = CHECKBOX.match(line)
-        if cb and BOLD_ID.search(cb.group(2)):
+        if is_box:
             box = (cb.group(1), [cb.group(2)], n, in_done)
             continue
         if in_done and line.lstrip().startswith("|"):

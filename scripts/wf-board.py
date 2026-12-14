@@ -15,9 +15,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from wf_board_model import build_model, clean_title, merge_branch_facts  # noqa: E402
+from wf_board_model import build_model, clean_title  # noqa: E402
 from wf_board_parse import parse_backlog              # noqa: E402
 from wf_board_scope import assign_repos, owner_files  # noqa: E402
+from wf_board_tickets import merge_branch_facts       # noqa: E402
 
 
 def read_text(path):

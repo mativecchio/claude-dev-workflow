@@ -354,53 +354,36 @@ wf_workspace_root() {
 wf_workspace_key() { wf_config '.workspace.key'; }
 
 # The repo's backlog files, one per line: <absolute path>\t<source>\t<lane>.
-# Source is "config" (backlog.files, a path or {"path", "lane"}), "tech_debt_log"
-# (still read, as one more backlog file), or "convention" when neither key is
-# set: the usual places that exist. A configured file is printed even when it is
-# missing, so the caller can say so; a missing conventional one is not. Paths
-# resolve like workspace.path: from a worktree at any depth they name the main
-# checkout's files (PadelVision WS-9: "../../docs/backlog/api.md" pointed
-# elsewhere from a worktree).
+# Source is "config" (backlog.files: a path, a list of paths or {"path", "lane"}),
+# "tech_debt_log" (one more backlog file, when it exists: /wf-init proposes the
+# key for any repo with docs/, so a log never written is not a missing backlog),
+# or "convention": the usual places that exist, read unless backlog.files lists
+# the repo's backlog. A file listed in backlog.files is printed even when it is
+# missing, so the caller can say so. Each file once. Paths resolve like
+# workspace.path: from a worktree at any depth they name the main checkout's
+# files (PadelVision WS-9: "../../docs/backlog/api.md" pointed elsewhere from a
+# worktree).
 wf_backlog_files() {
-  local main n i p lane t f seen="" configured=""
+  local main listed p lane f
   main="$(wf_main_root)"
-  _wf_backlog_line() {
-    case "
-$seen
-" in *"
-$1
-"*) return 0 ;; esac
-    seen="$seen
-$1"
-    printf '%s\t%s\t%s\n' "$1" "$2" "$3"
-  }
-  n="$(wf_config '.backlog.files | length')"
-  case "$n" in ''|*[!0-9]*) n=0 ;; esac
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    t="$(wf_config ".backlog.files[$i] | type")"
-    if [ "$t" = "object" ]; then
-      p="$(wf_config ".backlog.files[$i].path")"; lane="$(wf_config ".backlog.files[$i].lane")"
-    else
-      p="$(wf_config ".backlog.files[$i]")"; lane=""
+  listed="$(wf_config '(.backlog.files | if type == "string" then [.] elif type == "array" then . else [] end)[]
+    | if type == "object" then [(.path // "" | tostring), (.lane // "" | tostring)] else [tostring, ""] end
+    | select(.[0] != "") | @tsv')"
+  {
+    printf '%s\n' "$listed" | while IFS="$(printf '\t')" read -r p lane; do
+      [ -n "$p" ] && printf '%s\tconfig\t%s\n' "$(wf_resolve_path "$p")" "$lane"
+    done
+    p="$(wf_config '.tech_debt_log')"
+    if [ -n "$p" ]; then
+      f="$(wf_resolve_path "$p")"
+      [ -f "$f" ] && printf '%s\ttech_debt_log\t\n' "$f"
     fi
-    i=$((i + 1))
-    [ -n "$p" ] || continue
-    configured=1
-    _wf_backlog_line "$(wf_resolve_path "$p")" config "$lane"
-  done
-  p="$(wf_config '.tech_debt_log')"
-  if [ -n "$p" ]; then
-    configured=1
-    _wf_backlog_line "$(wf_resolve_path "$p")" tech_debt_log ""
-  fi
-  [ -z "$configured" ] || return 0
-  for f in "$main"/docs/backlog/*.md "$main/docs/backlog.md" "$main/docs/BACKLOG.md" "$main/BACKLOG.md"; do
-    [ -f "$f" ] || continue
-    [ "$(basename "$f")" = "README.md" ] && continue
-    _wf_backlog_line "$f" convention ""
-  done
-  return 0
+    if [ -z "$listed" ]; then
+      for f in "$main"/docs/backlog/*.md "$main/docs/backlog.md" "$main/docs/BACKLOG.md" "$main/BACKLOG.md"; do
+        [ -f "$f" ] && [ "$(basename "$f")" != "README.md" ] && printf '%s\tconvention\t\n' "$f"
+      done
+    fi
+  } | awk -F'\t' '!seen[$1]++'
 }
 
 # The repos a Spec Kit workspace's registry lists, one per line: <key>\t<absolute

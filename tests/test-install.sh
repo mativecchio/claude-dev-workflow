@@ -28,7 +28,7 @@ HOME="$SB" "$REPO/install.sh" >/dev/null 2>&1 || echo "  (install returned $?)"
 C="$SB/.claude"
 NCMD=$(ls "$REPO"/commands/wf*.md | wc -l | tr -d ' ')   # derived: parallel branches add commands
 check "commands installed ($NCMD)"         "[ \$(ls $C/commands/wf*.md | wc -l) -eq $NCMD ]"
-check "board modules installed"          "[ -f $C/scripts/wf_board_model.py ] && [ -f $C/scripts/wf_board_scope.py ] && [ -f $C/scripts/wf_board_parse.py ] && [ -x $C/scripts/wf-board.py ]"
+check "board modules installed"          "[ -f $C/scripts/wf_board_model.py ] && [ -f $C/scripts/wf_board_scope.py ] && [ -f $C/scripts/wf_board_parse.py ] && [ -f $C/scripts/wf_board_tickets.py ] && [ -x $C/scripts/wf-board.py ]"
 check "backlog guide installed"          "[ -s $C/workflow/guides/backlog.md ]"
 check "wf-commit.md installed"           "[ -f $C/commands/wf-commit.md ]"
 check "wf-deploy.md installed"           "[ -f $C/commands/wf-deploy.md ]"
