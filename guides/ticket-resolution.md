@@ -77,8 +77,9 @@ ticket on its own.
    - **exit 1** (`free`) → work here: check out the branch the ticket records, or create one with
      the name from `wf-lib.sh branch-name` (each command says from which base and with which type),
      after the user agrees, and record it with `set-state branch`.
-   - **exit 2** (it cannot tell) → say so, and ask: create the branch here, or a worktree? Never
-     take it as free: switching branch carries uncommitted work along without a word.
+   - **exit 2** (it cannot tell) → say so, and ask: work here, or a worktree? Never take it as
+     free: switching branch carries uncommitted work along without a word. "Here" goes on as
+     `free`; "a worktree" as `busy` below.
    - **exit 0** (`busy <owner|none> <reason>`) → don't switch branch under that work. Say whose it is
      and why (`busy MA-12 uncommitted changes` → "this checkout has MA-12's uncommitted changes";
      `none` → "work that belongs to no ticket"), and offer
@@ -90,7 +91,8 @@ ticket on its own.
      - It exits `1` → show its message and stop.
      - **The user declines** → don't switch branch and don't create one here. Say the ticket can
        start once this checkout is free (its work committed, stashed or moved), and stop.
-4. **The pointer** (`activeTicket`) is written only when the work stays here (2, or 3 on `free`).
+4. **The pointer** (`activeTicket`) is written only when the work stays here: 2, or 3 on `free`
+   (or on exit 2 when the user chose here), whether or not a branch was created.
    Stopping at 1 or 3 means no `cd` there, no pointer, and no "now active": a session works one
    ticket, so the work goes on in a session opened in that checkout.
 

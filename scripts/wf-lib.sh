@@ -386,31 +386,37 @@ _wf_install_running() {
   printf '%s' "$pid"
 }
 
-# Takes the install lock: 0 taken; 1 another install is running; 2 the lock
-# cannot be created. Two installs started at once cannot both win. A lock whose
-# process is gone is stale: it is renamed away (atomic, so only one process gets
-# it) and, if what was renamed is not the stale lock read before — another
-# process took it over meanwhile — put back; then retaken once.
+# Takes the install lock: 0 taken; 1 another install is running (or a stale
+# lock is being cleared); 2 the lock cannot be created. Two installs started at
+# once cannot both win. A lock whose process is gone is stale, and only the
+# process holding the cleanup guard (a directory: mkdir is atomic) removes it,
+# after reading it again under the guard. Nobody else removes a lock but its
+# owner, so the stale lock read there is still the one removed, and a lock
+# taken meanwhile is live and stays.
 _wf_install_take() {
-  local l v pid got
+  local l v pid g
   l="$(_wf_install_lock "$1")" || return 2
   # A directory there is a lock of the earlier format, never released: ln -s
   # would create the link inside it and "succeed".
   [ -d "$l" ] && [ ! -L "$l" ] && rm -rf "$l"
   ln -s "$$ $(date +%s)" "$l" 2>/dev/null && return 0
-  v="$(readlink "$l" 2>/dev/null)" || return 2
   if pid="$(_wf_install_running "$1")"; then
     echo "⚠ install running (pid $pid) in $1" >&2; return 1
   fi
-  if mv "$l" "$l.stale.$$" 2>/dev/null; then
-    got="$(readlink "$l.stale.$$" 2>/dev/null)"
-    [ "$got" = "$v" ] || ln -s "$got" "$l" 2>/dev/null
-    rm -f "$l.stale.$$"
+  g="$l.cleanup"
+  # A guard left behind by a killed process: older than a minute.
+  [ -n "$(find "$g" -maxdepth 0 -type d -mmin +1 2>/dev/null)" ] && rmdir "$g" 2>/dev/null
+  if mkdir "$g" 2>/dev/null; then
+    if v="$(readlink "$l" 2>/dev/null)" && [ -n "$v" ] && ! _wf_install_running "$1" >/dev/null; then
+      rm -f "$l"
+    fi
+    rmdir "$g" 2>/dev/null
   fi
   ln -s "$$ $(date +%s)" "$l" 2>/dev/null && return 0
   if pid="$(_wf_install_running "$1")"; then
     echo "⚠ install running (pid $pid) in $1" >&2; return 1
   fi
+  [ -d "$g" ] && { echo "⚠ a stale install lock is being cleared in $1; run it again" >&2; return 1; }
   return 2
 }
 
@@ -461,7 +467,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   state="$(cat "$marker" 2>/dev/null)"
   copied=1; _wf_worktree_copy "$main" "$wt" || copied=0
   cmd="$(wf_config '.worktree.install')"
-  installed=0; running=0; failed=0
+  installed=0; running=0; failed=0; attempted=0
   if [ -z "$cmd" ]; then installed=1
   else
     case "$state" in ready|installed) installed=1 ;; esac
@@ -469,6 +475,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   if [ "$installed" = 0 ] && [ "$install" = 1 ]; then
     _wf_install_take "$wt"; lk=$?
     if [ "$lk" = 0 ]; then
+      attempted=1
       trap 'rm -f "$(_wf_install_lock "$wt")"' EXIT
       trap 'exit 130' INT TERM
       workers=""
@@ -495,10 +502,18 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   if [ "$installed" = 1 ] && [ "$copied" = 1 ]; then new=ready
   elif [ "$installed" = 1 ]; then new=installed   # only a copy is missing
   else new=pending; fi
-  tmp="$marker.$$"
-  { printf '%s\n' "$new" > "$tmp" && mv -f "$tmp" "$marker"; } 2>/dev/null || {
-    rm -f "$tmp" 2>/dev/null
-    echo "⚠ cannot write the setup marker in $(dirname "$marker")" >&2; exit 3; }
+  # "pending" is written by the call that creates the marker (or finds one it
+  # cannot read) or by an install of ours that failed; any other call leaves a
+  # marker alone, so it
+  # cannot overwrite the "ready" of an install that finishes while it runs.
+  cur="$(cat "$marker" 2>/dev/null)"
+  if [ "$new" != pending ] || [ "$attempted" = 1 ] ||
+     case "$cur" in ready|installed|pending) false ;; *) true ;; esac; then
+    tmp="$marker.$$"
+    { printf '%s\n' "$new" > "$tmp" && mv -f "$tmp" "$marker"; } 2>/dev/null || {
+      rm -f "$tmp" 2>/dev/null
+      echo "⚠ cannot write the setup marker in $(dirname "$marker")" >&2; exit 3; }
+  fi
   [ "$new" = ready ] && exit 0
   if [ "$installed" = 0 ] && [ "$running" = 0 ]; then
     echo "⚠ $t: install pending in $wt — run: wf-lib.sh worktree-new $t --install" >&2

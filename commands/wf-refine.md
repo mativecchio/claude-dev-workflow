@@ -35,10 +35,11 @@ Until the ticket's branch exists and is recorded (Step 5), prefix `wf-lib.sh` ca
 Create the `.claude/workflow/BC-XXXX/` folder if it doesn't exist.
 All of this ticket's artifacts are saved there.
 
-The `activeTicket` pointer is written only when the work stays in this checkout. If
-`wf-lib.sh checkout-busy BC-XXXX` exits 1 (`free`), or the current branch is the ticket's, save
+The `activeTicket` pointer is written only when the work stays in this checkout. Save
 `{ "activeTicket": "BC-XXXX" }` to `.claude/workflow/state.json` now, so the hooks attribute this
-refinement to it; otherwise Step 5 decides.
+refinement to it, only when `wf-lib.sh worktree BC-XXXX` prints no checkout other than this one
+and either the current branch is the ticket's or `wf-lib.sh checkout-busy BC-XXXX` exits 1
+(`free`); otherwise Step 5 decides.
 
 Save the ticket's state in `.claude/workflow/BC-XXXX/state.json`:
 ```json
@@ -195,10 +196,19 @@ Save to `.claude/workflow/{ticketId}/refinement-summary.md`:
 When done, find where the ticket's branch goes: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes*
 for BC-XXXX, with the name from `wf-lib.sh branch-name BC-XXXX "<ticket title>"` and the base from
 `wf-lib.sh base`. When it stops (the code is elsewhere, the checkout is busy, the user declined),
-say "open a session there for `/wf-analyze`" where it applies, and stop. When the work stays here:
-```
-🌿 Suggested branch: git checkout -b $NAME $BASE
-```
+say "open a session there for `/wf-analyze`" where it applies, and stop.
+
+When the work stays here:
+- the current branch is the ticket's → nothing to create;
+- the ticket records a branch → suggest `git checkout <recorded branch>`;
+- otherwise →
+  ```bash
+  BASE=$(~/.claude/scripts/wf-lib.sh base)
+  NAME=$(~/.claude/scripts/wf-lib.sh branch-name BC-XXXX "<ticket title>")
+  ```
+  ```
+  🌿 Suggested branch: git checkout -b $NAME $BASE
+  ```
 `branch-name` is the one naming rule: `<ticket>-<slug>` for a tracker key, `<type>/<slug>` for a
 QUICK ticket or a project without a tracker (both configurable: `branch_pattern`,
 `branch_pattern_no_key`), and the feature's branch for a workspace slice (`001-upload`, the same
@@ -208,7 +218,8 @@ run it and save the branch:
 ```bash
 WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""
 ```
-Either way — branch created or declined — the work stays in this checkout: save
+In each of these cases — a branch created, checked out, already current, or declined — the work
+stays in this checkout: save
 `{ "activeTicket": "BC-XXXX" }` in `.claude/workflow/state.json`. Without it, a branch that names
 no ticket would resolve to the previous ticket's pointer and the next stage would write there.
 
