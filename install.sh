@@ -226,8 +226,8 @@ fi
 # --- Telemetry (docs/brainstorm-metrics-and-complexity.md §3.2) --------------
 echo "→ Installing hooks..."
 mkdir -p "$HOOKS_DIR"
-cp "$REPO_DIR/hooks/wf-telemetry.sh" "$REPO_DIR/hooks/wf-gate.sh" "$REPO_DIR/hooks/wf-shape.sh" "$REPO_DIR/hooks/wf-daily-hook.sh" "$REPO_DIR/hooks/wf-prod-guard.sh" "$REPO_DIR/hooks/wf-session-guard.sh" "$HOOKS_DIR/"
-chmod +x "$HOOKS_DIR/wf-telemetry.sh" "$HOOKS_DIR/wf-gate.sh" "$HOOKS_DIR/wf-shape.sh" "$HOOKS_DIR/wf-daily-hook.sh" "$HOOKS_DIR/wf-prod-guard.sh" "$HOOKS_DIR/wf-session-guard.sh"
+cp "$REPO_DIR/hooks/wf-telemetry.sh" "$REPO_DIR/hooks/wf-gate.sh" "$REPO_DIR/hooks/wf-shape.sh" "$REPO_DIR/hooks/wf-daily-hook.sh" "$REPO_DIR/hooks/wf-prod-guard.sh" "$REPO_DIR/hooks/wf-session-guard.sh" "$REPO_DIR/hooks/wf-ready.sh" "$HOOKS_DIR/"
+chmod +x "$HOOKS_DIR/wf-telemetry.sh" "$HOOKS_DIR/wf-gate.sh" "$HOOKS_DIR/wf-shape.sh" "$HOOKS_DIR/wf-daily-hook.sh" "$HOOKS_DIR/wf-prod-guard.sh" "$HOOKS_DIR/wf-session-guard.sh" "$HOOKS_DIR/wf-ready.sh"
 # 0.5.1 shipped a SessionStart hook for the update notice. It fired, but its
 # stdout never reached the terminal, so the notice moved into wf-lib.sh
 # `context`. Remove the leftover from any machine that installed that version.
@@ -250,7 +250,7 @@ else
          echo "  ✓ The previous status line keeps running after the ticket one ($WORKFLOW_DIR/statusline-chain)" ;;
     esac
     TMP="$(mktemp)"
-    jq --arg h "$HOOKS_DIR/wf-telemetry.sh" --arg g "$HOOKS_DIR/wf-gate.sh" --arg s "$HOOKS_DIR/wf-shape.sh" --arg d "$HOOKS_DIR/wf-daily-hook.sh" --arg p "$HOOKS_DIR/wf-prod-guard.sh" --arg sg "$HOOKS_DIR/wf-session-guard.sh" --arg sl "$SCRIPTS_DIR/wf-session.sh statusline" '
+    jq --arg h "$HOOKS_DIR/wf-telemetry.sh" --arg g "$HOOKS_DIR/wf-gate.sh" --arg s "$HOOKS_DIR/wf-shape.sh" --arg d "$HOOKS_DIR/wf-daily-hook.sh" --arg p "$HOOKS_DIR/wf-prod-guard.sh" --arg sg "$HOOKS_DIR/wf-session-guard.sh" --arg r "$HOOKS_DIR/wf-ready.sh" --arg sl "$SCRIPTS_DIR/wf-session.sh statusline" '
       def strip($needle):
         map(.hooks |= map(select((.command // "") | contains($needle) | not)))
         | map(select((.hooks | length) > 0));
@@ -263,7 +263,9 @@ else
       | .hooks.PostToolUse      //= [] | .hooks.PostToolUse      |= (strip("wf-telemetry.sh") | add($h + " tool")
                                                                  | strip("wf-shape.sh")     | add($s))
       | .hooks.Stop             //= [] | .hooks.Stop             |= (strip("wf-telemetry.sh") | add($h + " stop")
-                                                                 | strip("wf-daily-hook.sh") | add($d + " stop"))
+                                                                 | strip("wf-daily-hook.sh") | add($d + " stop")
+                                                                 | strip("wf-ready.sh")     | add($r + " stop"))
+      | .hooks.Notification     //= [] | .hooks.Notification     |= (strip("wf-ready.sh")     | add($r + " notification"))
       | .hooks.SessionEnd       //= [] | .hooks.SessionEnd       |= (strip("wf-telemetry.sh") | add($h + " session-end")
                                                                  | strip("wf-daily-hook.sh") | add($d + " session-end"))
       | .hooks.PreCompact       //= [] | .hooks.PreCompact       |= (strip("wf-daily-hook.sh") | add($d + " pre-compact"))
@@ -308,6 +310,7 @@ Slash commands are available for the full development cycle. Use them whenever t
 |---|---|
 | `/wf` | Orchestrator — detects the stage and routes |
 | `/wf-init` | Initializes the workflow in a project (once per repo) |
+| `/wf-discover` | (Trial) Discovery before the cycle: an area agent audits, researches and proposes 3 variants; the user co-creates; the product-owner shapes the choice into a backlog item or spec input. Areas: ux (arch, platform, ml planned) |
 | `/wf-quick` | Quick track for small changes: triage, short quick.md, fix + regression test, checks; escalates to the full flow when it outgrows it |
 | `/wf-refine` | Clarify scope and DoD |
 | `/wf-analyze` | Technical analysis → generates plan.md |
@@ -335,6 +338,13 @@ Python: `python-architect`
 Laravel: `laravel-architect`
 ML / CV: `ml-architect`, `ml-evaluator`, `ml-testing`, `cv-engineer`
 API: `backend-api`
+
+### Team agents — TRIAL (complement wf, never replace a stage; kept only if they pass the gate in docs/plan-discovery.md)
+- `discovery-ux` — proposes, launched by `/wf-discover ux`
+- `product-owner` — the what and why: shapes proposals and ideas, acceptance criteria, priority across lanes (product, foundation, platform, research)
+- `project-manager` — status across repos, sequencing, blockers, the single next step
+
+Roles: the user co-creates in discovery, approves scope and priority, and accepts deliveries; the session is the developer and the only one that writes code. Agents report, they don't hand work to each other.
 
 ### Workflow state
 Supports multiple tickets. The root state only records which one is active:
@@ -440,7 +450,7 @@ echo ""
 echo "Available commands: /wf, /wf-init, /wf-quick, /wf-refine, /wf-analyze, /wf-review-plan,"
 echo "  /wf-implement, /wf-validate, /wf-test, /wf-commit, /wf-deploy,"
 echo "  /wf-mr-desc, /wf-mr-review, /wf-retro, /wf-improve, /wf-jira, /wf-daily,"
-echo "  /wf-ready, /wf-demo, /wf-test-env"
+echo "  /wf-ready, /wf-demo, /wf-test-env, /wf-discover"
 echo ""
 echo "To set up a new project: run /wf-init from its root."
 echo "To verify that repo and installation match: install.sh --check"
