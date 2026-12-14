@@ -45,6 +45,7 @@ You can also invoke each command directly if you already know what you need:
 
 | Command | When to use it |
 |---|---|
+| `/wf-discover` | *(Trial)* Before the cycle, when you have a direction and not a ticket ("the match screens need work"): an area agent audits what exists, looks at comparable products and proposes three variants — safe, ambitious, disruptive — in `docs/discovery/`; you choose or mix them; the `product-owner` shapes the choice into a backlog item or a `/speckit-specify` input. Areas: `ux` today; `arch`, `platform` and `ml` planned — see `docs/plan-discovery.md` |
 | `/wf-quick` | A small, well-understood change (a bug with a clear repro, a copy or style fix): triage against three criteria (no risk surface, ≤ 100 production lines / 3 files by default via `quick` in `config.json`, unambiguous behaviour), a short `quick.md` written before the code, the fix with a regression test, and the project's checks. Escalates to `/wf-refine` with `quick.md` as input when it outgrows the track |
 | `/wf-refine` | Starting a new feature or ticket |
 | `/wf-analyze` | When you need the technical plan |
@@ -165,6 +166,18 @@ Agents are domain experts invoked on demand. They don't load context automatical
 | `ml-testing` | Testing ML pipelines without GPU, `MockModelBackend`, event contract tests, fixture-based tests |
 | `cv-engineer` | Video/frame processing, object detection/tracking, trajectory analysis, camera calibration |
 
+### Team (trial)
+
+**On trial** — kept only if they pass the gate in `docs/plan-discovery.md`. They complement wf; none replaces a stage. They report to the session, which is the developer and the only one that writes code.
+
+| Agent | When to use |
+|---|---|
+| `discovery-ux` | Launched by `/wf-discover ux`: audit of screens and flows, comparable products, three variants |
+| `product-owner` | Shape an idea or a discovery proposal (problem, value, scope, acceptance criteria), prioritize across lanes, accept a delivery |
+| `project-manager` | Status across repos (backlog, branches, MRs, wf state), sequencing, blockers, the single next step. Inside one project; `/pm` stays the cross-client layer |
+
+The user's role: co-creator in discovery, sponsor who approves scope and priority, and the one who accepts the delivery. The why and the versions ahead: `docs/plan-discovery.md`.
+
 **Decision tree for RN:**
 ```
 Is it a crash with a native stack trace (Swift/Kotlin)?  → rn-bridge
@@ -227,6 +240,43 @@ The commands read this file to adapt the DoD, know about related projects and un
 **`base_branch`.** Each command used to resolve it on its own, and `/wf-refine` had `develop` hardcoded, which broke in any repo on `main`.
 
 If a change touches state shared with a `related_project` (e.g. an object in sessionStorage that an external repo also reads), `wf-analyze` greps that project's local path to confirm the real behavior instead of assuming it, and `wf-review-plan`/`wf-validate`/`wf-mr-review` block the "APPROVED" if that verification wasn't done.
+
+### A ticket's feature
+
+A ticket can belong to a **feature**: the spec all its tasks come from (`specs/001-match-setup`) or, in a project without specs, its tracker epic. The status line shows it next to the ticket, `AUTH-1 ‹ 001-match-setup`, so with several sessions open you can tell which feature each one is on. Short tasks have none and show nothing extra.
+
+- A workspace slice (`001-fe`) needs nothing: its spec folder is its feature.
+- Any other ticket gets it once, from its checkout: `wf-session.sh feature 001-match-setup`, or `wf-session.sh feature BC-1100 "Checkout redesign"` for an epic. Use `--ticket <ticket>` from elsewhere, and `feature --clear` to drop it. `/wf-refine` asks for it when the project has specs, and `/wf-quick` and `/wf-jira` record the epic of a Jira issue.
+- `wf-session.sh tickets` lists the project's tickets with stage, branch and feature. `--feature 001` filters by feature (a prefix is enough), and `--feature none` lists the tickets that have no feature.
+
+It is stored as `feature` in the ticket's `state.json`.
+
+### Ready tabs
+
+With several sessions open, the tab of one that waits for you is marked. When Claude finishes a turn or asks for something, `hooks/wf-ready.sh` rings the terminal bell and, in Terminal.app, puts 🟢 at the start of the tab title. While that tab is out of sight the mark blinks 🟢/⚪; once you look at it, it stays still, and the next prompt clears it. `install.sh` registers it; there is nothing to set up.
+
+To change it, add `ready` to the global `~/.claude/workflow/config.json` (every key is optional):
+
+```json
+{
+  "ready": {
+    "enabled": true,
+    "tab_mark": true,
+    "mark": "🟢",
+    "mark_off": "⚪",
+    "blink_secs": 900
+  }
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | `false` turns the whole hook off, bell included |
+| `tab_mark` | `true` | `false` keeps the bell and leaves the tab title alone |
+| `mark` / `mark_off` | `🟢` / `⚪` | The two states of the blink |
+| `blink_secs` | `900` | How long it blinks if you never look at the tab; `0` for a steady mark |
+
+The bell can also bounce or badge Terminal's Dock icon: Terminal → Settings → Profiles → Advanced → Bell. If you hear two sounds, untick *Audible bell* there. Terminal.app cannot colour a tab, so the title is the most visible mark it allows. In other terminals only the bell rings.
 
 ### Agents with project context
 

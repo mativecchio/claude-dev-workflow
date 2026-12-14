@@ -17,7 +17,7 @@ check(){ if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1"; fi; }
 echo "═══ CASE 1 — clean install ═══"
 HOME="$SB" "$REPO/install.sh" >/dev/null 2>&1 || echo "  (install returned $?)"
 C="$SB/.claude"
-check "commands installed (20)"          "[ \$(ls $C/commands/wf*.md | wc -l) -eq 20 ]"
+check "commands installed (21)"          "[ \$(ls $C/commands/wf*.md | wc -l) -eq 21 ]"
 check "wf-commit.md installed"           "[ -f $C/commands/wf-commit.md ]"
 check "wf-deploy.md installed"           "[ -f $C/commands/wf-deploy.md ]"
 check "responsibilities guide installed" "[ -s $C/workflow/guides/responsibilities.md ]"
@@ -26,6 +26,8 @@ check "repo_path written"                "[ \"\$(jq -r .repo_path $C/workflow/co
 check "telemetry hook copied"            "[ -x $C/hooks/wf-telemetry.sh ]"
 check "hooks registered in settings"     "[ \$(jq '[.hooks[][].hooks[].command] | map(select(contains(\"wf-telemetry\"))) | length' $C/settings.json) -eq 4 ]"
 check "wf-shape registered on PostToolUse" "[ \$(jq '[.hooks.PostToolUse[].hooks[].command] | map(select(contains(\"wf-shape\"))) | length' $C/settings.json) -eq 1 ]"
+check "wf-ready registered on Stop"     "[ \$(jq '[.hooks.Stop[].hooks[].command] | map(select(contains(\"wf-ready\"))) | length' $C/settings.json) -eq 1 ]"
+check "wf-ready registered on Notification" "[ \$(jq '[.hooks.Notification[].hooks[].command] | map(select(contains(\"wf-ready\"))) | length' $C/settings.json) -eq 1 ]"
 check "CLAUDE.md lists wf-deploy"        "grep -q 'wf-deploy' $C/CLAUDE.md"
 check "CLAUDE.md lists wf-init"          "grep -q 'wf-init' $C/CLAUDE.md"
 
