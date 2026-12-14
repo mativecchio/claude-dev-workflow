@@ -122,6 +122,11 @@ If the user accepts an improvement:
    ```bash
    "{repoPath}/install.sh"
    ```
+   **Exit 2** means it installed nothing, because `{repoPath}` is not on `main` level with
+   `origin/main` (a work branch, or commits ahead or behind). Installing from there would drop
+   what only main has. Show the user the reason it printed, and offer the way out it names
+   (check out `main` and pull, or open the change as a PR). Rerun with `--force` only if the user
+   asks for it.
 8. Verify it's in sync:
    ```bash
    "{repoPath}/install.sh" --check
