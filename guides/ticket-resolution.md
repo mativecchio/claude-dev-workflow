@@ -44,9 +44,8 @@ ticket on its own.
   it cannot tell. `/wf`, `/wf-quick` and `/wf-refine` run it before creating a branch, and offer a
   worktree instead when it is busy.
 - `wf-lib.sh branch-name <ticket> "<description>" [type]` is the one naming rule:
-  `<ticket>-<slug>` for a tracker key (`branch_pattern`), `<type>/<slug>` for a QUICK ticket, a
-  project with `"tracker": {"kind": "none"}` or a key outside `ticket_pattern`
-  (`branch_pattern_no_key`); the feature's branch for a workspace slice. `type` defaults to `feat`;
+  `<ticket>-<slug>` for a tracker key (`branch_pattern`), `<type>/<slug>` for a QUICK ticket or a
+  project with `"tracker": {"kind": "none"}` (`branch_pattern_no_key`); the feature's branch for a workspace slice. `type` defaults to `feat`;
   the slug is up to five words, accents transliterated. A name another ticket records, or one that
   already exists in git with no ticket behind it, is refused.
 - `wf-lib.sh worktree-new <ticket> [branch] [--install]` finds or creates the ticket's worktree at
@@ -66,6 +65,34 @@ ticket on its own.
   command that completes it), 1 refused. The setup state lives in the worktree's git dir
   (`wf-setup`), so `wf-lib.sh worktree` can say "install pending" or "install running". Config,
   base and state are always the main checkout's.
+
+### Where a ticket's work goes
+
+`/wf`, `/wf-quick` and `/wf-refine` decide it the same way, in this order:
+
+1. **Its code is elsewhere.** `wf-lib.sh worktree <ticket>` prints a checkout other than this one →
+   relay every ⚠ line it prints, say "<ticket> is in <path> — open a session there", and stop.
+2. **It is here.** The current branch is the ticket's → work here.
+3. **Otherwise**, `wf-lib.sh checkout-busy <ticket>`:
+   - **exit 1** (`free`) → work here: check out the branch the ticket records, or create one with
+     the name from `wf-lib.sh branch-name` (each command says from which base and with which type),
+     after the user agrees, and record it with `set-state branch`.
+   - **exit 2** (it cannot tell) → say so, and ask: create the branch here, or a worktree? Never
+     take it as free: switching branch carries uncommitted work along without a word.
+   - **exit 0** (`busy <owner|none> <reason>`) → don't switch branch under that work. Say whose it is
+     and why (`busy MA-12 uncommitted changes` → "this checkout has MA-12's uncommitted changes";
+     `none` → "work that belongs to no ticket"), and offer
+     `wf-lib.sh worktree-new <ticket> <branch>` — the recorded branch, else one from `branch-name`.
+     - It exits `0` ready, or `3` created with something pending → relay every ⚠ line verbatim. If
+       one is "install pending", start `wf-lib.sh worktree-new <ticket> --install` in the background
+       from here, within `WF_MAX_BACKGROUND` (`wf-resources.sh background`), and report when it
+       ends. Then say "<ticket> is in <path> — open a session there", and stop.
+     - It exits `1` → show its message and stop.
+     - **The user declines** → don't switch branch and don't create one here. Say the ticket can
+       start once this checkout is free (its work committed, stashed or moved), and stop.
+4. **The pointer** (`activeTicket`) is written only when the work stays here (2, or 3 on `free`).
+   Stopping at 1 or 3 means no `cd` there, no pointer, and no "now active": a session works one
+   ticket, so the work goes on in a session opened in that checkout.
 
 ## Before writing code
 

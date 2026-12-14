@@ -169,10 +169,11 @@ _wf_has_tracker_key() {
 
 # Up to five words of a description, as a branch segment. Users write in
 # Spanish: accents are transliterated (corrección → correccion), not dropped
-# into a dash. macOS iconv exits non-zero on some letters but still prints.
+# into a dash. -c drops what has no ASCII form (an emoji, CJK): without it macOS
+# iconv stops at the first such character and the rest of the name is lost.
 _wf_slug() {
   local s
-  s="$(printf '%s' "$1" | iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null)"
+  s="$(printf '%s' "$1" | iconv -c -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null)"
   [ -n "$s" ] || s="$1"
   printf '%s' "$s" | LC_ALL=C tr -d "\"'^\`~?" | LC_ALL=C tr '[:upper:]' '[:lower:]' |
     LC_ALL=C tr -cs '[:alnum:]' '-' | sed -E 's/^-+//; s/-+$//' | cut -d- -f1-5
@@ -192,15 +193,18 @@ _wf_valid_branch() {
   [ "$(git check-ref-format --branch "$1" 2>/dev/null)" = "$1" ]
 }
 
-# The first ticket, other than <except>, whose state records <branch>.
+# The first ticket, other than <except>, whose state records <branch>. Case is
+# ignored in <except>: keys arrive normalised, folders keep the spelling they
+# were created with (ma-14).
 wf_branch_owner() {  # <branch> [except]
-  local b="${1:-}" ex="${2:-}" f t
+  local b="${1:-}" ex f t
+  ex="$(printf '%s' "${2:-}" | tr '[:lower:]' '[:upper:]')"
   [ -n "$b" ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
   for f in "$(wf_tickets_root)"/*/state.json; do
     [ -f "$f" ] || continue
     t="$(basename "$(dirname "$f")")"
-    [ "$t" = "$ex" ] && continue
+    [ -n "$ex" ] && [ "$(printf '%s' "$t" | tr '[:lower:]' '[:upper:]')" = "$ex" ] && continue
     if [ "$(jq -r '.branch // empty' "$f" 2>/dev/null)" = "$b" ]; then printf '%s' "$t"; return 0; fi
   done
   return 1
@@ -384,10 +388,11 @@ _wf_install_running() {
 
 # Takes the install lock: 0 taken; 1 another install is running; 2 the lock
 # cannot be created. Two installs started at once cannot both win. A lock whose
-# process is gone is stale: removed only if it is still the same stale lock,
-# then retaken once.
+# process is gone is stale: it is renamed away (atomic, so only one process gets
+# it) and, if what was renamed is not the stale lock read before — another
+# process took it over meanwhile — put back; then retaken once.
 _wf_install_take() {
-  local l v pid
+  local l v pid got
   l="$(_wf_install_lock "$1")" || return 2
   # A directory there is a lock of the earlier format, never released: ln -s
   # would create the link inside it and "succeed".
@@ -397,7 +402,11 @@ _wf_install_take() {
   if pid="$(_wf_install_running "$1")"; then
     echo "⚠ install running (pid $pid) in $1" >&2; return 1
   fi
-  [ "$(readlink "$l" 2>/dev/null)" = "$v" ] && rm -f "$l"
+  if mv "$l" "$l.stale.$$" 2>/dev/null; then
+    got="$(readlink "$l.stale.$$" 2>/dev/null)"
+    [ "$got" = "$v" ] || ln -s "$got" "$l" 2>/dev/null
+    rm -f "$l.stale.$$"
+  fi
   ln -s "$$ $(date +%s)" "$l" 2>/dev/null && return 0
   if pid="$(_wf_install_running "$1")"; then
     echo "⚠ install running (pid $pid) in $1" >&2; return 1
@@ -452,7 +461,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   state="$(cat "$marker" 2>/dev/null)"
   copied=1; _wf_worktree_copy "$main" "$wt" || copied=0
   cmd="$(wf_config '.worktree.install')"
-  installed=0; running=0
+  installed=0; running=0; failed=0
   if [ -z "$cmd" ]; then installed=1
   else
     case "$state" in ready|installed) installed=1 ;; esac
@@ -468,7 +477,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
         echo "⚠ resource budget not found; installing with 1 worker" >&2; workers=1 ;;
       esac
       if ( cd "$wt" && WF_MAX_WORKERS="$workers" bash -c "$cmd" ) >&2; then installed=1
-      else echo "⚠ install failed in $wt ($cmd)" >&2; fi
+      else failed=1; echo "⚠ install failed in $wt ($cmd)" >&2; fi
       rm -f "$(_wf_install_lock "$wt")"; trap - EXIT
     elif [ "$lk" = 1 ]; then running=1
     else echo "⚠ cannot create the install lock in $(dirname "$marker")" >&2
@@ -476,6 +485,12 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   elif [ "$installed" = 0 ] && _wf_install_running "$wt" >/dev/null; then
     running=1
     echo "⚠ install running (pid $(_wf_install_running "$wt")) in $wt" >&2
+  fi
+  # An install that finished while this ran (another process held the lock)
+  # wrote its own marker: read it again, so its "ready" is not overwritten with
+  # the "pending" read at the start. Only a failed install of ours downgrades.
+  if [ "$installed" = 0 ] && [ "$failed" = 0 ]; then
+    case "$(cat "$marker" 2>/dev/null)" in ready|installed) installed=1; running=0 ;; esac
   fi
   if [ "$installed" = 1 ] && [ "$copied" = 1 ]; then new=ready
   elif [ "$installed" = 1 ]; then new=installed   # only a copy is missing

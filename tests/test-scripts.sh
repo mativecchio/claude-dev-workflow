@@ -675,6 +675,11 @@ mkdir -p .claude/workflow/MA-899; echo '{"branch":"MA-834-add-x"}' > .claude/wor
 has "a name another ticket records is refused" "MA-899" "$(bash "$L" branch-name MA-834 "Add x" 2>&1)"
 mv .claude/workflow/MA-899 .claude/workflow/MA-834
 eq  "the ticket's own recorded name is fine" "MA-834-add-x" "$(bn MA-834 "Add x")"
+mkdir -p .claude/workflow/ma-836; echo '{"branch":"MA-836-add-x"}' > .claude/workflow/ma-836/state.json
+eq  "its own name, with the folder in lower case" "MA-836-add-x" "$(bn MA-836 "Add x")"
+rm -rf .claude/workflow/ma-836
+eq  "branch-name: an emoji does not cut the name" "MA-837-fix-crash-on-login" "$(bn MA-837 "Fix 🐛 crash on login")"
+eq  "branch-name: CJK does not cut the name" "MA-837-cafe-sushi-bar" "$(bn MA-837 "café 日本 sushi bar")"
 git branch -q fix/taken develop
 has "a branch that exists in git with no ticket is refused" "already exists in git" "$(bash "$L" branch-name QUICK-20261207-y "Taken" fix 2>&1)"
 bn MA-835 '!!!' >/dev/null; eq "a description with no words is refused" "1" "$?"
