@@ -363,7 +363,58 @@ eq  "a ticket with no branch → In progress" '["doing","implement"]' "$(item QU
 eq  "an invalid config.json → a warning, defaults" "1" "$(warns bad_config)"
 eq  "no lanes configured → none" "[]" "$(jq -c .lanes "$SB/m.json")"
 
+echo "═══ wf-board: done order, titles, language tie, a workspace that does not resolve ═══"
+Z="$SB/z"; mkdir -p "$Z/.claude/workflow/Z-5" "$Z/.claude/workflow/Z-6" "$SB/rel5/.claude/workflow"
+cd "$Z" || exit 1
+g init -q -b main .; echo x > a; g add a; g commit -qm base; g branch feat/Z-5-kept; cd "$SB" || exit 1
+echo '{ "language": "es", "workspace": { "path": "../nowhere" },
+  "related_projects": [ { "name": "rel5", "path": "../rel5" } ] }' > "$Z/.claude/workflow/config.json"
+echo '{ "language": "pt" }' > "$SB/rel5/.claude/workflow/config.json"
+cat > "$Z/BACKLOG.md" << 'EOF'
+# Backlog
+
+## Open
+
+### Z-0 — Still open
+
+**Status:** ready · **Horizon:** now
+
+## Done
+
+| Item | Closed | Commit |
+|---|---|---|
+| Z-90 — Older row | 2026-11-01 | `a1` |
+
+### Z-1 — Under Done, no date, its status never updated
+
+**Status:** ready · **Horizon:** now
+
+### Z-2 — Under Done, dated
+
+**Status:** done · **Closed:** 2026-12-02
+EOF
+echo '{"stage":"implement","branch":"feat/Z-5-kept"}' > "$Z/.claude/workflow/Z-5/state.json"
+echo '{"stage":"implement"}' > "$Z/.claude/workflow/Z-6/state.json"
+board "$Z" > "$SB/m.json"
+eq  "an entry under Done is done whatever its Status says" '"done"' "$(item Z-1 .col)"
+eq  "undated done items go after the dated ones" '["Z-2","Z-90","Z-1"]' \
+    "$(jq -c '[.items[] | select(.col == "done") | .id]' "$SB/m.json")"
+eq  "a ticket with no title note is titled by its branch" '"feat/Z-5-kept"' "$(item Z-5 .title)"
+eq  "and with no branch either, by its id" '"Z-6"' "$(item Z-6 .title)"
+eq  "repos tied on language → en" "en" "$(jq -r .language "$SB/m.json")"
+eq  "a workspace.path that does not resolve → a warning, the repo is the root" '[1,["z","rel5"]]' \
+    "$(jq -c "[$(warns workspace_missing), .repos]" "$SB/m.json")"
+
 echo "═══ wf-board: failures ═══"
+mkdir -p "$SB/nojq" "$SB/nopy"
+ln -s "$(command -v dirname)" "$SB/nojq/dirname"; ln -s "$(command -v dirname)" "$SB/nopy/dirname"
+ln -s "$(command -v jq)" "$SB/nopy/jq"
+OUT="$(PATH="$SB/nojq" /bin/bash "$S/wf-board.sh" --json "$W" 2>"$SB/err")"
+eq  "no jq → exit 1, nothing on stdout" "1|" "$?|$OUT"
+has "and says why" "jq is required" "$(cat "$SB/err")"
+OUT="$(PATH="$SB/nopy" /bin/bash "$S/wf-board.sh" --json "$W" 2>"$SB/err")"
+eq  "no python3 → exit 1, nothing on stdout" "1|" "$?|$OUT"
+has "and says why" "python3 is required" "$(cat "$SB/err")"
 mkdir -p "$SB/odd/docs"; printf '# Notes\n\n- one thing\n- another\n' > "$SB/odd/docs/backlog.md"
 board "$SB/odd" > "$SB/m.json"
 eq  "content in no known format → a warning" "1" "$(warns unknown_format)"
