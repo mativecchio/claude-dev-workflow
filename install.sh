@@ -161,19 +161,22 @@ fi
 # --- Installing from anything but main -------------------------------------
 # An install mirrors the checkout: the CLAUDE.md block is regenerated from it,
 # and commands and scripts that only main has are simply not copied. From a work
-# branch that silently drops whatever the branch lacks. Uses the local
-# origin/main ref (no fetch); --check already reports being behind origin.
+# branch, or a main that is behind or ahead of origin, that silently drops or
+# adds what the checkout differs in. Compares against the local origin/main ref
+# without fetching: wf-lib.sh refreshes it in the background once a day, and
+# --check fetches when asked.
 if [ "$IN_GIT" = 1 ] && [ "$FORCE" != 1 ]; then
   OFF_MAIN=""
+  off_main() { OFF_MAIN="${OFF_MAIN:+$OFF_MAIN; }$1"; }
   BRANCH="$(git -C "$REPO_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "a detached HEAD")"
-  [ "$BRANCH" != "main" ] && OFF_MAIN="the checkout is on $BRANCH, not main"
+  [ "$BRANCH" != "main" ] && off_main "the checkout is on $BRANCH, not main"
   if git -C "$REPO_DIR" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null 2>&1; then
-    EXTRA="$(git -C "$REPO_DIR" rev-list --count refs/remotes/origin/main..HEAD 2>/dev/null || echo 0)"
-    case "$EXTRA" in ''|*[!0-9]*) EXTRA=0 ;; esac
-    if [ "$EXTRA" -gt 0 ]; then
-      [ -n "$OFF_MAIN" ] && OFF_MAIN="$OFF_MAIN, and" || OFF_MAIN="HEAD"
-      OFF_MAIN="$OFF_MAIN has $EXTRA commit(s) that are not in origin/main"
-    fi
+    COUNTS="$(git -C "$REPO_DIR" rev-list --left-right --count refs/remotes/origin/main...HEAD 2>/dev/null || echo "0 0")"
+    BEHIND="${COUNTS%%[[:space:]]*}"; AHEAD="${COUNTS##*[[:space:]]}"
+    case "$BEHIND" in ''|*[!0-9]*) BEHIND=0 ;; esac
+    case "$AHEAD"  in ''|*[!0-9]*) AHEAD=0 ;; esac
+    [ "$AHEAD" -gt 0 ]  && off_main "HEAD has $AHEAD commit(s) that are not in origin/main"
+    [ "$BEHIND" -gt 0 ] && off_main "HEAD is $BEHIND commit(s) behind origin/main (git pull first)"
   fi
   if [ -n "$OFF_MAIN" ]; then
     {
@@ -181,8 +184,13 @@ if [ "$IN_GIT" = 1 ] && [ "$FORCE" != 1 ]; then
       echo "    Installing from here regenerates the CLAUDE.md block from this checkout,"
       echo "    dropping what only main has, and leaves out commands and scripts that"
       echo "    exist only on main."
-      echo "    Install from the main checkout on main, or skip this check with"
-      echo "    --force or WF_INSTALL_FORCE=1."
+      if [ "$MAIN_DIR" != "$REPO_DIR" ]; then
+        echo "    This is a worktree; the main checkout is $MAIN_DIR"
+        echo "    → $MAIN_DIR/install.sh (with main checked out there)"
+      else
+        echo "    Install from main, up to date with origin."
+      fi
+      echo "    To install from here anyway: --force or WF_INSTALL_FORCE=1."
     } >&2
     if [ -t 0 ]; then
       printf '    Install anyway? [y/N] ' >&2
@@ -192,7 +200,7 @@ if [ "$IN_GIT" = 1 ] && [ "$FORCE" != 1 ]; then
         *) echo "    Nothing installed." >&2; exit 2 ;;
       esac
     else
-      echo "    No terminal to confirm: nothing installed." >&2
+      echo "    No terminal to confirm: nothing installed (exit 2)." >&2
       exit 2
     fi
   fi
