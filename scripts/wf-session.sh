@@ -143,14 +143,15 @@ ws_ticket_of() {
   done
   if [ -z "$key" ]; then
     branch="$(git -C "$top" branch --show-current 2>/dev/null)"
-    # First the ticket that records the branch, as wf-lib.sh resolves it: a
-    # branch named <ticket>-<slug> after a QUICK ticket reads as a longer QUICK
-    # key, and fix/copy-fix names none.
+    # In wf_ticket_resolve's order: the ticket that records the branch (a
+    # branch named <ticket>-<slug> after a QUICK ticket would read as a longer
+    # QUICK key, and fix/copy-fix names none), then the slice, then the key in
+    # the name.
     key="$(ws_owner_of_branch "$top" "$branch")"
-    [ -z "$key" ] && key="$(ws_quick_key "$branch" || ws_key "$branch" "$pat")"
     # A repo of a workspace on a feature branch (001-upload): the slice ticket
     # 001-<key>, as wf-lib.sh names it — the branch is the same in every repo.
     [ -z "$key" ] && key="$(ws_slice_of "$top" "$branch")"
+    [ -z "$key" ] && key="$(ws_quick_key "$branch" || ws_key "$branch" "$pat")"
   fi
   [ -n "$key" ] || return 1
   printf '%s' "$key"

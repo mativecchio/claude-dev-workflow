@@ -47,6 +47,9 @@ git -C "$SB/fe" checkout -q -b 001-upload
 eq "a feature branch outside a workspace: none" "" "$(bash "$S" ticket "$SB/fe")"
 mkdir -p "$SB/fe/.claude/workflow"; echo '{"workspace":{"path":"..","key":"fe"}}' > "$SB/fe/.claude/workflow/config.json"
 eq "in a workspace, the slice ticket"        "001-FE" "$(bash "$S" ticket "$SB/fe")"
+git -C "$SB/fe" checkout -q -b 002-fix-oauth2-10
+eq "the slice before a key in the branch name" "002-FE" "$(bash "$S" ticket "$SB/fe")"
+git -C "$SB/fe" checkout -q 001-upload
 # A key inside a longer word is no key: a UUID folder above the checkout.
 git -C "$SB/app" worktree add -q -b 001-upload "$SB/622bb075-54e9-4947/app"
 eq "no key from inside a UUID folder name"   ""      "$(bash "$S" ticket "$SB/622bb075-54e9-4947/app")"

@@ -787,6 +787,14 @@ eq  "a lock left by a dead process is taken over" "0/yes/no" "$RC/$([ -e "$SW3/i
 rm -f "$SW3/installed.txt"; echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; mkdir -p "$LK"
 setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
 eq  "a directory lock of the earlier format is treated as stale" "0/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)"
+rm -f "$SW3/installed.txt"; echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"
+sleep 0 & DP=$!; wait "$DP"; ln -s "$DP 0" "$LK"; mkdir "$LK.cleanup"
+ERR="$(setup MA-872 "$SW3" 1 2>&1)"; RC=$?
+eq  "a stale lock another process is clearing: no install" "3/no/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -L "$LK" ] && echo yes || echo no)"
+has "and it says to run it again" "being cleared" "$ERR"
+touch -t 202001010000 "$LK.cleanup"
+setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
+eq  "a cleanup guard left by a killed process expires" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -d "$LK.cleanup" ] && echo yes || echo no)"
 echo garbage > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; rm -f "$SW3/installed.txt"
 setup MA-872 "$SW3" 0 >/dev/null 2>&1; RC=$?
 eq  "a marker with unknown content is not ready" "3/pending" "$RC/$(marker "$SW3")"
