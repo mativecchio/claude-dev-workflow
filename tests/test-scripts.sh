@@ -1129,6 +1129,77 @@ jq '.workspace.path="../nowhere"' .claude/workflow/config.json > t && mv t .clau
 has "a workspace path that does not resolve is refused" "DOES NOT RESOLVE" "$(bash "$S/wf-lib.sh" workspace-check 2>&1)"
 cd /; rm -rf "$WS"
 
+echo "═══ path resolution and backlog files ═══"
+RW="$(mktemp -d)"; cd "$RW" || exit 1; RW="$(pwd -P)"
+mkdir -p ws/.specify/memory ws/docs/backlog ws/repos/api ws/repos/ma
+cat > ws/.specify/memory/registry.md << 'EOF2'
+# Registry
+
+| Key | Repo | Path | Stack |
+|---|---|---|---|
+| `api` | padelvision-api | `repos/api` | Node |
+| `ma` | match-analyzer | `repos/ma` | Python |
+
+## Contracts
+
+| Contract | Owner | Key |
+|---|---|---|
+| `upload` | `api` | `fe` |
+EOF2
+echo "# Backlog" > ws/docs/backlog/api.md
+A="$RW/ws/repos/api"; cd "$A" || exit 1
+git init -q -b main .; git config user.email t@t.t; git config user.name t
+mkdir -p .claude/workflow docs/backlog
+echo x > a; git add a; git commit -qm base
+echo '{ "workspace": { "path": "../..", "key": "api" }, "tech_debt_log": "../../docs/backlog/api.md" }' > .claude/workflow/config.json
+eq  "resolve-path: absolute stays as written" "/abs/x" "$(bash "$S/wf-lib.sh" resolve-path /abs/x)"
+eq  "resolve-path: ~/ is under HOME" "$HOME/notes.md" "$(bash "$S/wf-lib.sh" resolve-path '~/notes.md')"
+eq  "resolve-path: relative is under the main checkout" "$A/docs/x.md" "$(bash "$S/wf-lib.sh" resolve-path docs/x.md)"
+eq  "tech_debt_log is read as a backlog file" "$A/../../docs/backlog/api.md	tech_debt_log	" "$(bash "$S/wf-lib.sh" backlog-files)"
+git worktree add -q -b wt "$RW/deep/er/wt" HEAD
+eq  "from a worktree at another depth, backlog files resolve from the main checkout" \
+    "$A/../../docs/backlog/api.md	tech_debt_log	" "$(cd "$RW/deep/er/wt" && bash "$S/wf-lib.sh" backlog-files)"
+eq  "and so does the workspace" "$RW/ws" "$(cd "$RW/deep/er/wt" && bash "$S/wf-lib.sh" workspace)"
+jq '.backlog.files=["../../docs/backlog/api.md", {"path":"docs/b.md","lane":"research"}]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+OUT="$(bash "$S/wf-lib.sh" backlog-files)"
+eq  "a file listed twice is printed once" "2" "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
+has "backlog.files keeps the file's lane" "docs/b.md	config	research" "$OUT"
+jq 'del(.backlog, .tech_debt_log)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+echo "# B" > docs/backlog/x.md; echo "# R" > docs/backlog/README.md; echo "# B" > BACKLOG.md
+OUT="$(bash "$S/wf-lib.sh" backlog-files)"
+eq  "with neither key, the conventional files that exist (README.md skipped)" \
+    "$A/docs/backlog/x.md	convention	
+$A/BACKLOG.md	convention	" "$OUT"
+jq '.tech_debt_log="docs/never-written.md"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "a tech_debt_log never written is not listed, and the conventions are still read" "$OUT" \
+    "$(bash "$S/wf-lib.sh" backlog-files)"
+jq '.tech_debt_log="../../docs/backlog/api.md"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "an existing tech_debt_log is read beside the conventions" \
+    "$(printf '%s\ttech_debt_log\t\n%s' "$A/../../docs/backlog/api.md" "$OUT")" "$(bash "$S/wf-lib.sh" backlog-files)"
+jq 'del(.tech_debt_log) | .backlog.files="docs/backlog/x.md"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "backlog.files as one path: that file, no conventions" "$A/docs/backlog/x.md	config	" \
+    "$(bash "$S/wf-lib.sh" backlog-files)"
+jq 'del(.backlog)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+jq ".workspace.path=\"$RW/ws\"" .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "workspace: an absolute path" "$RW/ws" "$(bash "$S/wf-lib.sh" workspace)"
+jq '.workspace.path="~/ws"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "workspace: a ~/ path" "$RW/ws" "$(HOME="$RW" bash "$S/wf-lib.sh" workspace)"
+jq '.workspace.path="../nowhere"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+OUT="$(bash "$S/wf-lib.sh" workspace)"; RC=$?
+eq  "workspace: a missing path exits 2" "2" "$RC"
+eq  "and prints the path it tried" "$A/../nowhere" "$OUT"
+eq  "registry-repos reads only the table with Key and Path" \
+    "api	$RW/ws/repos/api
+ma	$RW/ws/repos/ma" "$(bash "$S/wf-lib.sh" registry-repos "$RW/ws")"
+printf '| Key | Path\n|---|---\n| api | repos/api\n' > "$RW/ws/.specify/memory/registry.md"
+eq  "registry-repos: a table without trailing pipes" "api	$RW/ws/repos/api" "$(bash "$S/wf-lib.sh" registry-repos "$RW/ws")"
+printf '| Key | Repo |\n|---|---|\n| `api` | api |\n' > "$RW/ws/.specify/memory/registry.md"
+OUT="$(bash "$S/wf-lib.sh" registry-repos "$RW/ws" 2>&1)"; RC=$?
+eq  "a registry with no Path column exits 3" "3" "$RC"
+has "and says why" "no Path column" "$OUT"
+git worktree remove --force "$RW/deep/er/wt"
+cd /; rm -rf "$RW"
+
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
 cd /; rm -rf "$SB" "$NOWF" /tmp/wf-good.json

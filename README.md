@@ -63,6 +63,7 @@ You can also invoke each command directly if you already know what you need:
 | `/wf-retro` | When closing a ticket, to extract lessons learned |
 | `/wf-jira` | To generate or enrich a Jira ticket |
 | `/wf-daily` | To get what to say at the daily (with the technical decisions and captures to show, when there are any), or to record a note or a capture for it |
+| `/wf-board` | To see the project's tasks as a read-only board in the browser: what is in progress, blocked, ready, to decide or parked, what frees the most, and a roadmap by lane, read from its markdown backlogs and wf tickets across the workspace's repos. To reprioritise, ask to edit the backlog; the board never writes (`guides/backlog.md`) |
 | `/wf-ready` | To take a ticket's MRs out of draft and announce them in the team's chat, one short line per MR |
 | `/wf-demo` | To show a change live, step by step and only its main flows, narrated like test-in-env's `--explain --step` (banner, chat line and Seguir/Repetir/Saltar/Parar buttons per step); `--voice` says it aloud into a call for someone who cannot see the screen, `--listen` takes spoken commands ("Cristina, seguí"), `--run` goes straight through |
 
@@ -223,6 +224,8 @@ The commands read this file to adapt the DoD, know about related projects and un
 
 **`branch_pattern`** / **`branch_pattern_no_key`** — how `wf-lib.sh branch-name` names a ticket's branch, with `{ticket}`, `{slug}` and `{type}`: `branch_pattern` for tickets with a tracker key (default `{ticket}-{slug}`), `branch_pattern_no_key` for QUICK tickets and projects without a tracker (default `{type}/{slug}`).
 
+**`backlog`** — the files `/wf-board` reads: `{"files": ["docs/backlog.md", {"path": "docs/BACKLOG.md", "lane": "research"}]}`, paths from the repo's main checkout. Without it the board looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md` and `BACKLOG.md`; `tech_debt_log`, when the file exists, is read as one more. `lanes` (lane → % of time) in the project root's config draws the roadmap's shares. The format, a heading per task with `Status`, `Horizon`, `Lane` and `Depends on`, or the checkbox lists of a lab notebook read as they are, is in `guides/backlog.md`. The page goes to `~/.claude/workflow/boards/<project>-<hash>.html`, never into a repo, in the global `language` if set, else the one most repos use.
+
 `/wf-init` also offers to generate an **`AGENTS.md`** at the root. It isn't redundant with `config.json`: the latter is this system's format, while `AGENTS.md` is the one other tools read (Cursor, Codex, Copilot). The commands come from `checks`, so both files point at the same real commands.
 
 **`checks` vs `dod_checklist`.** Every DoD item that can be expressed as a command should live in `checks`. `/wf-validate` runs them **before** launching an agent: if the linter fails, there's no point spending an agent to opine on the same thing, with a chance of a false positive on top. `dod_checklist` is left for what genuinely requires judgment.
@@ -237,7 +240,7 @@ The commands read this file to adapt the DoD, know about related projects and un
 
 `/wf-implement` can't be routed — it runs in your session, and the checkpoints and back-and-forth are the point of the stage. So it advises instead: at Step 0 it tells you whether the plan is solid enough to implement on a smaller model (approved, complexity ≤ 3, sister feature found) and leaves the switch to you. It records which model actually did the work, so `wf-stats.sh models` can answer whether the smaller model cost re-entries — comparing only tickets that had a strong plan, since mixing in the hard ones buries the answer.
 
-**`language`.** The language the commands address you in (`en` by default; set `"es"` for Spanish). It governs only what's spoken on screen — **everything written to disk is always in English**, regardless of this value: commit messages, plan.md, code, docs. The two are separate on purpose: a conversation has one reader, while a file gets read by other people and other tools long after the session ends.
+**`language`.** The language the commands address you in (`en` by default; set `"es"` for Spanish). It governs only what's spoken on screen — **everything written to disk is always in English**, regardless of this value: commit messages, plan.md, code, docs. The two are separate on purpose: a conversation has one reader, while a file gets read by other people and other tools long after the session ends. The one exception is `/wf-board`'s page, which has one reader too: it lives outside every repo, on this machine, and follows `language` in the global `~/.claude/workflow/config.json` when that is set, else the language most of its repos use. So does `/wf-board`'s chat. The global key is read by `/wf-board` only; every other command uses the project's.
 
 **`base_branch`.** Each command used to resolve it on its own, and `/wf-refine` had `develop` hardcoded, which broke in any repo on `main`.
 
@@ -401,7 +404,7 @@ claude-workflow/
 ├── VERSION             ← current version, stamped into the global config on install
 ├── CHANGELOG.md        ← what changed in each release
 ├── install.sh          ← installs; `--check` reports divergences without writing
-├── commands/           ← 19 wf-* commands
+├── commands/           ← the wf-* commands
 ├── hooks/
 │   ├── wf-telemetry.sh ← mechanical capture of the cycle → events.jsonl
 │   ├── wf-gate.sh      ← the review-plan checkpoint, as a mechanism
@@ -413,11 +416,15 @@ claude-workflow/
 │   ├── laravel/        ← laravel-architect
 │   ├── shared/         ← typescript-architect, backend-api
 │   └── ml/             ← ml-architect, ml-evaluator, ml-testing, cv-engineer
-├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip
+├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip,
+│                          wf-board (+ wf_board_*.py: the board's pure rules)
+├── templates/          ← installed to ~/.claude/workflow/templates: backlog.md, wf-board.html
 ├── tests/
 │   ├── test-install.sh ← validates install.sh against a sandbox HOME
 │   ├── test-scripts.sh ← validates the scripts and the gate against a temp repo
-│   └── test-events.sh  ← validates wf-event and the 7 wf-stats queries
+│   ├── test-events.sh  ← validates wf-event and the 7 wf-stats queries
+│   ├── test-board.sh   ← validates wf-board against temp workspaces (runs board_rules_test.py)
+│   └── test-session.sh ← validates wf-session and its hook
 ├── config/
 │   └── workflow.json   ← global config template (repo_path)
 └── docs/
