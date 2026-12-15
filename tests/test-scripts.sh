@@ -788,12 +788,14 @@ rm -f "$SW3/installed.txt"; echo pending > "$(git -C "$SW3" rev-parse --absolute
 setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
 eq  "a directory lock of the earlier format is treated as stale" "0/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)"
 rm -f "$SW3/installed.txt"; echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"
-sleep 0 & DP=$!; wait "$DP"; ln -s "$DP 0" "$LK"; mkdir "$LK.cleanup"
+DP=99999999   # above any pid_max: never a live process
+ln -s "$DP 0" "$LK"; mkdir "$LK.cleanup"
 ERR="$(setup MA-872 "$SW3" 1 2>&1)"; RC=$?
 eq  "a stale lock another process is clearing: no install" "3/no/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -L "$LK" ] && echo yes || echo no)"
 has "and it says to run it again" "being cleared" "$ERR"
 has "and names the guard to remove if it stays" "remove $LK.cleanup" "$ERR"
-has "nothing runs, so the install is still pending" "install pending in $SW3" "$ERR"
+hasnt=$(printf '%s' "$ERR" | grep -c "install pending" || true)
+eq  "and gives no second, conflicting instruction" "0" "$hasnt"
 touch -t 202001010000 "$LK.cleanup"
 setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
 eq  "an old cleanup guard does not expire on its own" "3/no/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -d "$LK.cleanup" ] && echo yes || echo no)"

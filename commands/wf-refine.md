@@ -200,8 +200,11 @@ say "open a session there for `/wf-analyze`" where it applies, and stop.
 
 When the work stays here:
 - **the current branch is the ticket's** → nothing to create.
-- **the ticket records a branch** → show `git checkout <recorded branch>` and ask: "Should I switch
-  to it?" If the user confirms, run it. The state already records it: no `set-state`.
+- **the ticket records a branch** → if it no longer exists, locally or on the remote
+  (`git rev-parse --verify --quiet <branch>`, else `git ls-remote --heads origin <branch>`), say so
+  and go on as *otherwise*. If it exists, show `git checkout <recorded branch>` and ask: "Should I
+  switch to it?" If the user confirms, run it; the state already records it, so no `set-state`. If
+  the checkout fails, show the error and stop.
 - **otherwise** → a new branch:
   ```bash
   BASE=$(~/.claude/scripts/wf-lib.sh base)
@@ -220,7 +223,9 @@ When the work stays here:
   WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""
   ```
 
-In each of these three cases — the switch or the creation done or declined — the work
+If the user declined and the current branch belongs to another ticket, stop and say so: that
+branch wins over the pointer, and the next stage would write into the other ticket. Otherwise, in
+each of these cases — the branch already current, switched to, created, or declined — the work
 stays in this checkout: save
 `{ "activeTicket": "BC-XXXX" }` in `.claude/workflow/state.json`. Without it, a branch that names
 no ticket would resolve to the previous ticket's pointer and the next stage would write there.
