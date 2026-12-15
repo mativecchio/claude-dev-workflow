@@ -82,6 +82,34 @@ ws_key() {  # ws_key <text> <pattern>
     sed -E 's/^[^[:alnum:]]//; s/[^[:alnum:]]$//' | tr '[:lower:]' '[:upper:]'
 }
 
+# A whole QUICK key in a string (QUICK-20261207-copy-fix), upper case. The
+# generic pattern would cut it to QUICK-20261207; the same regex is
+# WF_QUICK_RE in wf-lib.sh. Only the whole string: a folder or a branch.
+ws_quick_key() {  # ws_quick_key <text>
+  printf '%s' "$1" | grep -qiE '^QUICK-[0-9]{8}(-[a-z0-9]+)+$' || return 1
+  printf '%s' "$1" | tr '[:lower:]' '[:upper:]'
+}
+
+# The ticket whose state records a branch, from the main checkout's ticket
+# dirs (specs_root when set). Branches named <type>/<slug> — QUICK tickets,
+# projects without a tracker — carry no key, and without this the guard and
+# the status line lost their ticket.
+ws_owner_of_branch() {  # ws_owner_of_branch <toplevel> <branch>
+  local root f
+  have_jq || return 1
+  [ -n "$2" ] || return 1
+  root="$(ws_tickets_root "$1")" || return 1
+  # grep narrows the files to those naming the branch (this runs on every
+  # status line); jq then checks the field, one file at a time, so a corrupt
+  # state cannot hide the others.
+  while IFS= read -r f; do
+    [ "$(jq -r '.branch // empty' "$f" 2>/dev/null)" = "$2" ] || continue
+    basename "$(dirname "$f")" | tr '[:lower:]' '[:upper:]'
+    return 0
+  done < <(grep -lF -- "\"$2\"" "$root"/*/state.json 2>/dev/null)
+  return 1
+}
+
 # The nearest existing directory of a path (a file about to be created has none).
 ws_existing_dir() {
   local d="$1"
@@ -97,7 +125,8 @@ ws_existing_dir() {
 # top level is read, never the folders inside the repository, where names like
 # utf-8 or v2-3 would look like keys. Only the checkout's folder and the one
 # above it: further up, a folder such as /private/tmp/claude-501 named a ticket
-# for every checkout under it. Then the branch, first key in it.
+# for every checkout under it. Then the branch, first key in it, and last the
+# ticket whose state records the branch.
 ws_ticket_of() {
   local dir top pat seg key="" branch rest lvl=0
   dir="$(ws_existing_dir "${1:-$PWD}")"
@@ -107,17 +136,22 @@ ws_ticket_of() {
   rest="$top"
   while [ "$lvl" -lt 2 ] && [ -n "$rest" ] && [ "$rest" != "/" ] && [ "$rest" != "$HOME" ]; do
     seg="$(basename "$rest")"
-    key="$(ws_key "$seg" "$pat")"
+    key="$(ws_quick_key "$seg" || ws_key "$seg" "$pat")"
     [ -n "$key" ] && break
     rest="$(dirname "$rest")"
     lvl=$((lvl + 1))
   done
   if [ -z "$key" ]; then
     branch="$(git -C "$top" branch --show-current 2>/dev/null)"
-    key="$(ws_key "$branch" "$pat")"
+    # In wf_ticket_resolve's order: the ticket that records the branch (a
+    # branch named <ticket>-<slug> after a QUICK ticket would read as a longer
+    # QUICK key, and fix/copy-fix names none), then the slice, then the key in
+    # the name.
+    key="$(ws_owner_of_branch "$top" "$branch")"
     # A repo of a workspace on a feature branch (001-upload): the slice ticket
     # 001-<key>, as wf-lib.sh names it — the branch is the same in every repo.
     [ -z "$key" ] && key="$(ws_slice_of "$top" "$branch")"
+    [ -z "$key" ] && key="$(ws_quick_key "$branch" || ws_key "$branch" "$pat")"
   fi
   [ -n "$key" ] || return 1
   printf '%s' "$key"

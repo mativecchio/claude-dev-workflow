@@ -593,7 +593,8 @@ unset WF_VOICE_HOME WF_VOICE_CONF
 
 echo "═══ ticket resolution ═══"
 # A fresh repo per section: the earlier sections leave state behind.
-TR="$(mktemp -d)"; cd "$TR" || exit 1; TR="$(pwd -P)"
+# The repo sits in a folder the test owns: worktree-new and the specs_root case write next to it.
+TRP="$(mktemp -d)"; mkdir "$TRP/repo"; cd "$TRP/repo" || exit 1; TR="$(pwd -P)"
 git init -q -b develop .; git config user.email t@t.t; git config user.name t
 mkdir -p .claude/workflow src; echo x > src/a.js
 echo '{ "base_branch": "develop" }' > .claude/workflow/config.json
@@ -637,6 +638,308 @@ git checkout -qb MA-803-other
 has "context warns when the ticket lives on another branch" "Its worktree is $TR-wt" "$(bash "$S/wf-lib.sh" context MA-803 2>&1)"
 git checkout -q develop
 
+# ── worktree-new and its helpers ──
+L="$S/wf-lib.sh"
+WTS="$(dirname "$TR")/.worktrees"; RN="$(basename "$TR")"
+lib() { bash -c 'source "$1"; shift; "$@"' _ "$L" "$@"; }
+cfg() { jq "$1" .claude/workflow/config.json > t && mv t .claude/workflow/config.json; }
+cp .claude/workflow/config.json cfg.bak
+
+# Keys: normalised, and refused before anything is written.
+OUT="$(bash "$L" worktree-new ma-820 MA-820-x 2>/dev/null)"
+eq  "a lower-case key is upper-cased" "$WTS/MA-820/$RN" "$OUT"
+eq  "and its state is filed under the upper-case key" "MA-820-x" "$(jq -r .branch .claude/workflow/MA-820/state.json 2>/dev/null)"
+for k in ../MA-1 MA-1/x .hidden "MA 1" foo QUICK-20261207; do
+  bash "$L" worktree-new "$k" some-branch >/dev/null 2>&1; eq "key '$k' is refused" "1" "$?"
+done
+eq  "a refused key leaves no ticket dir" "none" "$(ls -a .claude/workflow | grep -xE 'foo|MA 1|\.hidden|QUICK-20261207' || echo none)"
+eq  "a QUICK key keeps a lower-case slug" "QUICK-20261207-some-fix" "$(lib _wf_key_normalise quick-20261207-Some-Fix '[A-Z][A-Z0-9]+-[0-9]+' '')"
+eq  "a slice key takes the config's case" "001-fe" "$(lib _wf_key_normalise 001-FE '[A-Z][A-Z0-9]+-[0-9]+' fe)"
+eq  "a lower-case ticket_pattern keeps the key as typed" "abc-12" "$(lib _wf_key_normalise abc-12 '[a-z]+-[0-9]+' '')"
+
+# Branch names: one rule, two configurable patterns, no collisions.
+bn() { bash "$L" branch-name "$@" 2>/dev/null; }
+eq  "branch-name: ticket and five words" "MA-830-fix-the-cart-total-rounding" "$(bn MA-830 "Fix the cart total rounding bug now")"
+eq  "branch-name: a QUICK ticket gets type/slug" "fix/copy-fix" "$(bn QUICK-20261207-x "Copy fix" fix)"
+eq  "branch-name: Spanish is transliterated" "feat/correccion-del-bano" "$(bn QUICK-20261207-x "Corrección del baño")"
+cfg '.tracker.kind="none"'
+eq  "branch-name: no tracker means type/slug" "feat/add-x" "$(bn MA-831 "Add x")"
+cfg 'del(.tracker) | .branch_pattern="feature/{ticket}/{slug}"'
+eq  "branch_pattern shapes keyed tickets" "feature/MA-832/add-x" "$(bn MA-832 "Add x")"
+cfg '.branch_pattern_no_key="{type}-{slug}"'
+eq  "branch_pattern_no_key shapes the rest" "feat-add-x" "$(bn QUICK-20261207-x "Add x")"
+cfg '.branch_pattern="a..{slug}"'
+bn MA-833 "Add x" >/dev/null; eq "a pattern giving an invalid name is refused" "1" "$?"
+cfg 'del(.branch_pattern) | del(.branch_pattern_no_key)'
+mkdir -p .claude/workflow/MA-899; echo '{"branch":"MA-834-add-x"}' > .claude/workflow/MA-899/state.json
+has "a name another ticket records is refused" "MA-899" "$(bash "$L" branch-name MA-834 "Add x" 2>&1)"
+mv .claude/workflow/MA-899 .claude/workflow/MA-834
+eq  "the ticket's own recorded name is fine" "MA-834-add-x" "$(bn MA-834 "Add x")"
+mkdir -p .claude/workflow/ma-836; echo '{"branch":"MA-836-add-x"}' > .claude/workflow/ma-836/state.json
+eq  "its own name, with the folder in lower case" "MA-836-add-x" "$(bn MA-836 "Add x")"
+rm -rf .claude/workflow/ma-836
+eq  "branch-name: an emoji does not cut the name" "MA-837-fix-crash-on-login" "$(bn MA-837 "Fix 🐛 crash on login")"
+eq  "branch-name: CJK does not cut the name" "MA-837-cafe-sushi-bar" "$(bn MA-837 "café 日本 sushi bar")"
+git branch -q fix/taken develop
+has "a branch that exists in git with no ticket is refused" "already exists in git" "$(bash "$L" branch-name QUICK-20261207-y "Taken" fix 2>&1)"
+bn MA-835 '!!!' >/dev/null; eq "a description with no words is refused" "1" "$?"
+bn MA-835 "Add x" 'Fix!' >/dev/null; eq "a bad type is refused" "1" "$?"
+
+# Remotes (named upstream, not origin) and the base start point.
+git init -q --bare "$TRP/up.git"; git remote add upstream "$TRP/up.git"; git push -q upstream develop 2>/dev/null
+git clone -q "$TRP/up.git" "$TRP/other" 2>/dev/null
+O() { git -C "$TRP/other" "$@"; }
+O config user.email t@t.t; O config user.name t
+eq  "the only remote is used when there is no origin" "upstream" "$(lib _wf_remote)"
+git config branch.fix/taken.remote .
+eq  "a local upstream is not a remote" "upstream" "$(lib _wf_remote fix/taken)"
+O checkout -q -b MA-860-pushed; echo p > "$TRP/other/p.txt"; O add p.txt; O commit -qm pushed; O push -q origin MA-860-pushed 2>/dev/null
+OUT="$(bash "$L" worktree-new MA-860 MA-860-pushed 2>/dev/null)"
+eq  "a branch pushed after the last fetch is checked out with its commits" "$(O rev-parse HEAD)" "$(git -C "$OUT" rev-parse HEAD 2>/dev/null)"
+eq  "tracking the remote it came from" "upstream" "$(git -C "$OUT" config branch.MA-860-pushed.remote)"
+git remote set-url upstream "$TRP/nowhere.git"
+ERR="$(bash "$L" worktree-new MA-861 MA-861-x 2>&1 >/dev/null)"
+has "an unreachable remote warns and carries on" "may be stale" "$ERR"
+eq  "from the local base" "$(git rev-parse develop)" "$(git -C "$WTS/MA-861/$RN" rev-parse HEAD 2>/dev/null)"
+git remote set-url upstream "$TRP/up.git"
+ERR="$(bash "$L" worktree-new MA-862 MA-862-x 2>&1 >/dev/null)"
+eq  "a branch absent on the remote raises no warning" "" "$(printf '%s' "$ERR" | grep -i stale)"
+O checkout -q develop; echo r5 > "$TRP/other/r5.txt"; O add r5.txt; O commit -qm r5; O push -q origin develop 2>/dev/null
+bash "$L" worktree-new MA-863 MA-863-x >/dev/null 2>&1
+eq  "a local base behind the remote: the new branch starts from the remote" "$(O rev-parse HEAD)" "$(git -C "$WTS/MA-863/$RN" rev-parse HEAD 2>/dev/null)"
+git merge -q --ff-only upstream/develop; echo r6 > r6.txt; git add r6.txt; git commit -qm local-only
+bash "$L" worktree-new MA-864 MA-864-x >/dev/null 2>&1
+eq  "a local base with unpushed commits is the start" "$(git rev-parse develop)" "$(git -C "$WTS/MA-864/$RN" rev-parse HEAD 2>/dev/null)"
+echo r7 > "$TRP/other/r7.txt"; O add r7.txt; O commit -qm r7; O push -q origin develop 2>/dev/null
+ERR="$(bash "$L" worktree-new MA-865 MA-865-x 2>&1 >/dev/null)"
+eq  "a diverged base starts from local" "$(git rev-parse develop)" "$(git -C "$WTS/MA-865/$RN" rev-parse HEAD 2>/dev/null)"
+has "and says they diverged" "diverged" "$ERR"
+git clone -q --single-branch -b develop "$TRP/up.git" "$TRP/sb" 2>/dev/null
+O checkout -q -b MA-866-sb; O commit -q --allow-empty -m sb; O push -q origin MA-866-sb 2>/dev/null
+OUT="$(cd "$TRP/sb" && bash "$L" worktree-new MA-866 MA-866-sb 2>/dev/null)"
+eq  "a single-branch clone finds another remote branch" "$(O rev-parse HEAD)" "$(git -C "$OUT" rev-parse HEAD 2>/dev/null)"
+git -C "$TRP/sb" worktree remove -f "$OUT" 2>/dev/null
+RB="$TRP/r1"; git init -q -b other "$RB"; git -C "$RB" commit -q --allow-empty -m x
+git -C "$TRP/other" push -q origin develop:master 2>/dev/null
+git -C "$RB" remote add upstream "$TRP/up.git"; git -C "$RB" fetch -q upstream master:refs/remotes/upstream/master 2>/dev/null
+eq  "base finds a branch on a remote that is not origin" "master" "$(cd "$RB" && bash "$L" base)"
+O checkout -q -b MA-867-pushed; O push -q origin MA-867-pushed 2>/dev/null; git fetch -q upstream
+has "a branch that exists only on the remote is refused as a name" "already exists in git" "$(bash "$L" branch-name MA-867 "Pushed" 2>&1)"
+
+# Lookup: by folder first, never a missing one, detached included.
+git worktree add -q -b unrelated "$WTS/ma-840/$RN" develop
+git worktree add -q -b fix/MA-840-x "$TRP/wt840" develop
+eq  "the folder .worktrees/<ticket>/ wins, whatever the case" "$WTS/ma-840/$RN" "$(bash "$L" worktree MA-840)"
+git worktree add -q -b MA-841-y "$WTS/MA-841/$RN" develop; rm -rf "$WTS/MA-841/$RN"
+bash "$L" worktree MA-841 >/dev/null 2>&1; eq "a worktree whose folder is gone is not returned" "1" "$?"
+git worktree add -q --detach "$WTS/MA-842/$RN" develop
+eq  "a detached worktree is found by its folder" "$WTS/MA-842/$RN" "$(bash "$L" worktree MA-842)"
+
+# Setup, called directly: copies, install, lock, marker.
+echo "SECRET=1" > .env
+mkdir -p conf && echo tracked > conf/a.txt && git add conf/a.txt && git commit -qm conf
+echo key > conf/secret.json; echo dirty > conf/a.txt
+cfg '.worktree={"copy":[".env","conf","missing.txt"],"install":"echo noise; echo \"w=$WF_MAX_WORKERS\" > installed.txt"}'
+setup() { lib wf_worktree_setup "$@"; }
+marker() { cat "$(git -C "$1" rev-parse --absolute-git-dir)/wf-setup" 2>/dev/null; }
+SW="$TRP/s1"; git worktree add -q -b s1 "$SW" develop
+ERR="$(setup MA-870 "$SW" 0 2>&1 >/dev/null)"; RC=$?
+eq  "setup without --install is not ready" "3" "$RC"
+eq  "a tracked file keeps its committed content" "tracked" "$(cat "$SW/conf/a.txt")"
+eq  "an untracked file under a listed dir is copied" "key" "$(cat "$SW/conf/secret.json" 2>/dev/null)"
+eq  "a listed untracked file is copied" "SECRET=1" "$(cat "$SW/.env" 2>/dev/null)"
+eq  "a listed path missing in main is skipped silently" "" "$(printf '%s' "$ERR" | grep missing.txt)"
+has "and the install command is printed" "worktree-new MA-870 --install" "$ERR"
+eq  "nothing installed" "no" "$([ -e "$SW/installed.txt" ] && echo yes || echo no)"
+eq  "the marker says pending" "pending" "$(marker "$SW")"
+OUT="$(setup MA-870 "$SW" 1 2>/dev/null)"; RC=$?
+eq  "setup with --install is ready" "0" "$RC"
+eq  "the install's output stays off stdout" "" "$OUT"
+has "installed with the worker budget" "^w=[0-9]" "$(cat "$SW/installed.txt" 2>/dev/null)"
+eq  "the marker says ready" "ready" "$(marker "$SW")"
+rm -f "$SW/installed.txt"; echo EDITED > "$SW/.env"
+setup MA-870 "$SW" 1 >/dev/null 2>&1
+eq  "a ready worktree is not installed again" "no" "$([ -e "$SW/installed.txt" ] && echo yes || echo no)"
+eq  "a file already in the worktree is never overwritten" "EDITED" "$(cat "$SW/.env")"
+rm -f "$SW/conf/secret.json"; chmod 555 "$SW/conf"
+ERR="$(setup MA-870 "$SW" 0 2>&1)"; RC=$?
+chmod 755 "$SW/conf"
+eq  "a failed copy is not ready" "3" "$RC"
+has "and names the file" "could not copy conf/secret.json" "$ERR"
+setup MA-870 "$SW" 0 >/dev/null 2>&1; RC=$?
+eq  "a rerun completes the copy without reinstalling" "0/key" "$RC/$(cat "$SW/conf/secret.json" 2>/dev/null)"
+cfg '.worktree.install="exit 7"'
+SW2="$TRP/s2"; git worktree add -q -b s2 "$SW2" develop
+ERR="$(setup MA-871 "$SW2" 1 2>&1)"; RC=$?
+eq  "a failing install is not ready" "3/pending" "$RC/$(marker "$SW2")"
+has "and says so" "install failed" "$ERR"
+cfg '.worktree.install="echo \"w=$WF_MAX_WORKERS\" > installed.txt"'
+SW3="$TRP/s3"; git worktree add -q -b s3 "$SW3" develop
+LK="$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-install.lock"
+sleep 30 & SP=$!; ln -s "$SP 0" "$LK"
+ERR="$(setup MA-872 "$SW3" 1 2>&1)"; RC=$?
+eq  "an install running elsewhere is not started again" "3/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)"
+has "and is reported as running" "install running (pid $SP)" "$ERR"
+has "the worktree command reports it too" "install running" "$(cd "$SW3" && WF_TICKET= bash -c 'source "$1"; _wf_setup_notice MA-872 "$2"' _ "$L" "$SW3" 2>&1)"
+kill "$SP" 2>/dev/null; wait "$SP" 2>/dev/null
+setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
+eq  "a lock left by a dead process is taken over" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -L "$LK" ] && echo yes || echo no)"
+rm -f "$SW3/installed.txt"; echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; mkdir -p "$LK"
+setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
+eq  "a directory lock of the earlier format is treated as stale" "0/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)"
+rm -f "$SW3/installed.txt"; echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"
+DP=99999999   # above any pid_max: never a live process
+ln -s "$DP 0" "$LK"; mkdir "$LK.cleanup"
+ERR="$(setup MA-872 "$SW3" 1 2>&1)"; RC=$?
+eq  "a stale lock another process is clearing: no install" "3/no/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -L "$LK" ] && echo yes || echo no)"
+has "and it says to run it again" "being cleared" "$ERR"
+has "and names the guard to remove if it stays" "remove $LK.cleanup" "$ERR"
+hasnt=$(printf '%s' "$ERR" | grep -c "install pending" || true)
+eq  "and gives no second, conflicting instruction" "0" "$hasnt"
+touch -t 202001010000 "$LK.cleanup"
+setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
+eq  "an old cleanup guard does not expire on its own" "3/no/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -d "$LK.cleanup" ] && echo yes || echo no)"
+rmdir "$LK.cleanup"
+setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
+eq  "once the user removes the guard, the stale lock is taken over" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -d "$LK.cleanup" ] && echo yes || echo no)"
+ln -s "$DP 0" "$LK"   # stale: the take goes through the cleanup guard
+has "taking the lock leaves the caller's own traps alone" "echo mine" "$(cd "$SW3" && bash -c 'source "$1"; trap "echo mine" INT; _wf_install_take "$2" >/dev/null 2>&1; trap -p INT' _ "$L" "$SW3")"
+rm -f "$LK"
+echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"
+ERR="$(cd "$SW3" && bash -c 'source "$1"; _wf_install_take() { return 130; }; wf_worktree_setup MA-872 "$2" 1' _ "$L" "$SW3" 2>&1)"; RC=$?
+eq  "an interrupt while taking the lock stops the setup" "130/0" "$RC/$(printf '%s' "$ERR" | grep -c "cannot create" || true)"
+rm -f "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"
+(cd "$SW3" && bash -c 'source "$1"; _wf_install_take() { return 130; }; wf_worktree_setup MA-872 "$2" 1' _ "$L" "$SW3" >/dev/null 2>&1)
+eq  "an interrupted first setup still leaves the worktree pending" "pending" "$(marker "$SW3")"
+echo garbage > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; rm -f "$SW3/installed.txt"
+setup MA-872 "$SW3" 0 >/dev/null 2>&1; RC=$?
+eq  "a marker with unknown content is not ready" "3/pending" "$RC/$(marker "$SW3")"
+G3="$(git -C "$SW3" rev-parse --absolute-git-dir)"; chmod 555 "$G3"
+ERR="$(setup MA-872 "$SW3" 1 2>&1)"; RC=$?
+chmod 755 "$G3"
+eq  "an install lock that cannot be created: no install, not ready" "3/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)"
+has "and it says so" "cannot create the install lock" "$ERR"
+cfg 'del(.worktree.install)'
+SW4="$TRP/s4"; git worktree add -q -b s4 "$SW4" develop
+G4="$(git -C "$SW4" rev-parse --absolute-git-dir)"; chmod 555 "$G4"
+ERR="$(setup MA-873 "$SW4" 0 2>&1)"; RC=$?
+chmod 755 "$G4"
+eq  "a marker that cannot be written is not ready" "3" "$RC"
+has "and says where" "cannot write the setup marker" "$ERR"
+mkdir -p data/sub && git -C data/sub init -q && echo t > target.txt && ln -s target.txt link.lnk
+cfg '.worktree.copy=["data","link.lnk"]'
+ERR="$(setup MA-873 "$SW4" 0 2>&1)"; RC=$?
+eq  "a nested repository is skipped, not a failure" "0" "$RC"
+has "with a warning" "nested repository" "$ERR"
+eq  "a symlink is copied as a link" "target.txt" "$(readlink "$SW4/link.lnk")"
+cfg '.worktree.copy=["../outside"]'
+ERR="$(setup MA-873 "$SW4" 0 2>&1)"; RC=$?
+eq  "a copy entry outside the repo is not ready" "3" "$RC"
+has "and is named" "not a path in the repo" "$ERR"
+eq  "a failed copy with no install configured is 'installed', not 'pending'" "installed" "$(marker "$SW4")"
+has "and the worktree command says setup incomplete, not install pending" "setup incomplete" "$(bash -c 'source "$1"; _wf_setup_notice MA-873 "$2"' _ "$L" "$SW4" 2>&1)"
+rm -rf data target.txt link.lnk
+mkdir -p "$TRP/lonely"; cp "$L" "$TRP/lonely/"
+cfg '.worktree={"install":"echo \"w=$WF_MAX_WORKERS\" > installed.txt"}'
+SW5="$TRP/s5"; git worktree add -q -b s5 "$SW5" develop
+ERR="$(HOME="$TRP/nohome" WF_SCRIPTS_DIR= bash -c 'source "$1"; wf_worktree_setup MA-874 "$2" 1' _ "$TRP/lonely/wf-lib.sh" "$SW5" 2>&1)"
+eq  "without the resource script the install gets 1 worker" "w=1" "$(cat "$SW5/installed.txt" 2>/dev/null)"
+has "and says so" "resource budget not found" "$ERR"
+if command -v zsh >/dev/null 2>&1; then
+  eq "the resource script is found when sourced from zsh" "$HOME/.claude/scripts/wf-resources.sh" \
+     "$(HOME="$HOME" zsh -c "source '$L' 2>/dev/null; _wf_resources_bin" 2>/dev/null)"
+fi
+
+# worktree-new: find or create, then setup on every path.
+cfg '.worktree={"copy":[".env","conf"],"install":"echo noise; echo \"w=$WF_MAX_WORKERS\" > installed.txt"}'
+rm -f .env; echo "SECRET=1" > .env
+WT="$WTS/MA-810/$RN"
+OUT="$(bash "$L" worktree-new MA-810 MA-810-cart 2>/dev/null)"; RC=$?
+eq  "worktree-new creates it, install pending" "3" "$RC"
+eq  "and prints only the path" "$WT" "$OUT"
+eq  "on the new branch" "MA-810-cart" "$(git -C "$WT" branch --show-current)"
+eq  "records the branch in the ticket's state" "MA-810-cart" "$(jq -r .branch .claude/workflow/MA-810/state.json 2>/dev/null)"
+eq  "copies the listed files" "SECRET=1" "$(cat "$WT/.env" 2>/dev/null)"
+has "the worktree command says the install is pending" "install pending" "$(bash "$L" worktree MA-810 2>&1 >/dev/null)"
+OUT="$(bash "$L" worktree-new MA-810 --install 2>/dev/null)"; RC=$?
+eq  "--install completes it" "0/$WT" "$RC/$OUT"
+has "with the worker budget" "^w=[0-9]" "$(cat "$WT/installed.txt" 2>/dev/null)"
+rm -f "$WT/.env"
+OUT="$(bash "$L" worktree-new MA-810 2>/dev/null)"; RC=$?
+eq  "a rerun returns the same worktree, ready" "0/$WT" "$RC/$OUT"
+eq  "having copied what was missing" "SECRET=1" "$(cat "$WT/.env" 2>/dev/null)"
+eq  "and no second worktree" "1" "$(git worktree list | grep -c "/MA-810/")"
+bash "$L" worktree-new MA-810 MA-810-other >/dev/null 2>&1; eq "a branch other than the worktree's is refused" "1" "$?"
+git worktree add -q -b feature/x "$WTS/MA-813/$RN" develop
+OUT="$(bash "$L" worktree-new MA-813 2>/dev/null)"
+eq  "an interrupted run's worktree is found by its folder" "$WTS/MA-813/$RN" "$OUT"
+eq  "set up" "SECRET=1" "$(cat "$WTS/MA-813/$RN/.env" 2>/dev/null)"
+eq  "and its branch recorded" "feature/x" "$(jq -r .branch .claude/workflow/MA-813/state.json 2>/dev/null)"
+echo '{"branch":"other"}' > .claude/workflow/MA-813/state.json
+ERR="$(bash "$L" worktree-new MA-813 2>&1 >/dev/null)"
+has "a worktree on another branch than the recorded one warns" "the state is kept" "$ERR"
+eq  "and keeps the state" "other" "$(jq -r .branch .claude/workflow/MA-813/state.json)"
+OUT="$(bash "$L" worktree-new MA-842 2>/dev/null)"
+eq  "worktree-new on a detached worktree returns it" "$WTS/MA-842/$RN" "$OUT"
+eq  "without recording a branch" "" "$(jq -r '.branch // empty' .claude/workflow/MA-842/state.json 2>/dev/null)"
+ERR="$(bash "$L" worktree-new MA-814 2>&1)"; RC=$?
+eq  "no branch given or recorded is refused" "1" "$RC"
+has "with a branch-name example" "branch-name MA-814" "$ERR"
+git worktree add -q -b loose-b "$TRP/wtl" develop
+ERR="$(bash "$L" worktree-new MA-815 loose-b 2>&1)"; RC=$?
+eq  "a branch checked out elsewhere is refused" "1/no" "$RC/$([ -e "$WTS/MA-815" ] && echo yes || echo no)"
+has "naming where" "$TRP/wtl" "$ERR"
+mkdir -p "$WTS/MA-812/$RN"; echo mine > "$WTS/MA-812/$RN/keep.txt"
+bash "$L" worktree-new MA-812 MA-812-x >/dev/null 2>&1; RC=$?
+eq  "an occupied target is refused, untouched" "1/mine" "$RC/$(cat "$WTS/MA-812/$RN/keep.txt")"
+WT2="$(bash "$L" worktree-new MA-811 MA-811-x 2>/dev/null)"; rm -rf "$WT2"
+eq  "a worktree deleted by hand is created again" "$WT2" "$(bash "$L" worktree-new MA-811 2>/dev/null)"
+eq  "and exists" "yes" "$([ -d "$WT2" ] && echo yes || echo no)"
+has "a branch another ticket records is refused" "MA-803's branch" "$(bash "$L" worktree-new MA-816 MA-803-tag-guard 2>&1)"
+O checkout -q develop; O push -q origin develop:main-only 2>/dev/null
+cfg '.base_branch="main-only"'
+bash "$L" worktree-new MA-817 MA-817-x >/dev/null 2>&1
+eq  "a base found only on the remote is the start" "$(O rev-parse develop)" "$(git -C "$WTS/MA-817/$RN" rev-parse HEAD 2>/dev/null)"
+cfg '.base_branch="nowhere"'
+bash "$L" worktree-new MA-818 MA-818-x >/dev/null 2>&1; RC=$?
+eq  "a base found nowhere is refused, never main's HEAD" "1/no" "$RC/$([ -e "$WTS/MA-818" ] && echo yes || echo no)"
+cfg '.base_branch="develop"'
+mkdir -p "$TR-wt/.claude/workflow"; echo '{"base_branch":"develop","worktree":{"copy":["other.txt"]}}' > "$TR-wt/.claude/workflow/config.json"
+OUT="$(cd "$TR-wt" && bash "$L" worktree-new MA-819 MA-819-x 2>/dev/null)"
+eq  "run from another ticket's worktree, main's config is used" "SECRET=1" "$(cat "$OUT/.env" 2>/dev/null)"
+eq  "and main's state" "MA-819-x" "$(jq -r .branch .claude/workflow/MA-819/state.json 2>/dev/null)"
+rm -rf "$TR-wt/.claude"
+git branch -q MA-821 develop
+bash "$L" worktree-new MA-822 MA-821/x >/dev/null 2>&1; RC=$?
+eq  "a failed git worktree add leaves nothing" "1/no" "$RC/$([ -e "$WTS/MA-822" ] && echo yes || echo no)"
+git checkout -q -b fix/MA-823-x
+bash "$L" worktree-new MA-823 other-b >/dev/null 2>&1; eq "a branch argument is checked before the main-checkout shortcut" "1" "$?"
+eq  "the main checkout on the ticket's branch is returned as is" "$TR" "$(bash "$L" worktree-new MA-823 2>/dev/null)"
+git checkout -q develop
+for a in "MA-824 a b" "--help" "MA-824 --no-install" "MA-824 @{-1}" 'MA-824 a"b'; do
+  # shellcheck disable=SC2086
+  bash "$L" worktree-new $a >/dev/null 2>&1; eq "worktree-new $a is refused" "1" "$?"
+done
+mkdir -p .claude/workflow/MA-825; echo 'broken{' > .claude/workflow/MA-825/state.json
+ERR="$(bash "$L" worktree-new MA-825 MA-825-x 2>&1 >/dev/null)"
+has "a state that cannot be written is reported, the worktree kept" "could not record the branch" "$ERR"
+eq  "the worktree exists" "yes" "$([ -d "$WTS/MA-825/$RN" ] && echo yes || echo no)"
+chmod 555 "$WTS"
+ERR="$(bash "$L" worktree-new MA-826 MA-826-x 2>&1)"; RC=$?
+chmod 755 "$WTS"
+eq  "a .worktrees folder that cannot be written is refused" "1" "$RC"
+has "saying so" "cannot create" "$ERR"
+
+# Clean up everything this block made.
+git worktree list --porcelain | awk '/^worktree /{print substr($0,10)}' | while read -r w; do
+  case "$w" in "$TR"|"$TR-wt") ;; *) git worktree remove -f "$w" 2>/dev/null ;; esac
+done
+git worktree prune; git remote remove upstream
+rm -rf "$WTS" "$TRP/up.git" "$TRP/other" "$TRP/sb" "$TRP/r1" "$TRP/wt840" "$TRP/wtl" "$TRP"/s[1-5] "$TRP/lonely"
+rm -rf .claude/workflow/MA-8[0-9][0-9] .claude/workflow/QUICK-* .env conf/secret.json r6.txt
+mkdir -p .claude/workflow/MA-803; echo '{"branch":"MA-803-tag-guard","stage":"quick"}' > .claude/workflow/MA-803/state.json
+mv cfg.bak .claude/workflow/config.json
+
 # specs_root moves the ticket dirs, keyed by ticket.
 jq '.specs_root="../specs"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 eq  "specs_root relative to the main checkout" "$TR/../specs" "$(bash "$S/wf-lib.sh" tickets-root)"
@@ -674,7 +977,37 @@ eq  "observe records without asking" "" "$OUT"
 has "and the event is recorded" "scope_outside" "$(cat "$TR/home/.claude/workflow/events.jsonl")"
 OUT="$(gate_in "$TR/src/a.js" "$TR" | HOME="$TR/home" bash "$G")"
 eq  "a checkout with no ticket is left alone" "" "$OUT"
-cd /; git -C "$TR" worktree remove --force "$TR-wt" 2>/dev/null; rm -rf "$TR/../specs" "$TR" "$TR-wt"
+cd /; git -C "$TR" worktree remove --force "$TR-wt" 2>/dev/null; rm -rf "$TRP"
+
+echo "═══ checkout-busy ═══"
+CB="$(mktemp -d)"; cd "$CB" || exit 1
+git init -q -b develop .; git config user.email t@t.t; git config user.name t
+echo x > a; git add a; git commit -qm base
+# .claude/ is left untracked on purpose: checkout-busy must ignore it by itself.
+mkdir -p .claude/workflow; echo '{ "base_branch": "develop" }' > .claude/workflow/config.json
+busy() { local o; o="$(bash "$S/wf-lib.sh" checkout-busy "$@" 2>/dev/null)"; printf '%s rc=%s' "$o" "$?"; }
+eq  "on base, clean (and .claude/ untracked): free" "free rc=1" "$(busy MA-851)"
+git checkout -qb MA-850-x; mkdir -p .claude/workflow/MA-850; echo '{"branch":"MA-850-x"}' > .claude/workflow/MA-850/state.json
+echo y >> a
+eq  "another ticket's uncommitted changes: busy" "busy MA-850 uncommitted changes rc=0" "$(busy MA-851)"
+git commit -qam work
+eq  "another ticket's commits ahead of base: busy" "busy MA-850 1 commits ahead of develop rc=0" "$(busy MA-851)"
+eq  "the ticket's own checkout is free for it" "free rc=1" "$(busy ma-850)"
+git checkout -q develop; git checkout -qb experiment; echo z >> a
+eq  "a branch of no ticket with changes: busy none" "busy none uncommitted changes rc=0" "$(busy MA-851)"
+git commit -qam exp
+eq  "a branch of no ticket with commits: busy none" "busy none 1 commits ahead of develop rc=0" "$(busy MA-851)"
+git checkout -q develop; echo w >> a
+eq  "on base with changes: busy (switching carries them)" "busy none uncommitted changes rc=0" "$(busy MA-851)"
+git checkout -q -- a; echo n > new.txt
+eq  "on base with a new untracked file: busy" "busy none uncommitted changes rc=0" "$(busy MA-851)"
+rm new.txt; git checkout -q --detach develop
+eq  "detached at base, clean: free" "free rc=1" "$(busy MA-851)"
+git checkout -q MA-850-x; jq '.base_branch="nope"' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq  "base not found: only changes decide" "free rc=1" "$(busy MA-851)"
+has "and it says so" "base nope not found" "$(bash "$S/wf-lib.sh" checkout-busy MA-851 2>&1)"
+cd /; bash "$S/wf-lib.sh" checkout-busy MA-851 >/dev/null 2>&1; eq "outside a repo it cannot tell" "2" "$?"
+rm -rf "$CB"
 
 echo "═══ tracker status ═══"
 TK="$(mktemp -d)"; cd "$TK" || exit 1
@@ -756,6 +1089,7 @@ eq  "flagged as slice" "slice" "$(bash "$S/wf-lib.sh" ticket-source)"
 eq  "workspace resolves relative to the main checkout" "$WS" "$(bash "$S/wf-lib.sh" workspace)"
 eq  "workspace-check passes" "workspace=$WS key=fe" "$(bash "$S/wf-lib.sh" workspace-check 2>&1)"
 eq  "spec-dir finds the feature by number" "$WS/specs/001-upload" "$(bash "$S/wf-lib.sh" spec-dir)"
+eq  "branch-name gives a slice its feature's branch" "001-upload" "$(bash "$S/wf-lib.sh" branch-name 001-FE "anything" 2>/dev/null)"
 OUT="$(bash "$S/wf-lib.sh" slice)"
 has "slice gives the plan's slice of this repo" "Goal\*\*: screen" "$OUT"
 has "and its tasks" "T010 fe: screen" "$OUT"

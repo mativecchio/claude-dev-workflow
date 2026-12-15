@@ -52,12 +52,18 @@ Show the dashboard:
 ```
 
 If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
-1. If its worktree is another checkout (`wf-lib.sh worktree BC-1522`), say so and continue from
-   there. Otherwise save `{ "activeTicket": "BC-1522" }` to `.claude/workflow/state.json` — the
-   pointer only matters on branches that name no ticket — and use `WF_TICKET=BC-1522` until its
-   branch is recorded.
-2. Confirm: "🎯 Now active: BC-1522"
-3. Read `{workflowDir}/state.json` and show the current stage
+1. **Where its work goes** — follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* for BC-1522, with the
+   recorded branch, else a name from `wf-lib.sh branch-name BC-1522 "<ticket title>"`. When it
+   stops (its code is elsewhere, the checkout is busy, the user declined), stop here too: don't
+   write the pointer, don't say it is active here.
+2. **Work stays here** → go on with 3.
+3. Save `{ "activeTicket": "BC-1522" }` to `.claude/workflow/state.json` — the pointer only matters
+   on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
+4. Confirm: "🎯 Now active: BC-1522"
+5. Read `{workflowDir}/state.json` and show the current stage
+
+In the dashboard, a ticket whose `wf-lib.sh worktree` prints "install pending" or "install running"
+shows it after its stage (`⏳ install pending`, `⏳ installing`).
 
 **Retroactive ticket (code already implemented, no plan.md):** if on activating a new ticket there's no `{workflowDir}/plan.md` but the current branch already has commits with code changes (not just a freshly created empty branch), it's a ticket created *after* the implementation — don't force `refine`/`analyze`/`review-plan`. Instead:
 - Ask: "There's no plan.md and there's already code implemented on this branch — should we skip refine/analyze and go straight to implement/validate?"
@@ -69,8 +75,8 @@ If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
 ⚠️  Current branch: [branch] — doesn't look like the branch for [ticket]
 ```
 Don't block — report it and offer a concrete action, not just a warning:
-- If `{workflowDir}/state.json` already has a `branch` field saved from a previous session → offer `git checkout [saved branch]` (if it exists locally or remotely).
-- If there's no saved branch and this is the first time this ticket is activated → offer to create a new one: `git checkout -b {ticketId}-{slug} [base branch]`, with `{slug}` = the ticket title in kebab-case (the same pattern `wf-refine` Step 5 uses). Ask before running it.
+- If `{workflowDir}/state.json` already has a `branch` field saved from a previous session → follow `guides/ticket-resolution.md` → *Where a ticket's work goes*, step 3: `wf-lib.sh checkout-busy` first, and only when it is free, switch to the recorded branch as that step says.
+- If there's no saved branch and this is the first time this ticket is activated → offer to create a new one: `git checkout -b <name> [base branch]`, with `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `set-state branch`.
 - If the user prefers to stay on the current branch as-is → continue without forcing anything.
 
 Ask: "Continue from here, switch branches, or reset with `/wf reset`?"

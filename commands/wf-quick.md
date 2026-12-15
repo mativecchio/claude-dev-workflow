@@ -45,12 +45,13 @@ If that issue has a parent epic, or the ticket comes from a spec (`specs/NNN-*`)
 ticket's feature: `~/.claude/scripts/wf-session.sh feature --ticket <ticket> <key> ["<name>"]`.
 A short task with neither has no feature, and that is fine.
 
-Branch: if the current branch is the base branch (`wf-lib.sh base`) or a protected one, offer
-`git checkout -b <ticket>-<slug> <base>` (or the hotfix base the project's `CLAUDE.md` names for
-deployed-version fixes) and wait for the answer. Save it with
-`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`; from then on any checkout of that
-branch, worktrees included, resolves the ticket on its own. When the code goes in a worktree, run
-the rest of the stage from it (`cd "$(wf-lib.sh worktree <ticket>)"`).
+Branch: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* before anything else. The name comes from
+`wf-lib.sh branch-name <ticket> "<description>" fix` (type `fix` for a bug, `feat` otherwise), and
+a new branch starts from the base branch (`wf-lib.sh base`), or from the hotfix base the project's
+`CLAUDE.md` names for deployed-version fixes when that applies. When the guide stops (the code is
+elsewhere, the checkout is busy, the user declined), stop: the stage continues in that session.
+Once the branch is recorded (`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`), any
+checkout of it, worktrees included, resolves the ticket on its own.
 
 ## Step 1 — Understand before judging
 
