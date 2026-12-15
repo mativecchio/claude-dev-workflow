@@ -55,9 +55,9 @@ main{padding:14px max(4vw,16px) 40px}
 .cd .t{display:block;margin-top:3px;font-size:14px;line-height:1.35;font-weight:500}
 .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .tg{font-size:12px;padding:1px 7px;border-radius:5px;background:var(--col);color:var(--mute);white-space:nowrap}
-.tg.w{background:var(--red);color:#fff}
+.tg.w{background:var(--redbg);color:var(--ink);border:1px solid var(--red)}
 .tg.u{background:var(--ink);color:var(--bg)}
-.tg.s{background:transparent;border:1px solid var(--red);color:var(--red)}
+.tg.s{background:transparent;border:1px solid var(--red);color:var(--ink)}
 .empty{font-size:13px;color:var(--mute);padding:8px 4px}
 .wrap{max-width:1100px}
 .rk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 14px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
@@ -103,15 +103,15 @@ main{padding:14px max(4vw,16px) 40px}
   </div>
   <div class="bar" id="bar">
     <nav class="tabs" id="tabs"></nav>
-    <div class="chips" id="fRepo"></div>
-    <div class="chips" id="fLane"></div>
+    <div class="chips" id="fRepo" role="group"></div>
+    <div class="chips" id="fLane" role="group"></div>
     <div class="chips"><button class="chip" id="fUser" aria-pressed="false"></button></div>
     <input id="q" type="search">
   </div>
   <div id="warns"></div>
 </header>
 <main id="main"></main>
-<aside id="dr" aria-hidden="true"><button id="x">×</button><div id="dc"></div></aside>
+<aside id="dr" role="dialog" aria-modal="false" aria-hidden="true"><button id="x">×</button><div id="dc"></div></aside>
 <script id="board-data" type="application/json">__WF_BOARD_DATA__</script>
 <script>
 {
@@ -129,7 +129,7 @@ en:{title:"Backlog of {p}",sub:"Read-only · generated {d} · to reprioritise, a
  blankTitle:"Nothing to show yet",blankText:"No backlog entry and no wf ticket was found in this project. The format is in {g}; {i} can create an empty backlog.",
  k_repo_missing:"Repo not found",k_missing:"Backlog file missing",k_unreadable:"Backlog file unreadable",k_unknown_format:"No entries in a known format",k_bad_config:"Config is not valid JSON",k_bad_state:"Ticket state is not valid JSON",k_duplicate:"Duplicate id",k_bad_status:"Unknown status",k_not_found:"Dependency not found",k_cycle:"Dependency cycle",k_lanes_sum:"Lane shares do not add up to 100",k_git_unknown:"Git could not tell whether a branch is merged",k_workspace_missing:"Workspace path does not exist",k_registry_no_path:"Registry has no Path column"},
 es:{title:"Backlog de {p}",sub:"Solo lectura · generado el {d} · para repriorizar, pedile a Claude que edite el backlog",views:"Vistas",board:"Tablero",blockers:"Bloqueos",roadmap:"Roadmap",repo:"Repo",lane:"Carril",needsYou:"Te necesitan",search:"Buscar id o texto",
- c_classify:"Por clasificar",d_classify:"Le falta un campo que el tablero necesita",c_decide:"Por decidir",d_decide:"Falta analizar o que decidas algo",c_ready:"Lista",d_ready:"Nada la frena",c_blocked:"Bloqueada",d_blocked:"Espera otra tarea o algo de afuera",c_doing:"En curso",d_doing:"Empezadas",c_parked:"Aparcada",d_parked:"Diferidas a propósito",c_done:"Hechas",
+ c_classify:"Por clasificar",d_classify:"Le falta un campo que el tablero necesita",c_decide:"Por decidir",d_decide:"Falta analizar o que decidas algo",c_ready:"Listas",d_ready:"Nada las frena",c_blocked:"Bloqueadas",d_blocked:"Esperan otra tarea o algo de afuera",c_doing:"En curso",d_doing:"Empezadas",c_parked:"Aparcadas",d_parked:"Diferidas a propósito",c_done:"Hechas",
  open:"abiertas",doing:"en curso",ready:"listas",blocked:"bloqueadas",needs:"te necesitan",none:"Nada con estos filtros.",waits:"espera {x}",notFound:"{x} no existe",unblocks:"destraba {n}",cycle:"en un ciclo",dup:"id repetido",missing:"sin {x}",stage:"wf: {x}",
  bTitle:"Qué destraba más si se termina",bNote:"Cada fila es una tarea que frena a otras. El número cuenta todo lo que libera, también en cadena.",outside:"Espera algo fuera del backlog: {x}.",
  rNote:"La barra de cada carril es su parte del tiempo. Dentro de cada celda, primero lo que más destraba.",share:"{n}% del tiempo",noLane:"Sin carril",now:"Ahora",next:"Siguiente",later:"Después",noHorizon:"Sin horizonte",
@@ -143,7 +143,7 @@ const S=(k,v)=>{const t=(TX[D.language]||{})[k]??TX.en[k]??k;return v?t.replace(
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=id=>document.getElementById(id);
 const COLS=["classify","decide","ready","blocked","doing","parked"],HZ=["now","next","later",""];
-const items=D.items||[],by={};items.forEach(x=>{if(!(x.id in by))by[x.id]=x});
+const items=D.items||[],by={};items.forEach((x,i)=>{x._i=i;if(!(x.id in by))by[x.id]=x});
 const open=items.filter(x=>x.col!=="done"),done=items.filter(x=>x.col==="done");
 const laneCls={};(D.lanes||[]).forEach(l=>{laneCls[l.key]=l.cls});
 const dot=k=>`<i class="dot${laneCls[k]!=null?" c"+laneCls[k]:""}"></i>`;
@@ -154,7 +154,7 @@ const F={repo:new Set(),lane:new Set(),user:false,q:""},KEY="wfboard:v1:"+D.root
 try{const s=JSON.parse(localStorage.getItem(KEY)||"{}");if(Array.isArray(s.repo))F.repo=new Set(s.repo.filter(r=>(D.repos||[]).includes(r)));if(Array.isArray(s.lane))F.lane=new Set(s.lane.filter(l=>l in laneCls));F.user=s.user===true}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({repo:[...F.repo],lane:[...F.lane],user:F.user}))}catch(e){}};
 const pass=x=>(!F.repo.size||x.repos.some(r=>F.repo.has(r)))&&(!F.lane.size||F.lane.has(x.lane))&&(!F.user||x.needs_user)&&(!F.q||(x.id+" "+x.title+" "+x.note).toLowerCase().includes(F.q));
-const card=x=>`<button class="cd" data-id="${esc(x.id)}"><span class="h">${dot(x.lane)}<span class="id">${esc(x.id)}</span>· ${esc(x.repos.join(" · "))}</span><span class="t">${esc(x.title)}</span><span class="tags">${
+const card=x=>`<button class="cd" data-i="${x._i}"><span class="h">${dot(x.lane)}<span class="id">${esc(x.id)}</span>· ${esc(x.repos.join(" · "))}</span><span class="t">${esc(x.title)}</span><span class="tags">${
  x.waits.map(i=>`<span class="tg w">${esc(S("waits",{x:i}))}</span>`).join("")}${x.outside.map(o=>`<span class="tg w">${esc(S("waits",{x:o}))}</span>`).join("")}${
  x.not_found.map(i=>`<span class="tg s">${esc(S("notFound",{x:i}))}</span>`).join("")}${x.unblocks.length?`<span class="tg s">${esc(S("unblocks",{n:x.unblocks.length}))}</span>`:""}${
  x.needs_user?`<span class="tg u">${esc(S("needs"))}</span>`:""}${x.cycle?`<span class="tg s">${esc(S("cycle"))}</span>`:""}${x.dup?`<span class="tg s">${esc(S("dup"))}</span>`:""}${
@@ -171,23 +171,23 @@ const chips=()=>{$("fRepo").innerHTML=(D.repos||[]).length>1?D.repos.map(r=>`<bu
  $("fLane").innerHTML=(D.lanes||[]).map(l=>`<button class="chip" data-lane="${esc(l.key)}" aria-pressed="${F.lane.has(l.key)}">${dot(l.key)}${esc(cap(l.key))}</button>`).join("");$("fUser").setAttribute("aria-pressed",F.user)};
 const board=L=>{const cols=COLS.filter(k=>k!=="classify"||open.some(x=>x.col==="classify"));const dn=done.filter(pass);
  return `<div class="board" style="--n:${cols.length}">${cols.map(k=>{const xs=sorted(L.filter(x=>x.col===k));return `<section class="cl${k==="blocked"?" bk":""}"><h2>${esc(S("c_"+k))}<small>${xs.length}</small></h2><p>${esc(S("d_"+k))}</p>${xs.map(card).join("")||`<div class="empty">${esc(S("none"))}</div>`}</section>`}).join("")}</div>${
- dn.length?`<details class="done"><summary>${esc(S("showDone",{n:dn.length}))}</summary><ul>${dn.map(x=>`<li><button class="lnk" data-id="${esc(x.id)}">${esc(x.id)}</button> ${esc(x.title)} <small>${esc(x.closed)}</small></li>`).join("")}</ul></details>`:""}`};
+ dn.length?`<details class="done"><summary>${esc(S("showDone",{n:dn.length}))}</summary><ul>${dn.map(x=>`<li><button class="lnk" data-i="${x._i}">${esc(x.id)}</button> ${esc(x.title)} <small>${esc(x.closed)}</small></li>`).join("")}</ul></details>`:""}`};
 const blockers=L=>{const ids=new Set(L.map(x=>x.id));const bl=open.filter(x=>x.unblocks.length&&(ids.has(x.id)||x.unblocks.some(i=>ids.has(i)))).sort((a,b)=>b.unblocks.length-a.unblocks.length||a.id.localeCompare(b.id));const ext=L.filter(x=>x.outside.length);
  const lk=i=>`<button class="lnk" data-id="${esc(i)}">${esc(i)}</button>`;
- return `<div class="wrap"><h2 class="vt">${esc(S("bTitle"))}</h2><p class="note" style="margin-top:0">${esc(S("bNote"))}</p>${bl.map(x=>`<div class="rk"><div class="n">${x.unblocks.length}</div><div>${lk(x.id)} <b>${esc(x.title)}</b><div class="lk">${x.unblocks.map(lk).join("")}</div></div><div>${x.needs_user?`<span class="tg u">${esc(S("needs"))}</span>`:""} <span class="tg">${esc(S("c_"+x.col))}</span></div></div>`).join("")}${
- ext.map(x=>`<div class="rk"><div class="n">·</div><div>${lk(x.id)} <b>${esc(x.title)}</b><div class="note">${esc(S("outside",{x:x.outside.join(", ")}))}</div></div><div></div></div>`).join("")}${bl.length||ext.length?"":`<div class="empty">${esc(S("none"))}</div>`}</div>`};
+ return `<div class="wrap"><h2 class="vt">${esc(S("bTitle"))}</h2><p class="note" style="margin-top:0">${esc(S("bNote"))}</p>${bl.map(x=>`<div class="rk"><div class="n">${x.unblocks.length}</div><div><button class="lnk" data-i="${x._i}">${esc(x.id)}</button> <b>${esc(x.title)}</b><div class="lk">${x.unblocks.map(lk).join("")}</div></div><div>${x.needs_user?`<span class="tg u">${esc(S("needs"))}</span>`:""} <span class="tg">${esc(S("c_"+x.col))}</span></div></div>`).join("")}${
+ ext.map(x=>`<div class="rk"><div class="n">·</div><div><button class="lnk" data-i="${x._i}">${esc(x.id)}</button> <b>${esc(x.title)}</b><div class="note">${esc(S("outside",{x:x.outside.join(", ")}))}</div></div><div></div></div>`).join("")}${bl.length||ext.length?"":`<div class="empty">${esc(S("none"))}</div>`}</div>`};
 const roadmap=L=>{const lanes=(D.lanes||[]).slice();if(L.some(x=>!x.lane))lanes.push({key:"",share:null,cls:null});
  const hd=`<div class="hd"></div>${HZ.map(h=>`<div class="hd">${esc(S(h||"noHorizon"))}</div>`).join("")}`;
  return `<p class="note" style="margin-top:0">${esc(S("rNote"))}</p><div class="rm">${hd}${lanes.map(l=>{const xs=L.filter(x=>x.lane===l.key);return `<div class="ln"><b>${dot(l.key)}${esc(l.key?cap(l.key):S("noLane"))}</b><span>${l.share!=null?esc(S("share",{n:l.share}))+" · ":""}${xs.length}</span>${l.share!=null?`<div class="pct"><i style="width:${Number(l.share)||0}%"></i></div>`:""}</div>${
  HZ.map(h=>`<div class="cell">${sorted(xs.filter(x=>x.horizon===h)).map(card).join("")||'<div class="empty">—</div>'}</div>`).join("")}`}).join("")}</div>`};
 const blank=()=>`<div class="blank"><h2>${esc(S("blankTitle"))}</h2><p>${S("blankText",{g:"<code>~/.claude/workflow/guides/backlog.md</code>",i:"<code>/wf-init</code>"})}</p></div>`;
 const view=()=>{const h=location.hash.slice(1),v=["board","blockers","roadmap"].includes(h)?h:"board";
- document.querySelectorAll(".tabs a").forEach(a=>a.toggleAttribute("aria-current",a.dataset.v===v));
+ document.querySelectorAll(".tabs a").forEach(a=>a.dataset.v===v?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));
  if(!items.length){$("bar").hidden=true;$("main").innerHTML=blank();return}
  const L=open.filter(pass);$("main").innerHTML=v==="blockers"?blockers(L):v==="roadmap"?roadmap(L):board(L)};
 const dr=$("dr");let opener=null;
 const li=a=>a.length?a.map(i=>`<button class="lnk" data-id="${esc(i)}">${esc(i)}</button>`).join(" "):"—";
-const show=(id,from)=>{const x=by[id];if(!x)return;opener=from||opener;
+const show=(x,from)=>{if(!x)return;opener=from||opener;
  const deps=x.deps.map(d=>`<button class="lnk" data-id="${esc(d.id)}">${esc(d.id)}</button>${d.soft?" "+esc(S("soft")):""}${d.settled?" "+esc(S("settled")):""}${d.state==="closed"?" "+esc(S("closedDep")):""}${d.state==="missing"?" "+esc(S("notFound",{x:""})).trim():""}`).concat(x.outside.map(esc));
  const row=(k,v)=>v?`<dt>${esc(S(k))}</dt><dd>${v}</dd>`:"";
  const extra=Object.entries(x.extra||{}).map(([k,v])=>`<dt>${esc(cap(k))}</dt><dd>${esc(v)}</dd>`).join("");
@@ -197,7 +197,7 @@ const show=(id,from)=>{const x=by[id];if(!x)return;opener=from||opener;
  row("f_ticket",x.ticket?esc([x.ticket.stage,x.ticket.branch].filter(Boolean).join(" · ")):"")}${row("f_closed",esc(x.closed))}${extra}${row("f_source",`<code>${esc(x.src)}</code>`)}</dl>`;
  dr.classList.add("on");dr.setAttribute("aria-hidden","false");$("x").focus()};
 const close=()=>{if(!dr.classList.contains("on"))return;dr.classList.remove("on");dr.setAttribute("aria-hidden","true");if(opener&&document.contains(opener))opener.focus();opener=null};
-document.addEventListener("click",e=>{const c=e.target.closest("[data-id]");if(c){show(c.dataset.id,dr.contains(c)?null:c);return}
+document.addEventListener("click",e=>{const c=e.target.closest("[data-i],[data-id]");if(c){show(c.dataset.i!=null?items[+c.dataset.i]:by[c.dataset.id],dr.contains(c)?null:c);return}
  const r=e.target.closest("[data-repo]"),l=e.target.closest("[data-lane]");
  if(r){const k=r.dataset.repo;F.repo.has(k)?F.repo.delete(k):F.repo.add(k)}else if(l){const k=l.dataset.lane;F.lane.has(k)?F.lane.delete(k):F.lane.add(k)}
  else if(e.target.closest("#fUser"))F.user=!F.user;else{if(e.target.closest("#x")||(dr.classList.contains("on")&&!e.target.closest("#dr")))close();return}

@@ -204,13 +204,20 @@ opener() {
   fi
 }
 
-write_page() {  # <manifest> <project>: render, write atomically, print the path
-  local tpl dir out tmp name
+page_name() {  # <project> <root>: the folder's name, plus a hash of the whole path so that
+  # two projects in folders of the same name (~/a/app, ~/b/app) never share a page
+  local name sum
+  name="$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
+  sum="$(printf '%s' "$2" | cksum | cut -d' ' -f1)"
+  printf '%s-%08x' "${name:-board}" "$sum"
+}
+
+write_page() {  # <model> <project> <root>: render, write atomically, print the path
+  local tpl dir out tmp
   tpl="$(template_of)" || die "the page template is missing: reinstall with install.sh"
-  name="$(printf '%s' "$2" | tr -c 'A-Za-z0-9._-' '_')"
   dir="$HOME/.claude/workflow/boards"
   mkdir -p "$dir" 2>/dev/null || die "cannot create $dir"
-  out="$dir/${name:-board}.html"
+  out="$dir/$(page_name "$2" "$3").html"
   tmp="$(mktemp "$out.XXXXXX")" || die "cannot write in $dir"
   printf '%s' "$tmp" > "$TMP/page"     # for the EXIT trap: this runs in a subshell
   if ! python3 -I -B "$HERE/wf-board.py" render "$1" "$tpl" > "$tmp"; then
@@ -252,7 +259,8 @@ main() {
     cat "$TMP/model.json"
     return 0
   fi
-  out="$(write_page "$TMP/manifest.json" "$(jq -r .project "$TMP/manifest.json")")" || exit 1
+  out="$(write_page "$TMP/model.json" "$(jq -r .project "$TMP/manifest.json")" \
+    "$(jq -r .root "$TMP/manifest.json")")" || exit 1
   jq -r '.counts | "\(.open) open · \(.doing) in progress · \(.ready) ready · \(.blocked) blocked · \(.needs_user) need you · \(.done) done"' \
     "$TMP/model.json"
   if [ -z "$no_open" ]; then

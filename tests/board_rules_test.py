@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from wf_board_model import build_model, counts_of, resolve_deps, unblocks  # noqa: E402
 from wf_board_parse import parse_backlog, split_deps                       # noqa: E402
-from wf_board_scope import owner_files                                     # noqa: E402
+from wf_board_scope import board_language, owner_files                     # noqa: E402
 from wf_board_tickets import attach_tickets, merge_branch_facts, ticket_finished  # noqa: E402
 
 
@@ -118,6 +118,11 @@ class Scope(unittest.TestCase):
         out = owner_files(files, repos, root)
         self.assertEqual([(f["owner"], f["lane"]) for f in out], [("api", "platform")])
 
+    def test_a_regional_tag_counts_as_its_language(self):
+        self.assertEqual(board_language("es-AR", []), "es")
+        self.assertEqual(board_language("", ["ES_ar", "es", "en"]), "es")
+        self.assertEqual(board_language(None, [None, ""]), "en")
+
 
 class Parse(unittest.TestCase):
     def test_done_rows_after_an_entry_under_done_are_rows(self):
@@ -139,6 +144,11 @@ class Parse(unittest.TestCase):
         m = build_model({}, [{"path": "b.md", "owner": "r", "lane": "", "parsed": parse_backlog(
             "## Open\n\n### A-1 — x\n\n**Status:** ready · **Horizon:** now · **Needs you:** ninguno\n")}], [])
         self.assertFalse(m["items"][0]["needs_user"])
+
+    def test_closed_is_a_field_not_an_extra(self):
+        m = build_model({}, [{"path": "b.md", "owner": "r", "lane": "", "parsed": parse_backlog(
+            "## Open\n\n### A-1 — x\n\n**Status:** done · **Closed:** 2026-12-01 · **Owner:** me\n")}], [])
+        self.assertEqual((m["items"][0]["closed"], m["items"][0]["extra"]), ("2026-12-01", {"owner": "me"}))
 
 
 def edge():
