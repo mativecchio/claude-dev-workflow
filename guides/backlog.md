@@ -125,8 +125,8 @@ In each repo's `.claude/workflow/config.json`, all optional:
 - `files`: a path, or a list of paths or `{ "path", "lane" }` (a default lane for the file's items). A path is absolute,
   `~/…`, or relative to the repo's main checkout, like `workspace.path`, so a worktree reads the
   same files. `wf-lib.sh backlog-files` prints what a repo resolves.
-- `tech_debt_log` is read as one more backlog file when it exists. It does not replace the usual
-  places: `/wf-init` proposes it for any repo with `docs/`.
+- `tech_debt_log` is read as one more backlog file when it exists, beside the usual places.
+  `/wf-init` proposes it for any repo with `docs/`.
 - Unless `files` is set, the board also looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md`
   and `BACKLOG.md`.
 - `lanes`: lane → % of time, read from the project root's config. A sum other than 100 is a
@@ -148,15 +148,18 @@ ticket in several repos is merged when no repo still has its branch open.
 
 ## The page
 
-`/wf-board` writes `~/.claude/workflow/boards/<project>.html`, outside every repo, and opens it.
+`/wf-board` writes `~/.claude/workflow/boards/<project>-<hash>.html`, outside every repo, and opens
+it; the hash of the project's path keeps apart two projects in folders of the same name.
 It is a snapshot: run the command again to see a change. Views: the board (one column per status,
 *To classify* only when something is in it, *Done* folded underneath), the blockers (what frees the
 most when it is done, counted through chains) and the roadmap (lanes by horizon, each lane's share
 as a bar). Filters by repo, lane and "needs you" are remembered per project in the browser.
 
 The page's language is one per board: `language` in `~/.claude/workflow/config.json`, else the
-language most repos of the board set in their config (a tie is `en`), else `en`. English and
-Spanish are available; any other falls back to English.
+language most repos of the board set in their config (a tie is `en`), else `en`. A regional tag
+counts as its language (`es-AR` is `es`). English and Spanish are available; any other falls back
+to English. `/wf-board` talks to you in the same language. The page is the one file the workflow
+writes in your language instead of English: it is read only by you, on this machine.
 
 ## Warnings
 

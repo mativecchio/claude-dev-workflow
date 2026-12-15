@@ -212,7 +212,7 @@ Create `.claude/workflow/config.json` at the project root:
     "Tests written and passing",
     "i18n keys added"
   ],
-  "backlog": { "files": ["docs/backlog.md"] }
+  "tech_debt_log": "docs/tech-debt.md"
 }
 ```
 
@@ -220,7 +220,7 @@ The commands read this file to adapt the DoD, know about related projects and un
 
 **`workspace`** — for a repo that is part of a multi-repo feature workspace (a Spec Kit repo that specifies features across repos and splits each into one slice per repo): `{"path": "../..", "key": "fe"}`, the workspace's path and this repo's key in its registry. The feature branch `001-name` then resolves to the slice ticket `001-fe`, `/wf-refine` starts from that slice of the workspace plan, and the plan's *Delivery tracking* takes the tracker's place. See `docs/architecture.md` → *Workspaces*.
 
-**`backlog`** — the files `/wf-board` reads: `{"files": ["docs/backlog.md", {"path": "docs/BACKLOG.md", "lane": "research"}]}`, paths from the repo's main checkout. Without it the board looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md` and `BACKLOG.md`; `tech_debt_log`, when the file exists, is read as one more. `lanes` (lane → % of time) in the project root's config draws the roadmap's shares. The format, a heading per task with `Status`, `Horizon`, `Lane` and `Depends on`, or the checkbox lists of a lab notebook read as they are, is in `guides/backlog.md`. The page goes to `~/.claude/workflow/boards/<project>.html`, never into a repo, in the global `language` if set, else the one most repos use.
+**`backlog`** — the files `/wf-board` reads: `{"files": ["docs/backlog.md", {"path": "docs/BACKLOG.md", "lane": "research"}]}`, paths from the repo's main checkout. Without it the board looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md` and `BACKLOG.md`; `tech_debt_log`, when the file exists, is read as one more. `lanes` (lane → % of time) in the project root's config draws the roadmap's shares. The format, a heading per task with `Status`, `Horizon`, `Lane` and `Depends on`, or the checkbox lists of a lab notebook read as they are, is in `guides/backlog.md`. The page goes to `~/.claude/workflow/boards/<project>-<hash>.html`, never into a repo, in the global `language` if set, else the one most repos use.
 
 `/wf-init` also offers to generate an **`AGENTS.md`** at the root. It isn't redundant with `config.json`: the latter is this system's format, while `AGENTS.md` is the one other tools read (Cursor, Codex, Copilot). The commands come from `checks`, so both files point at the same real commands.
 
@@ -236,7 +236,7 @@ The commands read this file to adapt the DoD, know about related projects and un
 
 `/wf-implement` can't be routed — it runs in your session, and the checkpoints and back-and-forth are the point of the stage. So it advises instead: at Step 0 it tells you whether the plan is solid enough to implement on a smaller model (approved, complexity ≤ 3, sister feature found) and leaves the switch to you. It records which model actually did the work, so `wf-stats.sh models` can answer whether the smaller model cost re-entries — comparing only tickets that had a strong plan, since mixing in the hard ones buries the answer.
 
-**`language`.** The language the commands address you in (`en` by default; set `"es"` for Spanish). It governs only what's spoken on screen — **everything written to disk is always in English**, regardless of this value: commit messages, plan.md, code, docs. The two are separate on purpose: a conversation has one reader, while a file gets read by other people and other tools long after the session ends.
+**`language`.** The language the commands address you in (`en` by default; set `"es"` for Spanish). It governs only what's spoken on screen — **everything written to disk is always in English**, regardless of this value: commit messages, plan.md, code, docs. The two are separate on purpose: a conversation has one reader, while a file gets read by other people and other tools long after the session ends. The one exception is `/wf-board`'s page, which has one reader too: it lives outside every repo, on this machine, and follows `language` in the global `~/.claude/workflow/config.json` when that is set, else the language most of its repos use. So does `/wf-board`'s chat. The global key is read by `/wf-board` only; every other command uses the project's.
 
 **`base_branch`.** Each command used to resolve it on its own, and `/wf-refine` had `develop` hardcoded, which broke in any repo on `main`.
 

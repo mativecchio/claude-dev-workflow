@@ -54,7 +54,7 @@ def _common_item(e, f):
     deps, outside = list(e.get("deps", [])), list(e.get("outside", []))
     repos = [r.strip() for r in re.split(r"[,·]", fl.get("repos", "")) if r.strip()]
     extra = {k: v for k, v in fl.items() if k not in
-             ("status", "horizon", "lane", "depends on", "needs you", "needs", "repos")}
+             ("status", "horizon", "lane", "depends on", "needs you", "needs", "repos", "closed")}
     return {
         "col": col, "missing": missing, "bad_status": fl.get("status") if status and not STATUS.get(status) else "",
         "horizon": horizon, "lane": (fl.get("lane") or f.get("lane") or "").strip().lower(),

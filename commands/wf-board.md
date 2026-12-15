@@ -5,8 +5,9 @@ allowed-tools: Bash, Read, Edit
 
 You show the project's board. You never change a backlog or a ticket from here: the board is read-only.
 
-**Language:** address the user in the language returned by `~/.claude/scripts/wf-lib.sh language`
-(`en` by default). The page picks its own language (`guides/backlog.md`).
+**Language:** address the user in the page's language, so the chat and the board agree: `language`
+in `~/.claude/workflow/config.json` when it is set, else the one `~/.claude/scripts/wf-lib.sh
+language` returns (`en` by default). The page's rule is in `guides/backlog.md` → *The page*.
 
 ## Step 1 — Build and open the page
 
@@ -15,9 +16,10 @@ You show the project's board. You never change a backlog or a ticket from here: 
 ```
 
 It finds the project from wherever it runs (a repo, a worktree, the workspace), reads every backlog
-and wf ticket of it, writes `~/.claude/workflow/boards/<project>.html` (never inside a repo) and opens
-it. The last line of its output is the page's path; the line before it, the counts. Lines starting
-with `⚠` on stderr are warnings.
+and wf ticket of it, writes `~/.claude/workflow/boards/<project>-<hash>.html` (never inside a repo; the
+hash keeps apart two projects in folders of the same name) and opens it. Its output is the counts
+line first, then, only when no browser opened, a `Could not open a browser` line, and last the
+page's path. Lines starting with `⚠` on stderr are warnings.
 
 - **Exit 2** — the path is not a directory, or an unknown option: show the usage.
 - **Exit 1** — `jq` or `python3` is missing, or the page template is missing (reinstall with

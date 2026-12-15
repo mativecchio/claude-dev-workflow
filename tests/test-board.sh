@@ -1,7 +1,8 @@
 #!/bin/bash
 #
-# Validates wf-board.sh --json (and through it wf-board.py and the pure
-# wf_board_*.py modules) against a temporary workspace. It touches no real project.
+# Validates wf-board.sh (the --json model, and the page it writes and opens), and
+# through it wf-board.py, the pure wf_board_*.py modules and the page template, against
+# temporary workspaces. It touches no real project.
 #
 # Usage:  ./tests/test-board.sh   (PYTHON=/usr/bin/python3 to pin the interpreter)
 
@@ -470,34 +471,73 @@ eq  "a directory that does not exist → exit 2" "2" "$?"
 echo "═══ wf-board: the page ═══"
 BD="$HOME/.claude/workflow/boards"
 data() { python3 -I -B -c 'import re,sys; t=open(sys.argv[1]).read(); print(re.search(r"<script id=\"board-data\" type=\"application/json\">(.*?)</script>", t, re.S).group(1))' "$1"; }
-OUT="$(bash "$S/wf-board.sh" --no-open "$Z" 2>/dev/null)"; RC=$?
-eq  "writes the page outside every repo; its path is the last line" "0|$BD/z.html" "$RC|$(printf '%s\n' "$OUT" | tail -1)"
+OUT="$(bash "$S/wf-board.sh" --no-open "$Z" 2>/dev/null)"; RC=$?; PG="$(printf '%s\n' "$OUT" | tail -1)"
+eq  "writes the page outside every repo; its path is the last line" "0|yes" \
+    "$RC|$(printf '%s\n' "$PG" | grep -qE "^$BD/z-[0-9a-f]{8}\.html\$" && [ -f "$PG" ] && echo yes)"
 has "and says the counts" "open ·" "$OUT"
-eq  "the page holds the same model as --json" "$(board "$Z" | jq -c '[.items[].id]')" "$(data "$BD/z.html" | jq -c '[.items[].id]')"
+eq  "the page holds the same model as --json" "$(board "$Z" | jq -c '[.items[].id]')" "$(data "$PG" | jq -c '[.items[].id]')"
 eq  "a title cannot close the data element, and reads back the same" '0|"Escapes </script><b>bold</b> & co"' \
-    "$(data "$BD/z.html" | grep -c '</\|<b>\|&')|$(data "$BD/z.html" | jq '.items[] | select(.id == "Z-3") | .title')"
-eq  "exactly one data slot filled, none left" "0" "$(grep -c '__WF_BOARD_DATA__' "$BD/z.html")"
+    "$(data "$PG" | grep -c '</\|<b>\|&')|$(data "$PG" | jq '.items[] | select(.id == "Z-3") | .title')"
+eq  "exactly one data slot filled, none left" "0" "$(grep -c '__WF_BOARD_DATA__' "$PG")"
 printf '#!/bin/sh\necho "$1" > "%s/opened"\n' "$SB" > "$SB/opener"; chmod +x "$SB/opener"
 WF_BOARD_OPENER="$SB/opener" bash "$S/wf-board.sh" "$Z" >/dev/null 2>&1
-eq  "opens the page it wrote" "$BD/z.html" "$(cat "$SB/opened" 2>/dev/null)"
+eq  "opens the page it wrote" "$PG" "$(cat "$SB/opened" 2>/dev/null)"
+rm -f "$SB/opened"; WF_BOARD_OPENER="$SB/opener" bash "$S/wf-board.sh" --no-open "$Z" >/dev/null 2>&1
+eq  "--no-open never calls the opener" "no" "$([ -e "$SB/opened" ] && echo yes || echo no)"
+mkdir -p "$SB/elsewhere"; cp -R "$Z" "$SB/elsewhere/z"
+P2="$(bash "$S/wf-board.sh" --no-open "$SB/elsewhere/z" 2>/dev/null | tail -1)"
+eq  "two projects in folders of the same name get two pages" "yes" \
+    "$([ "$P2" != "$PG" ] && [ -f "$P2" ] && [ -f "$PG" ] && echo yes)"
+eq  "the page states when it was generated" "true" "$(data "$PG" | jq '.generated_at | length > 0')"
+bash "$S/wf-board.sh" --no-open "$Z" >/dev/null 2>&1 & bash "$S/wf-board.sh" --no-open "$Z" >/dev/null 2>&1 & wait
+eq  "two runs at once → one complete page, no temporary file left" "true|0" \
+    "$(data "$PG" | jq '.items | length > 0')|$(ls "$BD" | grep -vc '\.html$')"
+mkdir -p "$SB/blank"
+PB="$(bash "$S/wf-board.sh" --no-open "$SB/blank" 2>/dev/null | tail -1)"
+eq  "nothing to show → an empty page that names the guide and /wf-init" "0|yes" \
+    "$(data "$PB" | jq '.items | length')|$(grep -q 'blankText:.*{g}.*{i}' "$PB" && grep -q 'guides/backlog.md' "$PB" && grep -q '/wf-init' "$PB" && echo yes)"
 OUT="$(WF_BOARD_OPENER=false bash "$S/wf-board.sh" "$Z" 2>/dev/null)"; RC=$?
 eq  "a browser that does not open → exit 0, the path to open by hand, the path last" \
-    "0|Could not open a browser. Open it: file://$BD/z.html|$BD/z.html" "$RC|$(printf '%s\n' "$OUT" | tail -2 | paste -sd'|' -)"
-cp "$BD/z.html" "$SB/before.html"
+    "0|Could not open a browser. Open it: file://$PG|$PG" "$RC|$(printf '%s\n' "$OUT" | tail -2 | paste -sd'|' -)"
+cp "$PG" "$SB/before.html"
 mkdir -p "$SB/noTpl/scripts"; cp "$S"/wf-board.sh "$S"/wf-board.py "$S"/wf_board_*.py "$S"/wf-lib.sh "$SB/noTpl/scripts/"
 bash "$SB/noTpl/scripts/wf-board.sh" --no-open "$Z" >/dev/null 2>"$SB/err"
-eq  "no template → exit 1, the previous page kept" "1|same" "$?|$(cmp -s "$BD/z.html" "$SB/before.html" && echo same)"
+eq  "no template → exit 1, the previous page kept" "1|same" "$?|$(cmp -s "$PG" "$SB/before.html" && echo same)"
 has "and says to reinstall" "install.sh" "$(cat "$SB/err")"
 mkdir -p "$SB/noTpl/templates"; sed 's/__WF_BOARD_DATA__/__WF_BOARD_DATA____WF_BOARD_DATA__/' "$REPO/templates/wf-board.html" > "$SB/noTpl/templates/wf-board.html"
 bash "$SB/noTpl/scripts/wf-board.sh" --no-open "$Z" >/dev/null 2>&1
-eq  "a template with two data slots → exit 1, the previous page kept, no temporary file left" "1|same|1" \
-    "$?|$(cmp -s "$BD/z.html" "$SB/before.html" && echo same)|$(ls "$BD" | wc -l | tr -d ' ')"
+eq  "a template with two data slots → exit 1, the previous page kept, no temporary file left" "1|same|0" \
+    "$?|$(cmp -s "$PG" "$SB/before.html" && echo same)|$(ls "$BD" | grep -vc '\.html$')"
 eq  "every text of the page has its Spanish" "" "$(python3 -I -B -c '
 import re, sys
 t = open(sys.argv[1]).read()
 keys = lambda lang: set(re.findall(r"(?:^|[,{]\s*)(\w+):\"", re.search(r"\n%s:\{(.*?)\}(?:,\n|\};)" % lang, t, re.S).group(1), re.M))
 en, es = keys("en"), keys("es")
 print(" ".join(sorted(en ^ es)))' "$REPO/templates/wf-board.html")"
+board "$Z" > "$SB/m.json"; board "$W" > "$SB/m2.json"
+eq  "every model field the page reads exists in the model" "" "$(python3 -I -B -c '
+import json, re, sys
+t, ms = open(sys.argv[1]).read(), [json.load(open(f)) for f in sys.argv[2:]]
+m = {k: v for x in ms for k, v in x.items()}
+for k in ("items", "lanes", "warnings"):
+    m[k] = [y for x in ms for y in x[k]]
+script = t[t.index("const D="):]
+union = lambda xs: set().union(*[set(x) for x in xs]) if xs else set()
+want = {"D": set(re.findall(r"\bD\.(\w+)", script)),
+        "x": set(re.findall(r"\bx\.(\w+)", script)) - {"_i"},
+        "d": set(re.findall(r"\bd\.(\w+)", script)),
+        "l": set(re.findall(r"\bl\.(\w+)", script)) - {"dataset"},
+        "w": set(re.findall(r"\bw\.(\w+)", script))}
+have = {"D": set(m), "x": union(m["items"]), "d": union([d for x in m["items"] for d in x["deps"]]),
+        "l": union(m["lanes"]) | {"key", "share", "cls"}, "w": union(m["warnings"]) | {"kind"}}
+have["x"] |= {"ticket"}
+print(" ".join(sorted("%s.%s" % (k, f) for k in want for f in want[k] - have[k])))' \
+    "$REPO/templates/wf-board.html" "$SB/m.json" "$SB/m2.json")"
+eq  "the page knows every column the model can give" "" "$(python3 -I -B -c '
+import re, sys
+sys.path.insert(0, sys.argv[2]); import wf_board_model as M
+cols = re.search(r"const COLS=\[(.*?)\]", open(sys.argv[1]).read()).group(1)
+print(" ".join(c for c in M.OPEN_COLS if "\"%s\"" % c not in cols))' "$REPO/templates/wf-board.html" "$S")"
 eq  "every warning kind has a text on the page and a row in the guide" "" "$(python3 -I -B -c '
 import re, sys
 sh, py = open(sys.argv[1]).read(), "".join(open(f).read() for f in sys.argv[2:])

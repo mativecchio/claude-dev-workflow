@@ -92,12 +92,14 @@ After writing, `wf-lib.sh workspace-check` must print `workspace=… key=…`.
 ## Step 4 — Detect structure and patterns
 
 Scan the top-level structure to see whether there's:
-- A backlog → `backlog.files`. Look in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md`,
-  `BACKLOG.md` and a debt log such as `docs/tech-debt.md`. In a workspace (Step 3b), the workspace's
-  `docs/backlog/<key>.md` is this repo's backlog: propose it as a path from the repo
-  (`../../docs/backlog/<key>.md`). Read each file found: one in neither format of
-  `~/.claude/workflow/guides/backlog.md` still goes in the list, and you say it will show as a warning
-  on `/wf-board` until it is rewritten. None found → Step 6 offers an empty one.
+- A backlog. `/wf-board` finds `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md` and
+  `BACKLOG.md` on its own, and in a workspace (Step 3b) the workspace's `docs/backlog/<key>.md` too,
+  so those need no config. Only a backlog elsewhere goes in `backlog.files`, and then every backlog
+  of the repo does, since setting `files` turns the usual places off. Read each file found: one in
+  neither format of `~/.claude/workflow/guides/backlog.md` will show as a warning on `/wf-board`
+  until it is rewritten; say so. None found → offer an empty one (Step 6, item 2).
+- `docs/` → `tech_debt_log`: `docs/tech-debt.md`, or the debt log the repo already keeps. `/wf-quick`
+  writes the E2E specs it defers there, and the board reads it as one more backlog file.
 - `src/i18n/` or `locales/` → i18n active → add "i18n keys added" to the DoD
 - `migrations/` → migrations active → add "Migrations included" to the DoD
 
@@ -139,7 +141,8 @@ Generate the config from what you detected and show it to the user before writin
     "Tests written and passing",
     "[items detected from the project]"
   ],
-  "backlog": { "files": ["[the backlog files found in Step 4]"] },
+  "tech_debt_log": "[docs/tech-debt.md, when the repo has docs/]",
+  "backlog": { "files": ["[only when Step 4 found a backlog outside the usual places]"] },
   "review_criteria": {
     "gitlab_project": "[the reviewer's project, e.g. entorno/docker-roiback]",
     "ref": "[its default branch]",
@@ -167,8 +170,10 @@ ones). A file can carry a default lane: `{ "path": "docs/BACKLOG.md", "lane": "r
 `files`, the board looks in the usual places on its own, so leave the key out when the backlog is
 already in one of them. `lanes` (lane → % of time) goes only in the config of the project's root (the
 workspace, or the repo when it is alone), and only if the user brings it up. The format is in
-`~/.claude/workflow/guides/backlog.md`. `tech_debt_log` is still read as one more backlog file; propose
-it only when the project already keeps such a log apart from its backlog.
+`~/.claude/workflow/guides/backlog.md`.
+
+**`tech_debt_log`** — where `/wf-quick` and the other stages record debt they do not fix now; propose
+it for any repo with `docs/`. `/wf-board` reads it as one more backlog file, beside the usual places.
 
 **`review_criteria`** — only when Step 2 found an automated MR reviewer in the CI; leave it out
 otherwise. Open the prompt and list in `sections` only the headings that hold what it checks, never
@@ -194,19 +199,18 @@ check is noisy: fix the path or drop the entry.
 If the user confirms (or adjusts):
 
 1. Create `.claude/workflow/` if it doesn't exist
-2. Write `.claude/workflow/config.json`
-3. Create an empty `.claude/workflow/improvement-log.md`:
+2. **An empty backlog, when Step 4 found none.** Ask whether to create `docs/backlog.md` (in a
+   workspace: the workspace's `docs/backlog/<key>.md`, if it does not exist) from
+   `~/.claude/workflow/templates/backlog.md`, so `/wf-board` has somewhere to read from. On yes, copy
+   it and replace its title with the project's name. Both are usual places, so the config needs no
+   `backlog` key for it. Never overwrite an existing file.
+3. Write `.claude/workflow/config.json`
+4. Create an empty `.claude/workflow/improvement-log.md`:
 ```markdown
 # Improvement Log
 
 _Record observations during the session with `/wf-improve <observation>`_
 ```
-
-4. **An empty backlog, when Step 4 found none.** Ask whether to create `docs/backlog.md` (in a
-   workspace: the workspace's `docs/backlog/<key>.md`, if it does not exist) from
-   `~/.claude/workflow/templates/backlog.md`, so `/wf-board` has somewhere to read from. On yes, copy
-   it, replace its title with the project's name, and add the path to `backlog.files` only when it is
-   not one of the usual places. Never overwrite an existing file.
 
 5. **`AGENTS.md` at the project root.** `config.json` is specific to this system; `AGENTS.md` is the format other tools read (Cursor, Codex, Copilot). Ask before creating it, and if it already exists, offer to update it instead of overwriting.
 

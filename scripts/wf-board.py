@@ -151,7 +151,14 @@ def render(template, model):
 
 
 USAGE = ("Usage: wf-board.py model <manifest.json>\n"
-         "       wf-board.py render <manifest.json> <template.html>\n")
+         "       wf-board.py render <model.json> <template.html>\n")
+
+
+def write_utf8(text):
+    """stdout as UTF-8 whatever the locale: -I ignores PYTHONIOENCODING, and the page says utf-8."""
+    sys.stdout.flush()
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
 
 
 def main(argv):
@@ -160,21 +167,20 @@ def main(argv):
         return 2
     text = read_text(argv[2])
     try:
-        manifest = json.loads(text or "")
+        data = json.loads(text or "")
     except ValueError:
-        sys.stderr.write("wf-board.py: the manifest is not valid JSON: %s\n" % argv[2])
+        sys.stderr.write("wf-board.py: not valid JSON: %s\n" % argv[2])
         return 1
-    model = model_of(manifest)
     if argv[1] == "model":
-        json.dump(model, sys.stdout, ensure_ascii=False, indent=1)
-        sys.stdout.write("\n")
+        write_utf8(json.dumps(model_of(data), ensure_ascii=False, indent=1) + "\n")
         return 0
-    page = render(read_text(argv[3]), model)
+    # render takes the model the terminal already reported, so the page cannot disagree with it
+    page = render(read_text(argv[3]), data)
     if page is None:
         sys.stderr.write("wf-board.py: the template is missing or does not hold exactly one %s: %s\n"
                          % (PLACEHOLDER, argv[3]))
         return 1
-    sys.stdout.write(page)
+    write_utf8(page)
     return 0
 
 
