@@ -3,7 +3,8 @@
 files it names, hand them to the pure parser and rules, print the result.
 
 Usage:
-  wf-board.py model <manifest.json>     the board model, as JSON, on stdout
+  wf-board.py model <manifest.json>                 the board model, as JSON, on stdout
+  wf-board.py render <manifest.json> <template>     the page, on stdout
 
 Run as `python3 -I -B`: -I drops this file's folder from sys.path, so it is put
 back explicitly; -B writes no __pycache__ into the installed scripts folder.
@@ -128,9 +129,34 @@ def model_of(manifest):
     return build_model(scope, files, tickets)
 
 
+PLACEHOLDER = "__WF_BOARD_DATA__"
+
+
+def to_script_json(model):
+    """The model as JSON safe inside <script type="application/json">: no `<`,
+    `>` or `&` that could close the element, no line separators JS rejects."""
+    text = json.dumps(model, ensure_ascii=False, separators=(",", ":"))
+    for ch, esc in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"),
+                    ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
+        text = text.replace(ch, esc)
+    return text
+
+
+def render(template, model):
+    """The page: the template with the model in its one data slot. None when the
+    template does not hold exactly one, so a broken template never writes a page."""
+    if template is None or template.count(PLACEHOLDER) != 1:
+        return None
+    return template.replace(PLACEHOLDER, to_script_json(model))
+
+
+USAGE = ("Usage: wf-board.py model <manifest.json>\n"
+         "       wf-board.py render <manifest.json> <template.html>\n")
+
+
 def main(argv):
-    if len(argv) != 3 or argv[1] != "model":
-        sys.stderr.write("Usage: wf-board.py model <manifest.json>\n")
+    if not ((len(argv) == 3 and argv[1] == "model") or (len(argv) == 4 and argv[1] == "render")):
+        sys.stderr.write(USAGE)
         return 2
     text = read_text(argv[2])
     try:
@@ -138,8 +164,17 @@ def main(argv):
     except ValueError:
         sys.stderr.write("wf-board.py: the manifest is not valid JSON: %s\n" % argv[2])
         return 1
-    json.dump(model_of(manifest), sys.stdout, ensure_ascii=False, indent=1)
-    sys.stdout.write("\n")
+    model = model_of(manifest)
+    if argv[1] == "model":
+        json.dump(model, sys.stdout, ensure_ascii=False, indent=1)
+        sys.stdout.write("\n")
+        return 0
+    page = render(read_text(argv[3]), model)
+    if page is None:
+        sys.stderr.write("wf-board.py: the template is missing or does not hold exactly one %s: %s\n"
+                         % (PLACEHOLDER, argv[3]))
+        return 1
+    sys.stdout.write(page)
     return 0
 
 

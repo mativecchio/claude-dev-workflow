@@ -410,6 +410,10 @@ cat > "$Z/BACKLOG.md" << 'EOF'
 
 **Status:** ready · **Horizon:** now
 
+### Z-3 — Escapes </script><b>bold</b> & co
+
+**Status:** parked
+
 ## Done
 
 | Item | Closed | Commit |
@@ -462,8 +466,44 @@ eq  "a registry with no Path column → a warning, repos from related_projects" 
     "$(jq -c "[$(warns registry_no_path), .repos]" "$SB/m.json")"
 bash "$S/wf-board.sh" --json "$SB/nowhere" >/dev/null 2>&1
 eq  "a directory that does not exist → exit 2" "2" "$?"
-bash "$S/wf-board.sh" "$W" >/dev/null 2>&1
-eq  "without --json → exit 2 until the page exists" "2" "$?"
+
+echo "═══ wf-board: the page ═══"
+BD="$HOME/.claude/workflow/boards"
+data() { python3 -I -B -c 'import re,sys; t=open(sys.argv[1]).read(); print(re.search(r"<script id=\"board-data\" type=\"application/json\">(.*?)</script>", t, re.S).group(1))' "$1"; }
+OUT="$(bash "$S/wf-board.sh" --no-open "$Z" 2>/dev/null)"; RC=$?
+eq  "writes the page outside every repo; its path is the last line" "0|$BD/z.html" "$RC|$(printf '%s\n' "$OUT" | tail -1)"
+has "and says the counts" "open ·" "$OUT"
+eq  "the page holds the same model as --json" "$(board "$Z" | jq -c '[.items[].id]')" "$(data "$BD/z.html" | jq -c '[.items[].id]')"
+eq  "a title cannot close the data element, and reads back the same" '0|"Escapes </script><b>bold</b> & co"' \
+    "$(data "$BD/z.html" | grep -c '</\|<b>\|&')|$(data "$BD/z.html" | jq '.items[] | select(.id == "Z-3") | .title')"
+eq  "exactly one data slot filled, none left" "0" "$(grep -c '__WF_BOARD_DATA__' "$BD/z.html")"
+printf '#!/bin/sh\necho "$1" > "%s/opened"\n' "$SB" > "$SB/opener"; chmod +x "$SB/opener"
+WF_BOARD_OPENER="$SB/opener" bash "$S/wf-board.sh" "$Z" >/dev/null 2>&1
+eq  "opens the page it wrote" "$BD/z.html" "$(cat "$SB/opened" 2>/dev/null)"
+OUT="$(WF_BOARD_OPENER=false bash "$S/wf-board.sh" "$Z" 2>/dev/null)"; RC=$?
+eq  "a browser that does not open → exit 0, the path to open by hand, the path last" \
+    "0|Could not open a browser. Open it: file://$BD/z.html|$BD/z.html" "$RC|$(printf '%s\n' "$OUT" | tail -2 | paste -sd'|' -)"
+cp "$BD/z.html" "$SB/before.html"
+mkdir -p "$SB/noTpl/scripts"; cp "$S"/wf-board.sh "$S"/wf-board.py "$S"/wf_board_*.py "$S"/wf-lib.sh "$SB/noTpl/scripts/"
+bash "$SB/noTpl/scripts/wf-board.sh" --no-open "$Z" >/dev/null 2>"$SB/err"
+eq  "no template → exit 1, the previous page kept" "1|same" "$?|$(cmp -s "$BD/z.html" "$SB/before.html" && echo same)"
+has "and says to reinstall" "install.sh" "$(cat "$SB/err")"
+mkdir -p "$SB/noTpl/templates"; sed 's/__WF_BOARD_DATA__/__WF_BOARD_DATA____WF_BOARD_DATA__/' "$REPO/templates/wf-board.html" > "$SB/noTpl/templates/wf-board.html"
+bash "$SB/noTpl/scripts/wf-board.sh" --no-open "$Z" >/dev/null 2>&1
+eq  "a template with two data slots → exit 1, the previous page kept, no temporary file left" "1|same|1" \
+    "$?|$(cmp -s "$BD/z.html" "$SB/before.html" && echo same)|$(ls "$BD" | wc -l | tr -d ' ')"
+eq  "every text of the page has its Spanish" "" "$(python3 -I -B -c '
+import re, sys
+t = open(sys.argv[1]).read()
+keys = lambda lang: set(re.findall(r"(?:^|[,{]\s*)(\w+):\"", re.search(r"\n%s:\{(.*?)\}(?:,\n|\};)" % lang, t, re.S).group(1), re.M))
+en, es = keys("en"), keys("es")
+print(" ".join(sorted(en ^ es)))' "$REPO/templates/wf-board.html")"
+eq  "every warning kind has a text on the page and a row in the guide" "" "$(python3 -I -B -c '
+import re, sys
+sh, py = open(sys.argv[1]).read(), "".join(open(f).read() for f in sys.argv[2:])
+kinds = set(re.findall(r"(?:^|[ )])warn ([a-z_]+)", sh, re.M)) | set(re.findall(r"\"kind\": \"([a-z_]+)\"", py))
+kinds |= {k for pair in re.findall(r"kind = \"([a-z_]+)\" if .* else \"([a-z_]+)\"", py) for k in pair}
+print("\n".join(sorted(kinds)))' "$S"/wf-board.sh "$S"/wf-board.py "$S"/wf_board_*.py | sort -u | while read -r k; do { grep -q "k_$k:" "$REPO/templates/wf-board.html" && grep -qF "| \`$k\`" "$REPO/guides/backlog.md"; } || printf '%s ' "$k"; done)"
 eq  "no __pycache__ written next to the scripts" "" "$(ls -d "$S/__pycache__" 2>/dev/null)"
 
 echo "═══════════════════════════"
