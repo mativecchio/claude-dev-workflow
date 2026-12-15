@@ -75,7 +75,7 @@ shows it after its stage (`⏳ install pending`, `⏳ installing`).
 ⚠️  Current branch: [branch] — doesn't look like the branch for [ticket]
 ```
 Don't block — report it and offer a concrete action, not just a warning:
-- If `{workflowDir}/state.json` already has a `branch` field saved from a previous session → offer `git checkout [saved branch]` (if it exists locally or remotely).
+- If `{workflowDir}/state.json` already has a `branch` field saved from a previous session → offer to switch to it as `guides/ticket-resolution.md` → *Where a ticket's work goes* says (step 3, `free`): fetch, check out, and on failure ask.
 - If there's no saved branch and this is the first time this ticket is activated → offer to create a new one: `git checkout -b <name> [base branch]`, with `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `set-state branch`.
 - If the user prefers to stay on the current branch as-is → continue without forcing anything.
 

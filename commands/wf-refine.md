@@ -201,7 +201,8 @@ say "open a session there for `/wf-analyze`" where it applies, and stop.
 When the work stays here:
 - **the current branch is the ticket's** → nothing to create.
 - **the ticket records a branch** → fetch it and check it out as the guide says (step 3, `free`),
-  after the user agrees; if the checkout fails, show the error and stop.
+  after the user agrees. If the checkout fails, the guide asks: a new branch (go on as
+  *otherwise*) or stop.
 - **otherwise** → a new branch:
   ```bash
   BASE=$(~/.claude/scripts/wf-lib.sh base)

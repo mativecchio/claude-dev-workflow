@@ -805,6 +805,9 @@ eq  "once the user removes the guard, the stale lock is taken over" "0/yes/no" "
 ln -s "$DP 0" "$LK"   # stale: the take goes through the cleanup guard
 has "taking the lock leaves the caller's own traps alone" "echo mine" "$(cd "$SW3" && bash -c 'source "$1"; trap "echo mine" INT; _wf_install_take "$2" >/dev/null 2>&1; trap -p INT' _ "$L" "$SW3")"
 rm -f "$LK"
+echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"
+ERR="$(cd "$SW3" && bash -c 'source "$1"; _wf_install_take() { return 130; }; wf_worktree_setup MA-872 "$2" 1' _ "$L" "$SW3" 2>&1)"; RC=$?
+eq  "an interrupt while taking the lock stops the setup" "130/0" "$RC/$(printf '%s' "$ERR" | grep -c "cannot create" || true)"
 echo garbage > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; rm -f "$SW3/installed.txt"
 setup MA-872 "$SW3" 0 >/dev/null 2>&1; RC=$?
 eq  "a marker with unknown content is not ready" "3/pending" "$RC/$(marker "$SW3")"
