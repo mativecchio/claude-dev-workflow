@@ -214,6 +214,7 @@ Installed to `~/.claude/scripts/`; commands invoke them by fixed path. Each repl
 | `wf-checks.sh` | DoD items that a command can answer exactly | Runs `checks` from `config.json`. `/wf-validate` runs it *before* spawning an agent — a linter answers "any console.log?" exactly and for free |
 | `wf-event.sh` | "Append this JSON object to `events.jsonl`" as a prompt instruction | Builds the line with `jq` from named flags, filling `ts`/`project`/`ticket`/`stage`/`source` from state. Rejects unknown events and missing required fields |
 | `wf-stats.sh` | Reasoning over the raw log by hand | One subcommand per §10 question, so a proposal can cite the query that produced it |
+| `wf-board.sh` (+ `wf-board.py`, `wf_board_*.py`) | Reading every backlog and ticket by hand to see what is blocked | Bash gathers the files, git facts and config into a manifest; `wf-board.py` turns it into the board model with the pure `wf_board_*` modules, and renders it into `~/.claude/workflow/templates/wf-board.html`. The page is written to `~/.claude/workflow/boards/`, never into a repo |
 
 ### Stage vocabulary, and the two names that are not stages
 
@@ -319,7 +320,7 @@ The circuit is now closed in three places:
 |---|---|
 | `repo_path` in the global config, merged on every install (not skipped when the file exists), always the main checkout — from a worktree, the git common dir without `/.git`, the rule of `ws_main_of` and `wf_main_root` | `/wf-retro` and `/wf-improve` know where the source lives and edit there, then reinstall; a worktree's path would vanish with its ticket |
 | An install stops off `main`: a work branch, or HEAD ahead of or behind the local `origin/main` ref (no fetch). It asks `[y/N]` in a terminal and exits 2 without one; `--force` / `WF_INSTALL_FORCE=1` skip it | An install mirrors the checkout, so one from a work branch would drop from the `CLAUDE.md` block and from `~/.claude/` whatever only main has. `/wf-retro` and `/wf-improve` report the exit 2 instead of forcing |
-| `install.sh --check` | Reports drift without writing: differing files, missing files, and `wf-*` installed with no source in the repo |
+| `install.sh --check` | Reports drift without writing: differing files, missing files (the page templates under `~/.claude/workflow/templates/` included), and `wf-*` installed with no source in the repo |
 | The `CLAUDE.md` block is regenerated between its markers on every install | The global command list can't go stale forever. Content outside the markers is never touched |
 
 Every workflow change is recorded in `~/.claude/workflow/improvements.md` with its evidence. Per brainstorm §0: no evidence, no change.
