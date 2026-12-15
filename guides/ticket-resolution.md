@@ -75,11 +75,14 @@ ticket on its own.
 2. **It is here.** The current branch is the ticket's → work here.
 3. **Otherwise**, `wf-lib.sh checkout-busy <ticket>`:
    - **exit 1** (`free`) → work here, after the user agrees:
-     - the ticket records a branch → `git fetch origin <branch>` (a failure is fine: it may exist
-       only here), then `git checkout <branch>`; if it is behind `origin/<branch>`, say so. No
-       `set-state`: it is recorded already. If the checkout fails, show its error and ask: create
-       a new branch (as below, replacing the recorded one), or stop? Never replace a recorded
-       branch on your own: a deleted branch and an unreachable remote look alike.
+     - the ticket records a branch → `git fetch <remote> <branch>` (a failure is fine: it may
+       exist only here), then `git checkout <branch>`; if it has an upstream and is behind it
+       (`git rev-list --count <branch>..<branch>@{upstream}`), say so. No `set-state`: it is
+       recorded already. If the checkout fails, show its error. Only when the branch is found
+       neither locally nor on a remote (`git show-ref` lists no `refs/heads/<branch>` and no
+       `refs/remotes/*/<branch>`), ask: create a new branch (as below, replacing the recorded
+       one), or stop? Say whether the fetch failed: a deleted branch and an unreachable remote
+       look alike. Any other failure → stop. Never replace a recorded branch on your own.
      - otherwise → create one with the name from `wf-lib.sh branch-name` (each command says from
        which base and with which type) and record it with `set-state branch`.
    - **exit 2** (it cannot tell) → say so, and ask: work here, or a worktree? Never take it as

@@ -808,6 +808,9 @@ rm -f "$LK"
 echo pending > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"
 ERR="$(cd "$SW3" && bash -c 'source "$1"; _wf_install_take() { return 130; }; wf_worktree_setup MA-872 "$2" 1' _ "$L" "$SW3" 2>&1)"; RC=$?
 eq  "an interrupt while taking the lock stops the setup" "130/0" "$RC/$(printf '%s' "$ERR" | grep -c "cannot create" || true)"
+rm -f "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"
+(cd "$SW3" && bash -c 'source "$1"; _wf_install_take() { return 130; }; wf_worktree_setup MA-872 "$2" 1' _ "$L" "$SW3" >/dev/null 2>&1)
+eq  "an interrupted first setup still leaves the worktree pending" "pending" "$(marker "$SW3")"
 echo garbage > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; rm -f "$SW3/installed.txt"
 setup MA-872 "$SW3" 0 >/dev/null 2>&1; RC=$?
 eq  "a marker with unknown content is not ready" "3/pending" "$RC/$(marker "$SW3")"
