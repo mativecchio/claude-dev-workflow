@@ -394,39 +394,45 @@ _wf_install_running() {
 # guard. Nobody else removes a lock but its owner, so the stale lock read there
 # is still the one removed, and a lock taken meanwhile is live and stays. The
 # guard never expires on its own: any expiry would let two processes hold it.
-# An interrupt removes it; it is held for milliseconds, so one is left only by
-# a process killed with SIGKILL (or a crash) inside that window, and the message
-# names it for the user to remove.
-_wf_install_take() {
-  local l v pid g
-  l="$(_wf_install_lock "$1")" || return 2
+# HUP, INT and TERM remove it; it is held for milliseconds, so one is left only
+# by SIGKILL, a crash, or a signal in the instant between mkdir and held=1 (or
+# held=0 and rmdir), and the message names it for the user to remove. The lock
+# stores $$, which in a subshell is still the pid of the shell running
+# wf-lib.sh: the process that lives as long as the install.
+_wf_install_take() (  # a subshell: its traps never touch the caller's
+  l="$(_wf_install_lock "$1")" || exit 2
   # A directory there is a lock of the earlier format, never released: ln -s
   # would create the link inside it and "succeed".
   [ -d "$l" ] && [ ! -L "$l" ] && rm -rf "$l"
-  ln -s "$$ $(date +%s)" "$l" 2>/dev/null && return 0
+  ln -s "$$ $(date +%s)" "$l" 2>/dev/null && exit 0
   if pid="$(_wf_install_running "$1")"; then
-    echo "⚠ install running (pid $pid) in $1" >&2; return 1
+    echo "⚠ install running (pid $pid) in $1" >&2; exit 1
   fi
   g="$l.cleanup"
+  # held is 1 only while this process owns the guard: a signal removes the
+  # guard only then, never one another process took after ours was released.
+  held=0
+  for sig in HUP INT TERM; do
+    trap '[ "$held" = 1 ] && rmdir "$g" 2>/dev/null; exit '"$(( 128 + $(kill -l "$sig") ))" "$sig"
+  done
   if mkdir "$g" 2>/dev/null; then
-    # An interrupt while holding the guard must not leave it behind.
-    trap 'rmdir "$g" 2>/dev/null; exit 130' INT TERM
+    held=1
     if v="$(readlink "$l" 2>/dev/null)" && [ -n "$v" ] && ! _wf_install_running "$1" >/dev/null; then
       rm -f "$l"
     fi
+    held=0
     rmdir "$g" 2>/dev/null
-    trap - INT TERM
   fi
-  ln -s "$$ $(date +%s)" "$l" 2>/dev/null && return 0
+  ln -s "$$ $(date +%s)" "$l" 2>/dev/null && exit 0
   if pid="$(_wf_install_running "$1")"; then
-    echo "⚠ install running (pid $pid) in $1" >&2; return 1
+    echo "⚠ install running (pid $pid) in $1" >&2; exit 1
   fi
   if [ -d "$g" ]; then
     echo "⚠ a stale install lock is being cleared in $1; run it again. If it says this again, no install is running: remove $g" >&2
-    return 4
+    exit 4
   fi
-  return 2
-}
+  exit 2
+)
 
 # wf-resources.sh without BASH_SOURCE, which is empty when this file is
 # sourced from zsh.
@@ -475,7 +481,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   state="$(cat "$marker" 2>/dev/null)"
   copied=1; _wf_worktree_copy "$main" "$wt" || copied=0
   cmd="$(wf_config '.worktree.install')"
-  installed=0; running=0; failed=0; attempted=0
+  installed=0; running=0; failed=0; attempted=0; cleared=0
   if [ -z "$cmd" ]; then installed=1
   else
     case "$state" in ready|installed) installed=1 ;; esac
@@ -485,7 +491,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
     if [ "$lk" = 0 ]; then
       attempted=1
       trap 'rm -f "$(_wf_install_lock "$wt")"' EXIT
-      trap 'exit 130' INT TERM
+      trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
       workers=""
       if bin="$(_wf_resources_bin)"; then workers="$("$bin" workers 2>/dev/null)"; fi
       case "$workers" in ''|*[!0-9]*)
@@ -495,7 +501,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
       else failed=1; echo "⚠ install failed in $wt ($cmd)" >&2; fi
       rm -f "$(_wf_install_lock "$wt")"; trap - EXIT
     elif [ "$lk" = 1 ]; then running=1
-    elif [ "$lk" = 4 ]; then running=1   # its own message says what to do
+    elif [ "$lk" = 4 ]; then cleared=1   # its own message says what to do
     else echo "⚠ cannot create the install lock in $(dirname "$marker")" >&2
     fi
   elif [ "$installed" = 0 ] && _wf_install_running "$wt" >/dev/null; then
@@ -524,10 +530,11 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
       echo "⚠ cannot write the setup marker in $(dirname "$marker")" >&2; exit 3; }
   fi
   [ "$new" = ready ] && exit 0
-  if [ "$installed" = 0 ] && [ "$running" = 0 ]; then
-    echo "⚠ $t: install pending in $wt — run: wf-lib.sh worktree-new $t --install" >&2
+  again="wf-lib.sh worktree-new $t"; [ "$installed" = 0 ] && again="$again --install"
+  if [ "$installed" = 0 ] && [ "$running" = 0 ] && [ "$cleared" = 0 ]; then
+    echo "⚠ $t: install pending in $wt — run: $again" >&2
   elif [ "$copied" = 0 ]; then
-    echo "⚠ $t: setup incomplete in $wt — fix the copy above, then run: wf-lib.sh worktree-new $t" >&2
+    echo "⚠ $t: setup incomplete in $wt — fix the copy above, then run: $again" >&2
   fi
   exit 3
 )

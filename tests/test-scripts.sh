@@ -802,6 +802,9 @@ eq  "an old cleanup guard does not expire on its own" "3/no/yes" "$RC/$([ -e "$S
 rmdir "$LK.cleanup"
 setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
 eq  "once the user removes the guard, the stale lock is taken over" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -d "$LK.cleanup" ] && echo yes || echo no)"
+ln -s "$DP 0" "$LK"   # stale: the take goes through the cleanup guard
+has "taking the lock leaves the caller's own traps alone" "echo mine" "$(cd "$SW3" && bash -c 'source "$1"; trap "echo mine" INT; _wf_install_take "$2" >/dev/null 2>&1; trap -p INT' _ "$L" "$SW3")"
+rm -f "$LK"
 echo garbage > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; rm -f "$SW3/installed.txt"
 setup MA-872 "$SW3" 0 >/dev/null 2>&1; RC=$?
 eq  "a marker with unknown content is not ready" "3/pending" "$RC/$(marker "$SW3")"
