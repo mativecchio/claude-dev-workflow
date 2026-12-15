@@ -14,6 +14,15 @@ ok()   { echo "  ✅ $1"; PASS=$((PASS+1)); }
 bad()  { echo "  ❌ $1"; FAIL=$((FAIL+1)); }
 check(){ if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1"; fi; }
 
+# The suite runs from work branches and worktrees, which install.sh refuses
+# without --force (CASE 9 tests that guard on its own sandbox).
+export WF_INSTALL_FORCE=1
+# repo_path names the main checkout, also when the suite runs from a worktree.
+COMMON="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+GITDIR="$(git -C "$REPO" rev-parse --path-format=absolute --git-dir 2>/dev/null)"
+MAIN_REPO="$REPO"
+[ -n "$COMMON" ] && [ "$COMMON" != "$GITDIR" ] && MAIN_REPO="${COMMON%/.git}"
+
 echo "═══ CASE 1 — clean install ═══"
 HOME="$SB" "$REPO/install.sh" >/dev/null 2>&1 || echo "  (install returned $?)"
 C="$SB/.claude"
@@ -22,7 +31,7 @@ check "wf-commit.md installed"           "[ -f $C/commands/wf-commit.md ]"
 check "wf-deploy.md installed"           "[ -f $C/commands/wf-deploy.md ]"
 check "responsibilities guide installed" "[ -s $C/workflow/guides/responsibilities.md ]"
 check "improvements.md created"          "[ -s $C/workflow/improvements.md ]"
-check "repo_path written"                "[ \"\$(jq -r .repo_path $C/workflow/config.json)\" = \"$REPO\" ]"
+check "repo_path written"                "[ \"\$(jq -r .repo_path $C/workflow/config.json)\" = \"$MAIN_REPO\" ]"
 check "telemetry hook copied"            "[ -x $C/hooks/wf-telemetry.sh ]"
 check "hooks registered in settings"     "[ \$(jq '[.hooks[][].hooks[].command] | map(select(contains(\"wf-telemetry\"))) | length' $C/settings.json) -eq 4 ]"
 check "wf-shape registered on PostToolUse" "[ \$(jq '[.hooks.PostToolUse[].hooks[].command] | map(select(contains(\"wf-shape\"))) | length' $C/settings.json) -eq 1 ]"
@@ -39,7 +48,7 @@ check "--check reports no divergences"   "echo \"\$OUT\" | grep -q 'No divergenc
 echo "═══ CASE 3 — preexisting global config WITHOUT repo_path (the real case) ═══"
 echo '{"preferences":{"language":"es"},"my_key":42}' > "$C/workflow/config.json"
 HOME="$SB" "$REPO/install.sh" >/dev/null 2>&1
-check "repo_path was merged"             "[ \"\$(jq -r .repo_path $C/workflow/config.json)\" = \"$REPO\" ]"
+check "repo_path was merged"             "[ \"\$(jq -r .repo_path $C/workflow/config.json)\" = \"$MAIN_REPO\" ]"
 check "preexisting keys preserved"       "[ \$(jq -r .my_key $C/workflow/config.json) -eq 42 ]"
 
 echo "═══ CASE 4 — CLAUDE.md with an old block + the user's own content ═══"
@@ -117,6 +126,98 @@ check "--check without jq doesn't abort"  "[ $RC -ne 127 ]"
 check "--check without jq explains why"   "echo \"\$OUT\" | grep -q 'jq is not installed'"
 check "--check without jq: no false drift" "! echo \"\$OUT\" | grep -q 'installed version does not match'"
 rm -rf "$BIN"
+
+echo "═══ CASE 9 — installing from anything but main ═══"
+# A git sandbox holding this working tree (uncommitted edits included), with
+# main as its branch and a local origin/main ref. Physical path, so the
+# worktree case compares against what git reports.
+G="$(cd "$(mktemp -d)" && pwd -P)"
+R="$G/repo"; mkdir -p "$R"
+(cd "$REPO" && git ls-files -co --exclude-standard -z | xargs -0 tar cf -) | (cd "$R" && tar xf -)
+gq() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+gq init -q -b main; gq add -A; gq commit -q -m base
+gq update-ref refs/remotes/origin/main HEAD
+# One fresh HOME per run: whether anything was written is the assertion.
+inst() { local h="$G/home$1"; shift; mkdir -p "$h"; HOME="$h" "$@" </dev/null; }
+
+OUT="$(inst 1 env -u WF_INSTALL_FORCE "$R/install.sh" 2>&1)"; RC=$?
+check "on main = origin/main: installs"        "[ $RC -eq 0 ]"
+check "on main = origin/main: no warning"      "! echo \"\$OUT\" | grep -q 'Not installing from main'"
+check "main checkout: repo_path is the repo"   "[ \"\$(jq -r .repo_path $G/home1/.claude/workflow/config.json)\" = \"$R\" ]"
+
+gq checkout -q -b feature-x
+OUT="$(inst 2 env -u WF_INSTALL_FORCE "$R/install.sh" 2>&1)"; RC=$?
+check "branch, no terminal: exits 2"           "[ $RC -eq 2 ]"
+check "branch: names the branch"               "echo \"\$OUT\" | grep -q 'on feature-x, not main'"
+check "branch: names the way past it"          "echo \"\$OUT\" | grep -q -- '--force or WF_INSTALL_FORCE=1'"
+check "branch: nothing installed"              "[ ! -e $G/home2/.claude/workflow/config.json ] && [ ! -e $G/home2/.claude/CLAUDE.md ]"
+
+OUT="$(inst 3 env -u WF_INSTALL_FORCE "$R/install.sh" --force 2>&1)"; RC=$?
+check "branch + --force: installs"             "[ $RC -eq 0 ] && [ -s $G/home3/.claude/workflow/config.json ]"
+OUT="$(inst 4 env WF_INSTALL_FORCE=1 "$R/install.sh" 2>&1)"; RC=$?
+check "branch + WF_INSTALL_FORCE=1: installs"  "[ $RC -eq 0 ] && [ -s $G/home4/.claude/workflow/config.json ]"
+OUT="$(inst 3 env -u WF_INSTALL_FORCE "$R/install.sh" --check 2>&1)"; RC=$?
+check "branch + --check: not blocked"          "[ $RC -ne 2 ] && ! echo \"\$OUT\" | grep -q 'Not installing from main'"
+
+gq checkout -q main
+echo "local only" > "$R/LOCAL-ONLY"; gq add LOCAL-ONLY; gq commit -q -m unpushed
+OUT="$(inst 5 env -u WF_INSTALL_FORCE "$R/install.sh" 2>&1)"; RC=$?
+check "main ahead of origin/main: exits 2"     "[ $RC -eq 2 ]"
+check "main ahead: says what is unpushed"      "echo \"\$OUT\" | grep -q '1 commit(s) that are not in origin/main'"
+gq reset -q --hard origin/main
+
+# main behind origin/main: what only origin has would be dropped.
+gq commit -q --allow-empty -m upstream; gq update-ref refs/remotes/origin/main HEAD; gq reset -q --hard HEAD~1
+OUT="$(inst 8 env -u WF_INSTALL_FORCE "$R/install.sh" 2>&1)"; RC=$?
+check "main behind origin/main: exits 2"       "[ $RC -eq 2 ] && echo \"\$OUT\" | grep -q '1 commit(s) behind origin/main'"
+gq reset -q --hard origin/main
+
+gq checkout -q --detach HEAD
+OUT="$(inst 9 env -u WF_INSTALL_FORCE "$R/install.sh" 2>&1)"; RC=$?
+check "detached HEAD: exits 2"                 "[ $RC -eq 2 ] && echo \"\$OUT\" | grep -q 'on a detached HEAD, not main'"
+gq checkout -q main
+
+gq update-ref -d refs/remotes/origin/main
+OUT="$(inst 10 env -u WF_INSTALL_FORCE "$R/install.sh" 2>&1)"; RC=$?
+check "main with no origin/main ref: installs" "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q 'Not installing from main'"
+gq update-ref refs/remotes/origin/main HEAD
+
+gq checkout -q feature-x
+OUT="$(inst 11 env -u WF_INSTALL_FORCE "$R/install.sh" --force --check 2>&1)"; RC=$?
+check "--force --check: only checks"           "[ $RC -ne 2 ] && echo \"\$OUT\" | grep -q 'Comparing repo vs installed' && [ ! -e $G/home11/.claude/workflow/config.json ]"
+
+# The prompt, through a pseudo-terminal. The pause lets the answer arrive
+# before script(1) passes on the end of input.
+if script -q /dev/null true </dev/null >/dev/null 2>&1; then
+  tty_inst() { local h="$G/home$1"; mkdir -p "$h"; (sleep 1; printf '%s\n' "$2"; sleep 1) |
+    HOME="$h" script -q /dev/null env -u WF_INSTALL_FORCE "$R/install.sh" 2>&1 | tr -d '\r'; }
+  OUT="$(tty_inst 12 y)"
+  check "terminal, answer y: installs"         "echo \"\$OUT\" | grep -q 'Install anyway' && [ -s $G/home12/.claude/workflow/config.json ]"
+  OUT="$(tty_inst 13 n)"
+  check "terminal, answer n: nothing installed" "echo \"\$OUT\" | grep -q 'Nothing installed' && [ ! -e $G/home13/.claude/workflow/config.json ]"
+else
+  echo "  (script(1) unavailable: terminal prompt not exercised)"
+fi
+gq checkout -q main
+
+# A copy unpacked inside another repository is not a checkout of its own:
+# the outer repository's branch must not block it.
+O="$G/outer"; mkdir -p "$O"; git -C "$O" init -q -b feat
+cp -R "$R" "$O/claude-workflow"; rm -rf "$O/claude-workflow/.git"
+OUT="$(inst 14 env -u WF_INSTALL_FORCE "$O/claude-workflow/install.sh" 2>&1)"; RC=$?
+check "copy inside another repo: installs"     "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q 'Not installing from main'"
+
+echo "═══ CASE 10 — repo_path from a worktree ═══"
+W="$G/wt/claude-workflow"
+gq worktree add -q -b ticket-x "$W" main
+OUT="$(inst 6 env -u WF_INSTALL_FORCE "$W/install.sh" --force 2>&1)"; RC=$?
+check "worktree install succeeds"              "[ $RC -eq 0 ]"
+check "repo_path is the main checkout"         "[ \"\$(jq -r .repo_path $G/home6/.claude/workflow/config.json)\" = \"$R\" ]"
+check "files still come from the worktree"     "echo \"\$OUT\" | grep -q 'Installing claude-workflow from $W'"
+OUT="$(inst 7 env -u WF_INSTALL_FORCE "$W/install.sh" 2>&1)"; RC=$?
+check "worktree on its branch: warned, exits 2" "[ $RC -eq 2 ] && echo \"\$OUT\" | grep -q 'on ticket-x, not main'"
+check "worktree: names the main checkout"     "echo \"\$OUT\" | grep -q '→ $R/install.sh'"
+rm -rf "$G"
 
 echo ""
 echo "═══════════════════════════"

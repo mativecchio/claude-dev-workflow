@@ -111,7 +111,9 @@ For each proposal, ask for confirmation before applying:
 
 After applying a workflow improvement:
 1. Record the evidence in `~/.claude/workflow/improvements.md` — rule §0: without citable evidence, the change isn't applied.
-2. Reinstall: `"{repoPath}/install.sh"`
+2. Reinstall: `"{repoPath}/install.sh"`. On **exit 2** it installed nothing, because `{repoPath}`
+   is not on `main` level with `origin/main`; show the user the reason it printed, and rerun
+   with `--force` only if the user asks for it.
 3. Verify: `"{repoPath}/install.sh" --check`
 
 The change stays in the repo's working tree, uncommitted.

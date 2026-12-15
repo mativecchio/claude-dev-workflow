@@ -17,10 +17,41 @@ CLAUDE_MD="$CLAUDE_DIR/CLAUDE.md"
 VERSION="$(cat "$REPO_DIR/VERSION" 2>/dev/null | tr -d '[:space:]')"
 [ -n "$VERSION" ] || VERSION="0.0.0"
 
+CHECK=0
+FORCE="${WF_INSTALL_FORCE:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK=1 ;;
+    --force) FORCE=1 ;;
+  esac
+done
+
+# Only treat REPO_DIR as a git checkout when it is the top of one: a copy of
+# the repo unpacked inside some other repository must not inherit its branch.
+IN_GIT=0
+if command -v git >/dev/null 2>&1; then
+  TOP="$(git -C "$REPO_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -n "$TOP" ] && [ "$(cd "$TOP" && pwd -P)" = "$(cd "$REPO_DIR" && pwd -P)" ] && IN_GIT=1
+fi
+
+# The checkout `repo_path` must name. From a linked worktree
+# (.worktrees/<ticket>/claude-workflow) that is the main checkout, found the way
+# ws_main_of (wf-session.sh) and wf_main_root (wf-lib.sh) find it: the common
+# git dir without /.git. A worktree is removed when its ticket ends, and
+# /wf-retro and /wf-improve would be left editing a folder that is gone.
+MAIN_DIR="$REPO_DIR"
+if [ "$IN_GIT" = 1 ]; then
+  GIT_DIR_ABS="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)"
+  GIT_COMMON="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [ -n "$GIT_COMMON" ] && [ "$GIT_DIR_ABS" != "$GIT_COMMON" ]; then
+    case "$GIT_COMMON" in */.git) MAIN_DIR="${GIT_COMMON%/.git}" ;; esac
+  fi
+fi
+
 # --- --check mode: report divergences without writing anything -------------
 # The repo is the source of truth. /wf-retro and /wf-improve edit the repo and
 # reinstall; this mode verifies that discipline hasn't been broken.
-if [ "${1:-}" = "--check" ]; then
+if [ "$CHECK" = 1 ]; then
   echo "🔍 Comparing repo vs installed..."
   DIVERGENCES=0
 
@@ -127,6 +158,54 @@ if [ "${1:-}" = "--check" ]; then
   exit 1
 fi
 
+# --- Installing from anything but main -------------------------------------
+# An install mirrors the checkout: the CLAUDE.md block is regenerated from it,
+# and commands and scripts that only main has are simply not copied. From a work
+# branch, or a main that is behind or ahead of origin, that silently drops or
+# adds what the checkout differs in. Compares against the local origin/main ref
+# without fetching: wf-lib.sh refreshes it in the background once a day, and
+# --check fetches when asked.
+if [ "$IN_GIT" = 1 ] && [ "$FORCE" != 1 ]; then
+  OFF_MAIN=""
+  off_main() { OFF_MAIN="${OFF_MAIN:+$OFF_MAIN; }$1"; }
+  BRANCH="$(git -C "$REPO_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "a detached HEAD")"
+  [ "$BRANCH" != "main" ] && off_main "the checkout is on $BRANCH, not main"
+  if git -C "$REPO_DIR" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null 2>&1; then
+    COUNTS="$(git -C "$REPO_DIR" rev-list --left-right --count refs/remotes/origin/main...HEAD 2>/dev/null || echo "0 0")"
+    BEHIND="${COUNTS%%[[:space:]]*}"; AHEAD="${COUNTS##*[[:space:]]}"
+    case "$BEHIND" in ''|*[!0-9]*) BEHIND=0 ;; esac
+    case "$AHEAD"  in ''|*[!0-9]*) AHEAD=0 ;; esac
+    [ "$AHEAD" -gt 0 ]  && off_main "HEAD has $AHEAD commit(s) that are not in origin/main"
+    [ "$BEHIND" -gt 0 ] && off_main "HEAD is $BEHIND commit(s) behind origin/main (git pull first)"
+  fi
+  if [ -n "$OFF_MAIN" ]; then
+    {
+      echo "⚠️  Not installing from main: $OFF_MAIN."
+      echo "    Installing from here regenerates the CLAUDE.md block from this checkout,"
+      echo "    dropping what only main has, and leaves out commands and scripts that"
+      echo "    exist only on main."
+      if [ "$MAIN_DIR" != "$REPO_DIR" ]; then
+        echo "    This is a worktree; the main checkout is $MAIN_DIR"
+        echo "    → $MAIN_DIR/install.sh (with main checked out there)"
+      else
+        echo "    Install from main, up to date with origin."
+      fi
+      echo "    To install from here anyway: --force or WF_INSTALL_FORCE=1."
+    } >&2
+    if [ -t 0 ]; then
+      printf '    Install anyway? [y/N] ' >&2
+      read -r ANSWER || ANSWER=""
+      case "$ANSWER" in
+        y|Y|yes|YES) ;;
+        *) echo "    Nothing installed." >&2; exit 2 ;;
+      esac
+    else
+      echo "    No terminal to confirm: nothing installed (exit 2)." >&2
+      exit 2
+    fi
+  fi
+fi
+
 echo "📦 Installing claude-workflow from $REPO_DIR..."
 
 # Create directories if they don't exist
@@ -176,11 +255,11 @@ if command -v jq >/dev/null 2>&1 && jq -e . "$WORKFLOW_DIR/config.json" >/dev/nu
   # nothing has ever read them. `preferences.language` in particular became
   # actively misleading once `language` turned into a real per-project key, so a
   # stale global copy would read like it controls something. It doesn't.
-  if jq --arg p "$REPO_DIR" --arg v "$VERSION" \
+  if jq --arg p "$MAIN_DIR" --arg v "$VERSION" \
        '.repo_path = $p | .installed_version = $v | del(.projects, .preferences)' \
        "$WORKFLOW_DIR/config.json" > "$TMP" 2>/dev/null; then
     mv "$TMP" "$WORKFLOW_DIR/config.json"
-    echo "  ✓ repo_path points to $REPO_DIR"
+    echo "  ✓ repo_path points to $MAIN_DIR"
     echo "  ✓ installed version: $VERSION"
   else
     rm -f "$TMP"
