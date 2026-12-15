@@ -47,6 +47,9 @@ git -C "$SB/fe" checkout -q -b 001-upload
 eq "a feature branch outside a workspace: none" "" "$(bash "$S" ticket "$SB/fe")"
 mkdir -p "$SB/fe/.claude/workflow"; echo '{"workspace":{"path":"..","key":"fe"}}' > "$SB/fe/.claude/workflow/config.json"
 eq "in a workspace, the slice ticket"        "001-FE" "$(bash "$S" ticket "$SB/fe")"
+git -C "$SB/fe" checkout -q -b 002-fix-oauth2-10
+eq "the slice before a key in the branch name" "002-FE" "$(bash "$S" ticket "$SB/fe")"
+git -C "$SB/fe" checkout -q 001-upload
 # A key inside a longer word is no key: a UUID folder above the checkout.
 git -C "$SB/app" worktree add -q -b 001-upload "$SB/622bb075-54e9-4947/app"
 eq "no key from inside a UUID folder name"   ""      "$(bash "$S" ticket "$SB/622bb075-54e9-4947/app")"
@@ -57,6 +60,22 @@ git -C "$SB/fe" worktree add -q -b 002-live "$SB/fe-wt" develop
 eq "a worktree without its own config uses the main one" "002-FE" "$(bash "$S" ticket "$SB/fe-wt")"
 mkdir -p "$SB/fe-wt/.claude/workflow"; echo '{"workspace":{"path":"..","key":"web"}}' > "$SB/fe-wt/.claude/workflow/config.json"
 eq "a worktree with its own config uses it"  "002-WEB" "$(bash "$S" ticket "$SB/fe-wt")"
+# QUICK tickets: the whole key, and a keyless branch through the state that records it.
+git -C "$SB/app" worktree add -q -b fix/copy-fix "$SB/.worktrees/QUICK-20261207-copy-fix/app"
+git -C "$SB/app" worktree add -q -b fix/other "$SB/.worktrees/quick-20261207-low-case/app"
+eq "a QUICK folder gives the whole key"      "QUICK-20261207-COPY-FIX" "$(bash "$S" ticket "$SB/.worktrees/QUICK-20261207-copy-fix/app")"
+eq "a lower-case QUICK folder too"           "QUICK-20261207-LOW-CASE" "$(bash "$S" ticket "$SB/.worktrees/quick-20261207-low-case/app")"
+git -C "$SB/app" checkout -q -b feat/add-login
+eq "a keyless branch no ticket records: none" "" "$(bash "$S" ticket "$SB/app")"
+mkdir -p "$SB/app/.claude/workflow/QUICK-20261208-add-login" "$SB/app/.claude/workflow/MA-99"
+echo 'broken{' > "$SB/app/.claude/workflow/MA-99/state.json"
+echo '{"branch":"feat/add-login"}' > "$SB/app/.claude/workflow/QUICK-20261208-add-login/state.json"
+eq "a keyless branch: the ticket whose state records it" "QUICK-20261208-ADD-LOGIN" "$(bash "$S" ticket "$SB/app")"
+git -C "$SB/app" checkout -q -b QUICK-20261208-add-login-the-form
+echo '{"branch":"QUICK-20261208-add-login-the-form"}' > "$SB/app/.claude/workflow/QUICK-20261208-add-login/state.json"
+eq "a QUICK branch named <ticket>-<slug>: the ticket that records it" "QUICK-20261208-ADD-LOGIN" "$(bash "$S" ticket "$SB/app")"
+git -C "$SB/app" checkout -q develop
+rm -rf "$SB/app/.claude/workflow/QUICK-20261208-add-login" "$SB/app/.claude/workflow/MA-99"
 
 echo "═══ bind / allow ═══"
 export CLAUDE_CODE_SESSION_ID=s1
