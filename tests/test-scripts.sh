@@ -792,9 +792,14 @@ sleep 0 & DP=$!; wait "$DP"; ln -s "$DP 0" "$LK"; mkdir "$LK.cleanup"
 ERR="$(setup MA-872 "$SW3" 1 2>&1)"; RC=$?
 eq  "a stale lock another process is clearing: no install" "3/no/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -L "$LK" ] && echo yes || echo no)"
 has "and it says to run it again" "being cleared" "$ERR"
+has "and names the guard to remove if it stays" "remove $LK.cleanup" "$ERR"
+has "nothing runs, so the install is still pending" "install pending in $SW3" "$ERR"
 touch -t 202001010000 "$LK.cleanup"
 setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
-eq  "a cleanup guard left by a killed process expires" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -d "$LK.cleanup" ] && echo yes || echo no)"
+eq  "an old cleanup guard does not expire on its own" "3/no/yes" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -d "$LK.cleanup" ] && echo yes || echo no)"
+rmdir "$LK.cleanup"
+setup MA-872 "$SW3" 1 >/dev/null 2>&1; RC=$?
+eq  "once the user removes the guard, the stale lock is taken over" "0/yes/no" "$RC/$([ -e "$SW3/installed.txt" ] && echo yes || echo no)/$([ -d "$LK.cleanup" ] && echo yes || echo no)"
 echo garbage > "$(git -C "$SW3" rev-parse --absolute-git-dir)/wf-setup"; rm -f "$SW3/installed.txt"
 setup MA-872 "$SW3" 0 >/dev/null 2>&1; RC=$?
 eq  "a marker with unknown content is not ready" "3/pending" "$RC/$(marker "$SW3")"

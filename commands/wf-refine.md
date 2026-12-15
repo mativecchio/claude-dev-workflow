@@ -199,9 +199,10 @@ for BC-XXXX, with the name from `wf-lib.sh branch-name BC-XXXX "<ticket title>"`
 say "open a session there for `/wf-analyze`" where it applies, and stop.
 
 When the work stays here:
-- the current branch is the ticket's → nothing to create;
-- the ticket records a branch → suggest `git checkout <recorded branch>`;
-- otherwise →
+- **the current branch is the ticket's** → nothing to create.
+- **the ticket records a branch** → show `git checkout <recorded branch>` and ask: "Should I switch
+  to it?" If the user confirms, run it. The state already records it: no `set-state`.
+- **otherwise** → a new branch:
   ```bash
   BASE=$(~/.claude/scripts/wf-lib.sh base)
   NAME=$(~/.claude/scripts/wf-lib.sh branch-name BC-XXXX "<ticket title>")
@@ -209,16 +210,17 @@ When the work stays here:
   ```
   🌿 Suggested branch: git checkout -b $NAME $BASE
   ```
-`branch-name` is the one naming rule: `<ticket>-<slug>` for a tracker key, `<type>/<slug>` for a
-QUICK ticket or a project without a tracker (both configurable: `branch_pattern`,
-`branch_pattern_no_key`), and the feature's branch for a workspace slice (`001-upload`, the same
-in every repo). If it refuses a name that another ticket or branch already has, ask for another
-description. Show the exact command and ask: "Should I create the branch?" If the user confirms,
-run it and save the branch:
-```bash
-WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""
-```
-In each of these cases — a branch created, checked out, already current, or declined — the work
+  `branch-name` is the one naming rule: `<ticket>-<slug>` for a tracker key, `<type>/<slug>` for a
+  QUICK ticket or a project without a tracker (both configurable: `branch_pattern`,
+  `branch_pattern_no_key`), and the feature's branch for a workspace slice (`001-upload`, the same
+  in every repo). If it refuses a name that another ticket or branch already has, ask for another
+  description. Show the exact command and ask: "Should I create the branch?" If the user confirms,
+  run it and save the branch:
+  ```bash
+  WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""
+  ```
+
+In each of these three cases — the switch or the creation done or declined — the work
 stays in this checkout: save
 `{ "activeTicket": "BC-XXXX" }` in `.claude/workflow/state.json`. Without it, a branch that names
 no ticket would resolve to the previous ticket's pointer and the next stage would write there.

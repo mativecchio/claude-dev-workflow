@@ -386,13 +386,16 @@ _wf_install_running() {
   printf '%s' "$pid"
 }
 
-# Takes the install lock: 0 taken; 1 another install is running (or a stale
-# lock is being cleared); 2 the lock cannot be created. Two installs started at
-# once cannot both win. A lock whose process is gone is stale, and only the
-# process holding the cleanup guard (a directory: mkdir is atomic) removes it,
-# after reading it again under the guard. Nobody else removes a lock but its
-# owner, so the stale lock read there is still the one removed, and a lock
-# taken meanwhile is live and stays.
+# Takes the install lock: 0 taken; 1 another install is running; 2 the lock
+# cannot be created; 4 a stale lock is being cleared, or a cleanup guard was
+# left behind. Two installs started at once cannot both win. A lock whose
+# process is gone is stale, and only the process holding the cleanup guard (a
+# directory: mkdir is atomic) removes it, after reading it again under the
+# guard. Nobody else removes a lock but its owner, so the stale lock read there
+# is still the one removed, and a lock taken meanwhile is live and stays. The
+# guard never expires on its own: any expiry would let two processes hold it.
+# It lives for microseconds, so one is left only by a process killed inside
+# that window, and the message names it for the user to remove.
 _wf_install_take() {
   local l v pid g
   l="$(_wf_install_lock "$1")" || return 2
@@ -404,8 +407,6 @@ _wf_install_take() {
     echo "⚠ install running (pid $pid) in $1" >&2; return 1
   fi
   g="$l.cleanup"
-  # A guard left behind by a killed process: older than a minute.
-  [ -n "$(find "$g" -maxdepth 0 -type d -mmin +1 2>/dev/null)" ] && rmdir "$g" 2>/dev/null
   if mkdir "$g" 2>/dev/null; then
     if v="$(readlink "$l" 2>/dev/null)" && [ -n "$v" ] && ! _wf_install_running "$1" >/dev/null; then
       rm -f "$l"
@@ -416,7 +417,10 @@ _wf_install_take() {
   if pid="$(_wf_install_running "$1")"; then
     echo "⚠ install running (pid $pid) in $1" >&2; return 1
   fi
-  [ -d "$g" ] && { echo "⚠ a stale install lock is being cleared in $1; run it again" >&2; return 1; }
+  if [ -d "$g" ]; then
+    echo "⚠ a stale install lock is being cleared in $1; run it again. If it says this again, no install is running: remove $g" >&2
+    return 4
+  fi
   return 2
 }
 
@@ -487,6 +491,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
       else failed=1; echo "⚠ install failed in $wt ($cmd)" >&2; fi
       rm -f "$(_wf_install_lock "$wt")"; trap - EXIT
     elif [ "$lk" = 1 ]; then running=1
+    elif [ "$lk" = 4 ]; then :   # nothing runs: the "install pending" hint stays
     else echo "⚠ cannot create the install lock in $(dirname "$marker")" >&2
     fi
   elif [ "$installed" = 0 ] && _wf_install_running "$wt" >/dev/null; then
