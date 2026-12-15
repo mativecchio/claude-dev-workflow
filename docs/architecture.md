@@ -317,7 +317,8 @@ The circuit is now closed in three places:
 
 | Mechanism | What it guarantees |
 |---|---|
-| `repo_path` in the global config, merged on every install (not skipped when the file exists) | `/wf-retro` and `/wf-improve` know where the source lives and edit there, then reinstall |
+| `repo_path` in the global config, merged on every install (not skipped when the file exists), always the main checkout — from a worktree, the git common dir without `/.git`, the rule of `ws_main_of` and `wf_main_root` | `/wf-retro` and `/wf-improve` know where the source lives and edit there, then reinstall; a worktree's path would vanish with its ticket |
+| An install stops off `main`: a work branch, or HEAD ahead of or behind the local `origin/main` ref (no fetch). It asks `[y/N]` in a terminal and exits 2 without one; `--force` / `WF_INSTALL_FORCE=1` skip it | An install mirrors the checkout, so one from a work branch would drop from the `CLAUDE.md` block and from `~/.claude/` whatever only main has. `/wf-retro` and `/wf-improve` report the exit 2 instead of forcing |
 | `install.sh --check` | Reports drift without writing: differing files, missing files, and `wf-*` installed with no source in the repo |
 | The `CLAUDE.md` block is regenerated between its markers on every install | The global command list can't go stale forever. Content outside the markers is never touched |
 
@@ -344,7 +345,7 @@ It keeps the containment rules the hook had: no network call on the path (the `g
 
 Note this is distinct from `improvements.md`: that records individual workflow changes with their evidence and lives per-machine; `CHANGELOG.md` records releases and lives in the repo.
 
-`tests/test-install.sh` exercises all three against a sandbox `HOME`, so the real `~/.claude` is never touched: clean install, drift detection, `repo_path` merged into a pre-existing config, `CLAUDE.md` regenerated without disturbing content outside the markers, and third-party hooks in `settings.json` surviving reinstall.
+`tests/test-install.sh` exercises all three against a sandbox `HOME`, so the real `~/.claude` is never touched: clean install, drift detection, `repo_path` merged into a pre-existing config, `CLAUDE.md` regenerated without disturbing content outside the markers, third-party hooks in `settings.json` surviving reinstall, the off-main guard (branch, detached HEAD, ahead, behind, the terminal prompt through `script`, a copy inside another repository) on a git sandbox, and `repo_path` from a worktree.
 
 ## `AGENTS.md`
 

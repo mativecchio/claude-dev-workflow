@@ -21,6 +21,8 @@ To reinstall after changing the repo:
 ~/claude-workflow/install.sh
 ```
 
+Install from `main`, level with `origin/main`. From a work branch, or a `main` ahead of or behind origin, `install.sh` explains what would be lost and asks before installing; without a terminal it installs nothing and exits 2. `--force` or `WF_INSTALL_FORCE=1` skip the check. Run from a worktree, it still records the main checkout as `repo_path`.
+
 ---
 
 ## Usage
