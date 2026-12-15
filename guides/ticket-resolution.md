@@ -74,9 +74,13 @@ ticket on its own.
    relay every ⚠ line it prints, say "<ticket> is in <path> — open a session there", and stop.
 2. **It is here.** The current branch is the ticket's → work here.
 3. **Otherwise**, `wf-lib.sh checkout-busy <ticket>`:
-   - **exit 1** (`free`) → work here: check out the branch the ticket records, or create one with
-     the name from `wf-lib.sh branch-name` (each command says from which base and with which type),
-     after the user agrees, and record it with `set-state branch`.
+   - **exit 1** (`free`) → work here, after the user agrees:
+     - the ticket records a branch → `git fetch origin <branch>` (a failure is fine: it may exist
+       only here), then `git checkout <branch>`. If the checkout fails, show its error and stop:
+       never replace a recorded branch on your own, the user decides. No `set-state`: it is
+       recorded already.
+     - otherwise → create one with the name from `wf-lib.sh branch-name` (each command says from
+       which base and with which type) and record it with `set-state branch`.
    - **exit 2** (it cannot tell) → say so, and ask: work here, or a worktree? Never take it as
      free: switching branch carries uncommitted work along without a word. "Here" goes on as
      `free`; "a worktree" as `busy` below.
@@ -92,7 +96,10 @@ ticket on its own.
      - **The user declines** → don't switch branch and don't create one here. Say the ticket can
        start once this checkout is free (its work committed, stashed or moved), and stop.
 4. **The pointer** (`activeTicket`) is written only when the work stays here: 2, or 3 on `free`
-   (or on exit 2 when the user chose here), whether or not a branch was created.
+   (or on exit 2 when the user chose here), whether or not a branch was created. One exception:
+   the user declined the switch or the new branch while the current branch belongs to another
+   ticket → stop and say so; that branch wins over the pointer, and the next stage would write
+   into the other ticket.
    Stopping at 1 or 3 means no `cd` there, no pointer, and no "now active": a session works one
    ticket, so the work goes on in a session opened in that checkout.
 
