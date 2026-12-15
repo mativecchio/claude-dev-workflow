@@ -56,12 +56,21 @@ def owner_files(files, repos, root):
     return list(chosen.values())
 
 
+def primary_language(tag):
+    """The lowercase primary subtag of a language tag: es-AR -> es; '' when there is none."""
+    if not isinstance(tag, str):
+        return ""
+    return re.split(r"[-_]", tag.strip().lower(), maxsplit=1)[0]
+
+
 def board_language(global_lang, repo_langs):
-    """One language per board: the global setting, else most repos', else en."""
+    """One language per board: the global setting, else most repos', else en.
+    A tag like es-AR or ES_ar counts as its primary subtag, es."""
+    global_lang = primary_language(global_lang)
     if global_lang:
         return global_lang
     counts = {}
-    for l in repo_langs:
+    for l in map(primary_language, repo_langs):
         if l:
             counts[l] = counts.get(l, 0) + 1
     if not counts:

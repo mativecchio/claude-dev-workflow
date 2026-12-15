@@ -29,6 +29,11 @@ C="$SB/.claude"
 NCMD=$(ls "$REPO"/commands/wf*.md | wc -l | tr -d ' ')   # derived: parallel branches add commands
 check "commands installed ($NCMD)"         "[ \$(ls $C/commands/wf*.md | wc -l) -eq $NCMD ]"
 check "board modules installed"          "[ -f $C/scripts/wf_board_model.py ] && [ -f $C/scripts/wf_board_scope.py ] && [ -f $C/scripts/wf_board_parse.py ] && [ -f $C/scripts/wf_board_tickets.py ] && [ -x $C/scripts/wf-board.py ]"
+check "templates installed"               "[ -f $C/workflow/templates/wf-board.html ] && [ -f $C/workflow/templates/backlog.md ]"
+check "the /wf-board row in CLAUDE.md"        "grep -q '/wf-board' $C/CLAUDE.md"
+mkdir -p "$SB/proj"; printf '### P-1 — One\n\n**Status:** ready · **Horizon:** now\n' > "$SB/proj/BACKLOG.md"
+check "the installed board finds its template and writes the page" \
+  "P=\"\$(HOME=$SB bash $C/scripts/wf-board.sh --no-open $SB/proj 2>/dev/null | tail -1)\"; case \"\$P\" in $C/workflow/boards/proj-*.html) grep -q P-1 \"\$P\" ;; *) false ;; esac"
 check "backlog guide installed"          "[ -s $C/workflow/guides/backlog.md ]"
 check "wf-commit.md installed"           "[ -f $C/commands/wf-commit.md ]"
 check "wf-deploy.md installed"           "[ -f $C/commands/wf-deploy.md ]"
@@ -84,10 +89,12 @@ check "telemetry not duplicated"         "[ \$(jq '[.hooks[][].hooks[].command] 
 echo "═══ CASE 6 — --check detects orphans and divergences ═══"
 echo "# command with no origin in the repo" > "$C/commands/wf-invented.md"
 echo "modified" >> "$C/commands/wf-test.md"
+echo "<!-- modified -->" >> "$C/workflow/templates/wf-board.html"
 OUT="$(HOME="$SB" "$REPO/install.sh" --check 2>&1)"; RC=$?
 check "--check exits 1"                  "[ $RC -eq 1 ]"
 check "detects the orphan"               "echo \"\$OUT\" | grep -q 'orphan.*wf-invented'"
 check "detects the divergent file"       "echo \"\$OUT\" | grep -q 'differs: wf-test.md'"
+check "detects a changed page template"   "echo \"\$OUT\" | grep -q 'wf-board.html'"
 
 echo "═══ CASE 7 — versioning ═══"
 rm -f "$C/commands/wf-invented.md"

@@ -3,6 +3,8 @@ with no file, git or shell. Run by tests/test-board.sh; alone:
   python3 -I -B tests/board_rules_test.py
 Python 3.9, standard library only.
 """
+import importlib.util
+import json
 import os
 import sys
 import unittest
@@ -11,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from wf_board_model import build_model, counts_of, resolve_deps, unblocks  # noqa: E402
 from wf_board_parse import parse_backlog, split_deps                       # noqa: E402
-from wf_board_scope import owner_files                                     # noqa: E402
+from wf_board_scope import board_language, owner_files                     # noqa: E402
 from wf_board_tickets import attach_tickets, merge_branch_facts, ticket_finished  # noqa: E402
 
 
@@ -116,6 +118,11 @@ class Scope(unittest.TestCase):
         out = owner_files(files, repos, root)
         self.assertEqual([(f["owner"], f["lane"]) for f in out], [("api", "platform")])
 
+    def test_a_regional_tag_counts_as_its_language(self):
+        self.assertEqual(board_language("es-AR", []), "es")
+        self.assertEqual(board_language("", ["ES_ar", "es", "en"]), "es")
+        self.assertEqual(board_language(None, [None, ""]), "en")
+
 
 class Parse(unittest.TestCase):
     def test_done_rows_after_an_entry_under_done_are_rows(self):
@@ -137,6 +144,36 @@ class Parse(unittest.TestCase):
         m = build_model({}, [{"path": "b.md", "owner": "r", "lane": "", "parsed": parse_backlog(
             "## Open\n\n### A-1 — x\n\n**Status:** ready · **Horizon:** now · **Needs you:** ninguno\n")}], [])
         self.assertFalse(m["items"][0]["needs_user"])
+
+    def test_closed_is_a_field_not_an_extra(self):
+        m = build_model({}, [{"path": "b.md", "owner": "r", "lane": "", "parsed": parse_backlog(
+            "## Open\n\n### A-1 — x\n\n**Status:** done · **Closed:** 2026-12-01 · **Owner:** me\n")}], [])
+        self.assertEqual((m["items"][0]["closed"], m["items"][0]["extra"]), ("2026-12-01", {"owner": "me"}))
+
+
+def edge():
+    """wf-board.py, whose name is not importable."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "wf-board.py")
+    spec = importlib.util.spec_from_file_location("wf_board_edge", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Render(unittest.TestCase):
+    def test_data_cannot_leave_its_element_and_reads_back(self):
+        model = {"t": "</script><!-- & \u2028\u2029 é"}
+        out = edge().to_script_json(model)
+        for bad in ("<", ">", "&", "\u2028", "\u2029"):
+            self.assertNotIn(bad, out)
+        self.assertEqual(json.loads(out), model)
+
+    def test_exactly_one_slot(self):
+        e = edge()
+        self.assertEqual(e.render("a__WF_BOARD_DATA__b", {}), "a{}b")
+        self.assertIsNone(e.render("a", {}))
+        self.assertIsNone(e.render("__WF_BOARD_DATA____WF_BOARD_DATA__", {}))
+        self.assertIsNone(e.render(None, {}))
 
 
 if __name__ == "__main__":
