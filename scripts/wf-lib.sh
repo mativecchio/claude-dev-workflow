@@ -398,7 +398,8 @@ _wf_install_running() {
 # by SIGKILL, a crash, or a signal in the instant between mkdir and held=1 (or
 # held=0 and rmdir), and the message names it for the user to remove. The lock
 # stores $$, which in a subshell is still the pid of the shell running
-# wf-lib.sh: the process that lives as long as the install.
+# wf-lib.sh: the script's own process when run as a command, but the user's
+# shell when sourced (see the ticket's tech debt).
 _wf_install_take() (  # a subshell: its traps never touch the caller's
   l="$(_wf_install_lock "$1")" || exit 2
   # A directory there is a lock of the earlier format, never released: ln -s
@@ -488,6 +489,8 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   fi
   if [ "$installed" = 0 ] && [ "$install" = 1 ]; then
     _wf_install_take "$wt"; lk=$?
+    # Interrupted while taking it: its trap cleaned up and exited 128+signal.
+    [ "$lk" -ge 128 ] && exit "$lk"
     if [ "$lk" = 0 ]; then
       attempted=1
       trap 'rm -f "$(_wf_install_lock "$wt")"' EXIT
@@ -530,7 +533,8 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
       echo "⚠ cannot write the setup marker in $(dirname "$marker")" >&2; exit 3; }
   fi
   [ "$new" = ready ] && exit 0
-  again="wf-lib.sh worktree-new $t"; [ "$installed" = 0 ] && again="$again --install"
+  again="wf-lib.sh worktree-new $t"
+  [ "$installed" = 0 ] && [ "$running" = 0 ] && [ "$cleared" = 0 ] && again="$again --install"
   if [ "$installed" = 0 ] && [ "$running" = 0 ] && [ "$cleared" = 0 ]; then
     echo "⚠ $t: install pending in $wt — run: $again" >&2
   elif [ "$copied" = 0 ]; then
