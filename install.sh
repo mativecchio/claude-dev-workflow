@@ -94,7 +94,7 @@ if [ "$CHECK" = 1 ]; then
     fi
   done
 
-  for s in "$REPO_DIR/scripts/"*.sh; do
+  for s in "$REPO_DIR/scripts/"*.sh "$REPO_DIR/scripts/"*.py; do
     [ -e "$s" ] || continue
     b="$(basename "$s")"
     if [ ! -f "$SCRIPTS_DIR/$b" ] || ! diff -q "$s" "$SCRIPTS_DIR/$b" >/dev/null 2>&1; then
@@ -108,6 +108,15 @@ if [ "$CHECK" = 1 ]; then
     b="$(basename "$g")"
     if [ ! -f "$WORKFLOW_DIR/guides/$b" ] || ! diff -q "$g" "$WORKFLOW_DIR/guides/$b" >/dev/null 2>&1; then
       echo "  ✗ guide differs or is missing: $b"
+      DIVERGENCES=$((DIVERGENCES + 1))
+    fi
+  done
+
+  for t in "$REPO_DIR/templates/"*; do
+    [ -e "$t" ] || continue
+    b="$(basename "$t")"
+    if [ ! -f "$WORKFLOW_DIR/templates/$b" ] || ! diff -q "$t" "$WORKFLOW_DIR/templates/$b" >/dev/null 2>&1; then
+      echo "  ✗ template differs or is missing: $b"
       DIVERGENCES=$((DIVERGENCES + 1))
     fi
   done
@@ -223,8 +232,10 @@ echo "  ✓ $(ls "$REPO_DIR/commands/"*.md | wc -l | tr -d ' ') commands install
 echo "→ Copying scripts..."
 mkdir -p "$SCRIPTS_DIR"
 cp "$REPO_DIR/scripts/"*.sh "$SCRIPTS_DIR/"
-chmod +x "$SCRIPTS_DIR/"*.sh
-echo "  ✓ $(ls "$REPO_DIR/scripts/"*.sh | wc -l | tr -d ' ') scripts installed in $SCRIPTS_DIR"
+# The board's Python modules (wf-board.py and the pure wf_board_*.py it imports).
+cp "$REPO_DIR/scripts/"*.py "$SCRIPTS_DIR/"
+chmod +x "$SCRIPTS_DIR/"*.sh "$SCRIPTS_DIR/wf-board.py"
+echo "  ✓ $(ls "$REPO_DIR/scripts/"*.sh "$REPO_DIR/scripts/"*.py | wc -l | tr -d ' ') scripts installed in $SCRIPTS_DIR"
 
 # Copy guides: checklists several commands read at a fixed path, so one rule
 # lives in one file instead of being copied into each command's prompt.
@@ -232,6 +243,12 @@ echo "→ Copying guides..."
 mkdir -p "$WORKFLOW_DIR/guides"
 cp "$REPO_DIR/guides/"*.md "$WORKFLOW_DIR/guides/"
 echo "  ✓ $(ls "$REPO_DIR/guides/"*.md | wc -l | tr -d ' ') guides installed in $WORKFLOW_DIR/guides"
+
+# Copy templates: files the commands copy or fill in (the empty backlog /wf-init
+# offers, the page /wf-board writes), at a fixed path like the guides.
+mkdir -p "$WORKFLOW_DIR/templates"
+cp "$REPO_DIR/templates/"* "$WORKFLOW_DIR/templates/"
+echo "  ✓ $(ls "$REPO_DIR/templates/" | wc -l | tr -d ' ') templates installed in $WORKFLOW_DIR/templates"
 
 # Copy agents
 echo "→ Copying agents..."
@@ -405,6 +422,7 @@ Slash commands are available for the full development cycle. Use them whenever t
 | `/wf-improve` | Record an observation, or review everything accumulated |
 | `/wf-jira` | Generate or enrich a Jira ticket |
 | `/wf-daily` | What to say at the daily, or record a note for it |
+| `/wf-board` | Read-only task board of the project (backlogs + wf tickets) as a page; reprioritise by asking to edit the backlog |
 | `/wf-ready` | Take a ticket's MRs out of draft and announce them in the team's chat |
 | `/wf-test-env` | Test a change running in an environment like a QA (plan, data with a way back, browser, report by severity), or validate it in production |
 | `/wf-demo` | Live demo of a change, step by step, narrated like test-in-env's --explain --step; optional voice into a call (--voice) and spoken commands (--listen) |
@@ -529,7 +547,7 @@ echo ""
 echo "Available commands: /wf, /wf-init, /wf-quick, /wf-refine, /wf-analyze, /wf-review-plan,"
 echo "  /wf-implement, /wf-validate, /wf-test, /wf-commit, /wf-deploy,"
 echo "  /wf-mr-desc, /wf-mr-review, /wf-retro, /wf-improve, /wf-jira, /wf-daily,"
-echo "  /wf-ready, /wf-demo, /wf-test-env, /wf-discover"
+echo "  /wf-ready, /wf-demo, /wf-test-env, /wf-discover, /wf-board"
 echo ""
 echo "To set up a new project: run /wf-init from its root."
 echo "To verify that repo and installation match: install.sh --check"
