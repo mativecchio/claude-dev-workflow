@@ -112,6 +112,15 @@ if [ "$CHECK" = 1 ]; then
     fi
   done
 
+  for t in "$REPO_DIR/templates/"*; do
+    [ -e "$t" ] || continue
+    b="$(basename "$t")"
+    if [ ! -f "$WORKFLOW_DIR/templates/$b" ] || ! diff -q "$t" "$WORKFLOW_DIR/templates/$b" >/dev/null 2>&1; then
+      echo "  ✗ template differs or is missing: $b"
+      DIVERGENCES=$((DIVERGENCES + 1))
+    fi
+  done
+
   # Version state. The file comparison above answers "is what I edited
   # installed?"; this answers "is what I have the newest there is?" — a repo
   # that was never pulled looks perfectly in sync to every check above.
@@ -234,6 +243,12 @@ echo "→ Copying guides..."
 mkdir -p "$WORKFLOW_DIR/guides"
 cp "$REPO_DIR/guides/"*.md "$WORKFLOW_DIR/guides/"
 echo "  ✓ $(ls "$REPO_DIR/guides/"*.md | wc -l | tr -d ' ') guides installed in $WORKFLOW_DIR/guides"
+
+# Copy templates: files the commands copy or fill in (the empty backlog /wf-init
+# offers, the page /wf-board writes), at a fixed path like the guides.
+mkdir -p "$WORKFLOW_DIR/templates"
+cp "$REPO_DIR/templates/"* "$WORKFLOW_DIR/templates/"
+echo "  ✓ $(ls "$REPO_DIR/templates/" | wc -l | tr -d ' ') templates installed in $WORKFLOW_DIR/templates"
 
 # Copy agents
 echo "→ Copying agents..."
@@ -407,6 +422,7 @@ Slash commands are available for the full development cycle. Use them whenever t
 | `/wf-improve` | Record an observation, or review everything accumulated |
 | `/wf-jira` | Generate or enrich a Jira ticket |
 | `/wf-daily` | What to say at the daily, or record a note for it |
+| `/wf-board` | Read-only task board of the project (backlogs + wf tickets) as a page; reprioritise by asking to edit the backlog |
 | `/wf-ready` | Take a ticket's MRs out of draft and announce them in the team's chat |
 | `/wf-test-env` | Test a change running in an environment like a QA (plan, data with a way back, browser, report by severity), or validate it in production |
 | `/wf-demo` | Live demo of a change, step by step, narrated like test-in-env's --explain --step; optional voice into a call (--voice) and spoken commands (--listen) |
@@ -531,7 +547,7 @@ echo ""
 echo "Available commands: /wf, /wf-init, /wf-quick, /wf-refine, /wf-analyze, /wf-review-plan,"
 echo "  /wf-implement, /wf-validate, /wf-test, /wf-commit, /wf-deploy,"
 echo "  /wf-mr-desc, /wf-mr-review, /wf-retro, /wf-improve, /wf-jira, /wf-daily,"
-echo "  /wf-ready, /wf-demo, /wf-test-env, /wf-discover"
+echo "  /wf-ready, /wf-demo, /wf-test-env, /wf-discover, /wf-board"
 echo ""
 echo "To set up a new project: run /wf-init from its root."
 echo "To verify that repo and installation match: install.sh --check"

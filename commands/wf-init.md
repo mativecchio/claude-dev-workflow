@@ -92,7 +92,12 @@ After writing, `wf-lib.sh workspace-check` must print `workspace=… key=…`.
 ## Step 4 — Detect structure and patterns
 
 Scan the top-level structure to see whether there's:
-- `docs/` → likely tech_debt_log at `docs/tech-debt.md`
+- A backlog → `backlog.files`. Look in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md`,
+  `BACKLOG.md` and a debt log such as `docs/tech-debt.md`. In a workspace (Step 3b), the workspace's
+  `docs/backlog/<key>.md` is this repo's backlog: propose it as a path from the repo
+  (`../../docs/backlog/<key>.md`). Read each file found: one in neither format of
+  `~/.claude/workflow/guides/backlog.md` still goes in the list, and you say it will show as a warning
+  on `/wf-board` until it is rewritten. None found → Step 6 offers an empty one.
 - `src/i18n/` or `locales/` → i18n active → add "i18n keys added" to the DoD
 - `migrations/` → migrations active → add "Migrations included" to the DoD
 
@@ -134,7 +139,7 @@ Generate the config from what you detected and show it to the user before writin
     "Tests written and passing",
     "[items detected from the project]"
   ],
-  "tech_debt_log": "[path if docs/ exists]",
+  "backlog": { "files": ["[the backlog files found in Step 4]"] },
   "review_criteria": {
     "gitlab_project": "[the reviewer's project, e.g. entorno/docker-roiback]",
     "ref": "[its default branch]",
@@ -156,6 +161,14 @@ Adjust it, or write it as-is?
 **`checks`** — the highest-impact change in this config. These are the project's **real** commands, taken from the `package.json` scripts, the `Makefile`, or the CI: don't invent `npm run lint` if the script doesn't exist. Verify each one runs before writing it.
 
 What goes in here stops depending on an agent's judgment: `/wf-validate` runs them before spending an Agent, and `/wf-test` uses them as the final run. A `dod_checklist` item that can be expressed as a command should live in `checks`, not in the prose list.
+
+**`backlog`** — the files `/wf-board` reads, from the repo's main checkout (a worktree reads the same
+ones). A file can carry a default lane: `{ "path": "docs/BACKLOG.md", "lane": "research" }`. With no
+`files`, the board looks in the usual places on its own, so leave the key out when the backlog is
+already in one of them. `lanes` (lane → % of time) goes only in the config of the project's root (the
+workspace, or the repo when it is alone), and only if the user brings it up. The format is in
+`~/.claude/workflow/guides/backlog.md`. `tech_debt_log` is still read as one more backlog file; propose
+it only when the project already keeps such a log apart from its backlog.
 
 **`review_criteria`** — only when Step 2 found an automated MR reviewer in the CI; leave it out
 otherwise. Open the prompt and list in `sections` only the headings that hold what it checks, never
@@ -189,7 +202,13 @@ If the user confirms (or adjusts):
 _Record observations during the session with `/wf-improve <observation>`_
 ```
 
-4. **`AGENTS.md` at the project root.** `config.json` is specific to this system; `AGENTS.md` is the format other tools read (Cursor, Codex, Copilot). Ask before creating it, and if it already exists, offer to update it instead of overwriting.
+4. **An empty backlog, when Step 4 found none.** Ask whether to create `docs/backlog.md` (in a
+   workspace: the workspace's `docs/backlog/<key>.md`, if it does not exist) from
+   `~/.claude/workflow/templates/backlog.md`, so `/wf-board` has somewhere to read from. On yes, copy
+   it, replace its title with the project's name, and add the path to `backlog.files` only when it is
+   not one of the usual places. Never overwrite an existing file.
+
+5. **`AGENTS.md` at the project root.** `config.json` is specific to this system; `AGENTS.md` is the format other tools read (Cursor, Codex, Copilot). Ask before creating it, and if it already exists, offer to update it instead of overwriting.
 
 ```markdown
 # [Project name]

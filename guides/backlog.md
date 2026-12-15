@@ -145,3 +145,37 @@ the branch is gone, or once git shows it merged into the base. Merged means thro
 commit: a branch on the base's own line has no commits of its own yet, and a squash or rebase
 merge counts once the branch is deleted. The base is `origin`'s when the local one is behind. A
 ticket in several repos is merged when no repo still has its branch open.
+
+## The page
+
+`/wf-board` writes `~/.claude/workflow/boards/<project>.html`, outside every repo, and opens it.
+It is a snapshot: run the command again to see a change. Views: the board (one column per status,
+*To classify* only when something is in it, *Done* folded underneath), the blockers (what frees the
+most when it is done, counted through chains) and the roadmap (lanes by horizon, each lane's share
+as a bar). Filters by repo, lane and "needs you" are remembered per project in the browser.
+
+The page's language is one per board: `language` in `~/.claude/workflow/config.json`, else the
+language most repos of the board set in their config (a tie is `en`), else `en`. English and
+Spanish are available; any other falls back to English.
+
+## Warnings
+
+Printed on the terminal with `⚠` and listed at the top of the page. Nothing is guessed: the
+entry or file stays where the rule puts it.
+
+| Kind | Means | What to do |
+|---|---|---|
+| `bad_status` | A `Status` the board does not know | Use one of the six; the entry is in *To classify* |
+| `not_found` | A dependency or `bloquea` id that is on no backlog | Fix the id, or write the dependency as text (an outside wait) |
+| `duplicate` | One id in two places (two entries, or two tickets) | Rename one; both cards are tagged |
+| `cycle` | Open items that wait on each other | Break the cycle; every card in it is tagged |
+| `unknown_format` | A backlog file with items in neither format | Rewrite it in the common format, or drop it from `backlog.files` |
+| `missing` | A file `backlog.files` lists does not exist | Fix the path |
+| `unreadable` | A backlog file that cannot be read | Fix its permissions |
+| `bad_config` | A repo's `config.json` is not valid JSON | Fix it; the repo is read with defaults |
+| `bad_state` | A ticket's `state.json` is not valid JSON | Fix it; the ticket is skipped |
+| `repo_missing` | A registry or `related_projects` path that does not exist | Fix the path |
+| `workspace_missing` | `workspace.path` does not exist | Fix it; the repo is its own board meanwhile |
+| `registry_no_path` | The workspace registry has no `Path` column | Add it; repos come from `related_projects` meanwhile |
+| `git_unknown` | Git could not tell whether a ticket's branch is merged (no base) | Set `base_branch`; the ticket stays in progress |
+| `lanes_sum` | The lanes' shares do not add up to 100 | Fix the shares |

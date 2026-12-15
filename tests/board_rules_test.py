@@ -3,6 +3,8 @@ with no file, git or shell. Run by tests/test-board.sh; alone:
   python3 -I -B tests/board_rules_test.py
 Python 3.9, standard library only.
 """
+import importlib.util
+import json
 import os
 import sys
 import unittest
@@ -137,6 +139,31 @@ class Parse(unittest.TestCase):
         m = build_model({}, [{"path": "b.md", "owner": "r", "lane": "", "parsed": parse_backlog(
             "## Open\n\n### A-1 — x\n\n**Status:** ready · **Horizon:** now · **Needs you:** ninguno\n")}], [])
         self.assertFalse(m["items"][0]["needs_user"])
+
+
+def edge():
+    """wf-board.py, whose name is not importable."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "wf-board.py")
+    spec = importlib.util.spec_from_file_location("wf_board_edge", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Render(unittest.TestCase):
+    def test_data_cannot_leave_its_element_and_reads_back(self):
+        model = {"t": "</script><!-- & \u2028\u2029 é"}
+        out = edge().to_script_json(model)
+        for bad in ("<", ">", "&", "\u2028", "\u2029"):
+            self.assertNotIn(bad, out)
+        self.assertEqual(json.loads(out), model)
+
+    def test_exactly_one_slot(self):
+        e = edge()
+        self.assertEqual(e.render("a__WF_BOARD_DATA__b", {}), "a{}b")
+        self.assertIsNone(e.render("a", {}))
+        self.assertIsNone(e.render("__WF_BOARD_DATA____WF_BOARD_DATA__", {}))
+        self.assertIsNone(e.render(None, {}))
 
 
 if __name__ == "__main__":

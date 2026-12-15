@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Board</title>
+<!-- wf-board: the page of guides/backlog.md. Read-only: wf-board.sh writes it from
+     the project's backlogs and wf tickets; nothing here writes them back. The data
+     is the JSON below, injected once by wf-board.py; the script only filters and draws. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121110);--ink:light-dark(#141312,#f1efec);--mute:light-dark(#5f5b57,#a8a39d);--line:light-dark(#e3e0dc,#2e2b28);--col:light-dark(#f4f2ef,#1b1a18);--card:light-dark(#ffffff,#232120);--red:light-dark(#e8401a,#ff6a43);--redbg:light-dark(#fff0eb,#3a1a12);--warn:light-dark(#fff7e0,#2e2610);
+--l0:light-dark(#2563eb,#6b9bff);--l1:light-dark(#c26a00,#f2a33a);--l2:light-dark(#6b645d,#b3aca4);--l3:light-dark(#0b8aa3,#3cc4dc);--l4:light-dark(#8b3fd1,#b98bff);--l5:light-dark(#2f8a3a,#6fd07c)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:22px max(4vw,16px) 0}
+h1{font:800 clamp(32px,4.4vw,46px)/1.05 "Sofia Sans Condensed",system-ui,sans-serif;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2.vt{font:800 26px/1.1 "Sofia Sans Condensed",system-ui,sans-serif;margin:6px 0 2px}
+.sub{color:var(--mute);margin:4px 0 0;font-size:14px}
+.top{display:flex;flex-wrap:wrap;gap:18px 40px;align-items:flex-end;justify-content:space-between}
+.figs{display:flex;flex-wrap:wrap;gap:6px 28px}
+.fg b{display:block;font:800 clamp(28px,3.4vw,38px)/1 "Sofia Sans Condensed",system-ui,sans-serif}
+.fg span{font-size:13px;color:var(--mute);white-space:nowrap}
+.fg.r b{color:var(--red)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:18px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:4px}
+.tabs a{font-weight:600;color:var(--mute);text-decoration:none;padding:9px 14px;border-radius:8px;min-height:40px}
+.tabs a[aria-current]{background:var(--ink);color:var(--bg)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:500 13px "Instrument Sans",system-ui,sans-serif;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:20px;padding:6px 12px;cursor:pointer;min-height:34px;display:inline-flex;align-items:center;gap:6px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:focus-visible,.tabs a:focus-visible,.cd:focus-visible,input:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--l0);outline-offset:2px}
+#q{font:16px "Instrument Sans",system-ui,sans-serif;border:1px solid var(--line);border-radius:8px;padding:7px 10px;width:13em;background:var(--bg);color:var(--ink)}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none;background:var(--line)}
+.c0{background:var(--l0)}.c1{background:var(--l1)}.c2{background:var(--l2)}.c3{background:var(--l3)}.c4{background:var(--l4)}.c5{background:var(--l5)}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0}
+.warns{margin:12px 0 0;background:var(--warn);border-radius:10px;padding:8px 12px;font-size:13.5px}
+.warns summary{cursor:pointer;font-weight:600}
+.warns ul{margin:6px 0 2px;padding-left:18px}
+.warns code{font-size:12.5px;overflow-wrap:anywhere}
+main{padding:14px max(4vw,16px) 40px}
+.board{display:grid;grid-template-columns:repeat(var(--n),minmax(230px,1fr));gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.cl{background:var(--col);border-radius:12px;padding:10px;scroll-snap-align:start;align-self:start}
+.cl.bk{background:var(--redbg)}
+.cl h2{font:800 20px/1.1 "Sofia Sans Condensed",system-ui,sans-serif;margin:2px 4px 2px;display:flex;justify-content:space-between}
+.cl h2 small{font:600 14px "Instrument Sans",system-ui,sans-serif;color:var(--mute)}
+.cl p{margin:0 4px 10px;font-size:13px;color:var(--mute)}
+.cd{display:block;width:100%;text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 10px;margin-top:8px;cursor:pointer;font:inherit}
+.cd:hover{border-color:var(--mute)}
+.cd .h{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mute);font-weight:600}
+.cd .h .id{color:var(--ink)}
+.cd .t{display:block;margin-top:3px;font-size:14px;line-height:1.35;font-weight:500}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.tg{font-size:12px;padding:1px 7px;border-radius:5px;background:var(--col);color:var(--mute);white-space:nowrap}
+.tg.w{background:var(--red);color:#fff}
+.tg.u{background:var(--ink);color:var(--bg)}
+.tg.s{background:transparent;border:1px solid var(--red);color:var(--red)}
+.empty{font-size:13px;color:var(--mute);padding:8px 4px}
+.wrap{max-width:1100px}
+.rk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 14px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
+.rk .n{font:800 34px/1 "Sofia Sans Condensed",system-ui,sans-serif;color:var(--red);text-align:right;min-width:1.4em}
+.rk .lk{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.lnk{font:600 12.5px "Instrument Sans",system-ui,sans-serif;border:1px solid var(--line);border-radius:6px;padding:2px 7px;background:var(--bg);color:var(--ink);cursor:pointer}
+.rm{display:grid;grid-template-columns:150px repeat(4,minmax(0,1fr));gap:8px;overflow-x:auto}
+.rm .hd{font:800 20px "Sofia Sans Condensed",system-ui,sans-serif;padding:4px 2px}
+.rm .ln{padding:10px 4px;border-top:2px solid var(--ink)}
+.rm .ln b{display:flex;align-items:center;gap:7px;font-size:15px}
+.rm .ln span{font-size:13px;color:var(--mute)}
+.rm .cell{background:var(--col);border-radius:10px;padding:2px 8px 8px;border-top:2px solid var(--ink)}
+.pct{height:6px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+.pct i{display:block;height:100%;background:var(--ink)}
+.done{margin-top:18px}
+.done summary{cursor:pointer;font:800 20px "Sofia Sans Condensed",system-ui,sans-serif}
+.done ul{list-style:none;padding:0;margin:8px 0;columns:22em;column-gap:24px}
+.done li{break-inside:avoid;padding:3px 0;font-size:14px}
+.done li small{color:var(--mute)}
+.blank{max-width:640px;padding:30px 0}
+.blank h2{font:800 28px "Sofia Sans Condensed",system-ui,sans-serif;margin:0 0 8px}
+.blank code{font-size:13.5px}
+#dr{position:fixed;inset:0 0 0 auto;width:min(460px,100%);background:var(--bg);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgb(0 0 0/.12);padding:20px 22px 30px;overflow-y:auto;transform:translateX(105%);transition:transform .2s;z-index:5;visibility:hidden}
+#dr.on{transform:none;visibility:visible}
+#dr h3{font:800 28px/1.08 "Sofia Sans Condensed",system-ui,sans-serif;margin:8px 0 10px;text-wrap:balance}
+#dr dl{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 10px;font-size:14px;margin:14px 0}
+#dr dt{color:var(--mute)}
+#dr dd{margin:0;overflow-wrap:anywhere}
+#dr code{font-size:12.5px;overflow-wrap:anywhere}
+#x{float:right;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;width:40px;height:40px;font-size:20px;cursor:pointer}
+@media(max-width:700px){.board{grid-template-columns:repeat(var(--n),86%)}.rm{grid-template-columns:110px repeat(4,minmax(170px,1fr))}#q{width:100%}}
+@media(prefers-reduced-motion:reduce){#dr{transition:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="top">
+    <div>
+      <h1 id="title"></h1>
+      <p class="sub" id="sub"></p>
+    </div>
+    <div class="figs" id="figs"></div>
+  </div>
+  <div class="bar" id="bar">
+    <nav class="tabs" id="tabs"></nav>
+    <div class="chips" id="fRepo"></div>
+    <div class="chips" id="fLane"></div>
+    <div class="chips"><button class="chip" id="fUser" aria-pressed="false"></button></div>
+    <input id="q" type="search">
+  </div>
+  <div id="warns"></div>
+</header>
+<main id="main"></main>
+<aside id="dr" aria-hidden="true"><button id="x">×</button><div id="dc"></div></aside>
+<script id="board-data" type="application/json">__WF_BOARD_DATA__</script>
+<script>
+{
+const D=JSON.parse(document.getElementById("board-data").textContent);
+const TX={
+en:{title:"Backlog of {p}",sub:"Read-only · generated {d} · to reprioritise, ask Claude to edit the backlog",views:"Views",board:"Board",blockers:"Blockers",roadmap:"Roadmap",repo:"Repo",lane:"Lane",needsYou:"Needs you",search:"Search id or text",
+ c_classify:"To classify",d_classify:"Missing a field the board needs",c_decide:"To decide",d_decide:"Needs analysis or a decision",c_ready:"Ready",d_ready:"Nothing holds it back",c_blocked:"Blocked",d_blocked:"Waits on another task or on something outside",c_doing:"In progress",d_doing:"Started",c_parked:"Parked",d_parked:"Deferred on purpose",c_done:"Done",
+ open:"open",doing:"in progress",ready:"ready",blocked:"blocked",needs:"need you",none:"Nothing with these filters.",waits:"waits {x}",notFound:"{x} not found",unblocks:"unblocks {n}",cycle:"in a cycle",dup:"duplicate id",missing:"no {x}",stage:"wf: {x}",
+ bTitle:"What frees the most when it is done",bNote:"Each row is a task that holds others back. The number counts everything it frees, in a chain too.",outside:"Waits on something outside the backlog: {x}.",
+ rNote:"Each lane's bar is its share of time. Within a cell, what frees the most comes first.",share:"{n}% of the time",noLane:"No lane",now:"Now",next:"Next",later:"Later",noHorizon:"No horizon",
+ showDone:"Done ({n})",closeLabel:"Close",detail:"Detail",
+ f_status:"Status",f_horizon:"Horizon",f_lane:"Lane",f_repos:"Repos",f_waits:"Waits on",f_unblocks:"Unblocks",f_ticket:"Ticket",f_source:"Source",f_closed:"Closed",f_needs:"Needs you",f_missing:"Missing",
+ soft:"soft",settled:"settled",closedDep:"closed",
+ warnings:"{n} warnings",warning1:"1 warning",
+ blankTitle:"Nothing to show yet",blankText:"No backlog entry and no wf ticket was found in this project. The format is in {g}; {i} can create an empty backlog.",
+ k_repo_missing:"Repo not found",k_missing:"Backlog file missing",k_unreadable:"Backlog file unreadable",k_unknown_format:"No entries in a known format",k_bad_config:"Config is not valid JSON",k_bad_state:"Ticket state is not valid JSON",k_duplicate:"Duplicate id",k_bad_status:"Unknown status",k_not_found:"Dependency not found",k_cycle:"Dependency cycle",k_lanes_sum:"Lane shares do not add up to 100",k_git_unknown:"Git could not tell whether a branch is merged",k_workspace_missing:"Workspace path does not exist",k_registry_no_path:"Registry has no Path column"},
+es:{title:"Backlog de {p}",sub:"Solo lectura · generado el {d} · para repriorizar, pedile a Claude que edite el backlog",views:"Vistas",board:"Tablero",blockers:"Bloqueos",roadmap:"Roadmap",repo:"Repo",lane:"Carril",needsYou:"Te necesitan",search:"Buscar id o texto",
+ c_classify:"Por clasificar",d_classify:"Le falta un campo que el tablero necesita",c_decide:"Por decidir",d_decide:"Falta analizar o que decidas algo",c_ready:"Lista",d_ready:"Nada la frena",c_blocked:"Bloqueada",d_blocked:"Espera otra tarea o algo de afuera",c_doing:"En curso",d_doing:"Empezadas",c_parked:"Aparcada",d_parked:"Diferidas a propósito",c_done:"Hechas",
+ open:"abiertas",doing:"en curso",ready:"listas",blocked:"bloqueadas",needs:"te necesitan",none:"Nada con estos filtros.",waits:"espera {x}",notFound:"{x} no existe",unblocks:"destraba {n}",cycle:"en un ciclo",dup:"id repetido",missing:"sin {x}",stage:"wf: {x}",
+ bTitle:"Qué destraba más si se termina",bNote:"Cada fila es una tarea que frena a otras. El número cuenta todo lo que libera, también en cadena.",outside:"Espera algo fuera del backlog: {x}.",
+ rNote:"La barra de cada carril es su parte del tiempo. Dentro de cada celda, primero lo que más destraba.",share:"{n}% del tiempo",noLane:"Sin carril",now:"Ahora",next:"Siguiente",later:"Después",noHorizon:"Sin horizonte",
+ showDone:"Hechas ({n})",closeLabel:"Cerrar",detail:"Detalle",
+ f_status:"Estado",f_horizon:"Horizonte",f_lane:"Carril",f_repos:"Repos",f_waits:"Espera",f_unblocks:"Destraba",f_ticket:"Ticket",f_source:"Fuente",f_closed:"Cerrada",f_needs:"Te necesita",f_missing:"Falta",
+ soft:"blanda",settled:"saldada",closedDep:"cerrada",
+ warnings:"{n} avisos",warning1:"1 aviso",
+ blankTitle:"Todavía no hay nada para mostrar",blankText:"No se encontró ninguna entrada de backlog ni ticket de wf en este proyecto. El formato está en {g}; {i} puede crear un backlog vacío.",
+ k_repo_missing:"Repo no encontrado",k_missing:"Falta el archivo de backlog",k_unreadable:"No se puede leer el archivo de backlog",k_unknown_format:"Ninguna entrada en un formato conocido",k_bad_config:"La config no es JSON válido",k_bad_state:"El estado del ticket no es JSON válido",k_duplicate:"Id repetido",k_bad_status:"Estado desconocido",k_not_found:"Dependencia inexistente",k_cycle:"Ciclo de dependencias",k_lanes_sum:"Las partes de los carriles no suman 100",k_git_unknown:"Git no pudo decir si una rama está mergeada",k_workspace_missing:"No existe la ruta del workspace",k_registry_no_path:"El registro no tiene columna Path"}};
+const S=(k,v)=>{const t=(TX[D.language]||{})[k]??TX.en[k]??k;return v?t.replace(/\{(\w+)\}/g,(m,n)=>v[n]??m):t};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const COLS=["classify","decide","ready","blocked","doing","parked"],HZ=["now","next","later",""];
+const items=D.items||[],by={};items.forEach(x=>{if(!(x.id in by))by[x.id]=x});
+const open=items.filter(x=>x.col!=="done"),done=items.filter(x=>x.col==="done");
+const laneCls={};(D.lanes||[]).forEach(l=>{laneCls[l.key]=l.cls});
+const dot=k=>`<i class="dot${laneCls[k]!=null?" c"+laneCls[k]:""}"></i>`;
+const cap=s=>s?s[0].toUpperCase()+s.slice(1):"";
+const ord=x=>HZ.indexOf(x.horizon)*1000-x.unblocks.length;
+const sorted=L=>L.slice().sort((a,b)=>ord(a)-ord(b)||a.id.localeCompare(b.id));
+const F={repo:new Set(),lane:new Set(),user:false,q:""},KEY="wfboard:v1:"+D.root;
+try{const s=JSON.parse(localStorage.getItem(KEY)||"{}");if(Array.isArray(s.repo))F.repo=new Set(s.repo.filter(r=>(D.repos||[]).includes(r)));if(Array.isArray(s.lane))F.lane=new Set(s.lane.filter(l=>l in laneCls));F.user=s.user===true}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({repo:[...F.repo],lane:[...F.lane],user:F.user}))}catch(e){}};
+const pass=x=>(!F.repo.size||x.repos.some(r=>F.repo.has(r)))&&(!F.lane.size||F.lane.has(x.lane))&&(!F.user||x.needs_user)&&(!F.q||(x.id+" "+x.title+" "+x.note).toLowerCase().includes(F.q));
+const card=x=>`<button class="cd" data-id="${esc(x.id)}"><span class="h">${dot(x.lane)}<span class="id">${esc(x.id)}</span>· ${esc(x.repos.join(" · "))}</span><span class="t">${esc(x.title)}</span><span class="tags">${
+ x.waits.map(i=>`<span class="tg w">${esc(S("waits",{x:i}))}</span>`).join("")}${x.outside.map(o=>`<span class="tg w">${esc(S("waits",{x:o}))}</span>`).join("")}${
+ x.not_found.map(i=>`<span class="tg s">${esc(S("notFound",{x:i}))}</span>`).join("")}${x.unblocks.length?`<span class="tg s">${esc(S("unblocks",{n:x.unblocks.length}))}</span>`:""}${
+ x.needs_user?`<span class="tg u">${esc(S("needs"))}</span>`:""}${x.cycle?`<span class="tg s">${esc(S("cycle"))}</span>`:""}${x.dup?`<span class="tg s">${esc(S("dup"))}</span>`:""}${
+ x.missing.map(m=>`<span class="tg">${esc(S("missing",{x:m}))}</span>`).join("")}${x.ticket&&x.ticket.stage?`<span class="tg">${esc(S("stage",{x:x.ticket.stage}))}</span>`:""}</span></button>`;
+const head=()=>{document.title=S("title",{p:D.project});$("title").textContent=S("title",{p:D.project});
+ let d=D.generated_at;try{const t=new Date(D.generated_at.replace(/([+-]\d\d)(\d\d)$/,"$1:$2"));if(!isNaN(t))d=t.toLocaleString(D.language)}catch(e){}
+ $("sub").textContent=S("sub",{d});document.documentElement.lang=D.language||"en";
+ const c=D.counts||{};$("figs").innerHTML=[["",c.open,S("open")],["",c.doing,S("doing")],["",c.ready,S("ready")],["r",c.blocked,S("blocked")],["",c.needs_user,S("needs")]].map(f=>`<div class="fg ${f[0]}"><b>${esc(f[1]??0)}</b><span>${esc(f[2])}</span></div>`).join("");
+ $("tabs").setAttribute("aria-label",S("views"));$("tabs").innerHTML=["board","blockers","roadmap"].map(v=>`<a href="#${v}" data-v="${v}">${esc(S(v))}</a>`).join("");
+ $("fRepo").setAttribute("aria-label",S("repo"));$("fLane").setAttribute("aria-label",S("lane"));$("fUser").textContent=S("needsYou");
+ $("q").placeholder=S("search");$("q").setAttribute("aria-label",S("search"));$("x").setAttribute("aria-label",S("closeLabel"));$("dr").setAttribute("aria-label",S("detail"));
+ const W=D.warnings||[];if(W.length)$("warns").innerHTML=`<details class="warns"><summary>${esc(W.length===1?S("warning1"):S("warnings",{n:W.length}))}</summary><ul>${W.map(w=>`<li>${esc(S("k_"+w.kind))}: <code>${esc(Object.entries(w).filter(([k])=>k!=="kind").map(([k,v])=>k+"="+(typeof v==="string"?v:JSON.stringify(v))).join(" "))}</code></li>`).join("")}</ul></details>`};
+const chips=()=>{$("fRepo").innerHTML=(D.repos||[]).length>1?D.repos.map(r=>`<button class="chip" data-repo="${esc(r)}" aria-pressed="${F.repo.has(r)}">${esc(r)}</button>`).join(""):"";
+ $("fLane").innerHTML=(D.lanes||[]).map(l=>`<button class="chip" data-lane="${esc(l.key)}" aria-pressed="${F.lane.has(l.key)}">${dot(l.key)}${esc(cap(l.key))}</button>`).join("");$("fUser").setAttribute("aria-pressed",F.user)};
+const board=L=>{const cols=COLS.filter(k=>k!=="classify"||open.some(x=>x.col==="classify"));const dn=done.filter(pass);
+ return `<div class="board" style="--n:${cols.length}">${cols.map(k=>{const xs=sorted(L.filter(x=>x.col===k));return `<section class="cl${k==="blocked"?" bk":""}"><h2>${esc(S("c_"+k))}<small>${xs.length}</small></h2><p>${esc(S("d_"+k))}</p>${xs.map(card).join("")||`<div class="empty">${esc(S("none"))}</div>`}</section>`}).join("")}</div>${
+ dn.length?`<details class="done"><summary>${esc(S("showDone",{n:dn.length}))}</summary><ul>${dn.map(x=>`<li><button class="lnk" data-id="${esc(x.id)}">${esc(x.id)}</button> ${esc(x.title)} <small>${esc(x.closed)}</small></li>`).join("")}</ul></details>`:""}`};
+const blockers=L=>{const ids=new Set(L.map(x=>x.id));const bl=open.filter(x=>x.unblocks.length&&(ids.has(x.id)||x.unblocks.some(i=>ids.has(i)))).sort((a,b)=>b.unblocks.length-a.unblocks.length||a.id.localeCompare(b.id));const ext=L.filter(x=>x.outside.length);
+ const lk=i=>`<button class="lnk" data-id="${esc(i)}">${esc(i)}</button>`;
+ return `<div class="wrap"><h2 class="vt">${esc(S("bTitle"))}</h2><p class="note" style="margin-top:0">${esc(S("bNote"))}</p>${bl.map(x=>`<div class="rk"><div class="n">${x.unblocks.length}</div><div>${lk(x.id)} <b>${esc(x.title)}</b><div class="lk">${x.unblocks.map(lk).join("")}</div></div><div>${x.needs_user?`<span class="tg u">${esc(S("needs"))}</span>`:""} <span class="tg">${esc(S("c_"+x.col))}</span></div></div>`).join("")}${
+ ext.map(x=>`<div class="rk"><div class="n">·</div><div>${lk(x.id)} <b>${esc(x.title)}</b><div class="note">${esc(S("outside",{x:x.outside.join(", ")}))}</div></div><div></div></div>`).join("")}${bl.length||ext.length?"":`<div class="empty">${esc(S("none"))}</div>`}</div>`};
+const roadmap=L=>{const lanes=(D.lanes||[]).slice();if(L.some(x=>!x.lane))lanes.push({key:"",share:null,cls:null});
+ const hd=`<div class="hd"></div>${HZ.map(h=>`<div class="hd">${esc(S(h||"noHorizon"))}</div>`).join("")}`;
+ return `<p class="note" style="margin-top:0">${esc(S("rNote"))}</p><div class="rm">${hd}${lanes.map(l=>{const xs=L.filter(x=>x.lane===l.key);return `<div class="ln"><b>${dot(l.key)}${esc(l.key?cap(l.key):S("noLane"))}</b><span>${l.share!=null?esc(S("share",{n:l.share}))+" · ":""}${xs.length}</span>${l.share!=null?`<div class="pct"><i style="width:${Number(l.share)||0}%"></i></div>`:""}</div>${
+ HZ.map(h=>`<div class="cell">${sorted(xs.filter(x=>x.horizon===h)).map(card).join("")||'<div class="empty">—</div>'}</div>`).join("")}`}).join("")}</div>`};
+const blank=()=>`<div class="blank"><h2>${esc(S("blankTitle"))}</h2><p>${S("blankText",{g:"<code>~/.claude/workflow/guides/backlog.md</code>",i:"<code>/wf-init</code>"})}</p></div>`;
+const view=()=>{const h=location.hash.slice(1),v=["board","blockers","roadmap"].includes(h)?h:"board";
+ document.querySelectorAll(".tabs a").forEach(a=>a.toggleAttribute("aria-current",a.dataset.v===v));
+ if(!items.length){$("bar").hidden=true;$("main").innerHTML=blank();return}
+ const L=open.filter(pass);$("main").innerHTML=v==="blockers"?blockers(L):v==="roadmap"?roadmap(L):board(L)};
+const dr=$("dr");let opener=null;
+const li=a=>a.length?a.map(i=>`<button class="lnk" data-id="${esc(i)}">${esc(i)}</button>`).join(" "):"—";
+const show=(id,from)=>{const x=by[id];if(!x)return;opener=from||opener;
+ const deps=x.deps.map(d=>`<button class="lnk" data-id="${esc(d.id)}">${esc(d.id)}</button>${d.soft?" "+esc(S("soft")):""}${d.settled?" "+esc(S("settled")):""}${d.state==="closed"?" "+esc(S("closedDep")):""}${d.state==="missing"?" "+esc(S("notFound",{x:""})).trim():""}`).concat(x.outside.map(esc));
+ const row=(k,v)=>v?`<dt>${esc(S(k))}</dt><dd>${v}</dd>`:"";
+ const extra=Object.entries(x.extra||{}).map(([k,v])=>`<dt>${esc(cap(k))}</dt><dd>${esc(v)}</dd>`).join("");
+ $("dc").innerHTML=`<span style="display:flex;gap:6px;align-items:center;color:var(--mute);font-weight:600;font-size:13px">${dot(x.lane)}${esc(x.id)}${x.lane?" · "+esc(cap(x.lane)):""}</span><h3>${esc(x.title)}</h3>${x.note?`<p style="margin:0">${esc(x.note)}</p>`:""}<dl>${
+ row("f_status",esc(S("c_"+x.col)))}${row("f_horizon",x.horizon?esc(S(x.horizon)):"")}${row("f_needs",x.needs_user?esc(x.needs_text||"✓"):"")}${row("f_missing",esc(x.missing.join(", ")))}${
+ row("f_repos",esc(x.repos.join(", ")))}${row("f_waits",deps.join(" ")||"—")}${row("f_unblocks",li(x.unblocks))}${
+ row("f_ticket",x.ticket?esc([x.ticket.stage,x.ticket.branch].filter(Boolean).join(" · ")):"")}${row("f_closed",esc(x.closed))}${extra}${row("f_source",`<code>${esc(x.src)}</code>`)}</dl>`;
+ dr.classList.add("on");dr.setAttribute("aria-hidden","false");$("x").focus()};
+const close=()=>{if(!dr.classList.contains("on"))return;dr.classList.remove("on");dr.setAttribute("aria-hidden","true");if(opener&&document.contains(opener))opener.focus();opener=null};
+document.addEventListener("click",e=>{const c=e.target.closest("[data-id]");if(c){show(c.dataset.id,dr.contains(c)?null:c);return}
+ const r=e.target.closest("[data-repo]"),l=e.target.closest("[data-lane]");
+ if(r){const k=r.dataset.repo;F.repo.has(k)?F.repo.delete(k):F.repo.add(k)}else if(l){const k=l.dataset.lane;F.lane.has(k)?F.lane.delete(k):F.lane.add(k)}
+ else if(e.target.closest("#fUser"))F.user=!F.user;else{if(e.target.closest("#x")||(dr.classList.contains("on")&&!e.target.closest("#dr")))close();return}
+ save();chips();view()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+$("q").addEventListener("input",e=>{F.q=e.target.value.trim().toLowerCase();view()});
+window.addEventListener("hashchange",view);
+head();chips();view();
+}
+</script>
+</body>
+</html>
