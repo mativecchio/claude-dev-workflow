@@ -489,8 +489,14 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   fi
   if [ "$installed" = 0 ] && [ "$install" = 1 ]; then
     _wf_install_take "$wt"; lk=$?
-    # Interrupted while taking it: its trap cleaned up and exited 128+signal.
-    [ "$lk" -ge 128 ] && exit "$lk"
+    # Interrupted while taking it: its trap removed the guard and exited
+    # 128+signal. A worktree with no marker yet still gets "pending", or it
+    # would pass for one set up by hand.
+    if [ "$lk" -ge 128 ]; then
+      case "$(cat "$marker" 2>/dev/null)" in ready|installed|pending) ;;
+        *) printf 'pending\n' > "$marker" 2>/dev/null ;; esac
+      exit "$lk"
+    fi
     if [ "$lk" = 0 ]; then
       attempted=1
       trap 'rm -f "$(_wf_install_lock "$wt")"' EXIT
@@ -534,7 +540,7 @@ wf_worktree_setup() (  # <ticket> <worktree> <install 0|1>
   fi
   [ "$new" = ready ] && exit 0
   again="wf-lib.sh worktree-new $t"
-  [ "$installed" = 0 ] && [ "$running" = 0 ] && [ "$cleared" = 0 ] && again="$again --install"
+  [ "$installed" = 0 ] && [ "$running" = 0 ] && again="$again --install"
   if [ "$installed" = 0 ] && [ "$running" = 0 ] && [ "$cleared" = 0 ]; then
     echo "⚠ $t: install pending in $wt — run: $again" >&2
   elif [ "$copied" = 0 ]; then
