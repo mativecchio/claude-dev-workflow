@@ -104,6 +104,7 @@ of the plan it is about.
 ### Backward compatibility
 - Do the contracts being modified have consumers that would break?
 - Is the implementation order correct, or does it create circular dependencies?
+- Does every piece of state the change reads or writes alongside other writers (files, locks, database rows, shared storage) have its entry under *Risks and dependencies*, with a tag? Does each `ordered-write` name what orders the writes (a lock, a queue, a sequence)? An `ordered-write` that names nothing is a `concurrent-write`: a finding, and it changes the complexity score.
 
 ### Contracts with related projects
 - If the plan touches state/storage/a contract shared with some `related_project` (config.json), does the plan document what was verified against that project's real source code (file:line), or does it assume the behavior without having reviewed it?
