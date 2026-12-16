@@ -143,8 +143,9 @@ that what is being asked fits `quick.md`; if it belongs to another ticket or to 
 Follow the project's conventions (`CLAUDE.md`, `AGENTS.md`, the guides they point to) exactly as a
 full-flow implementation would: the quick track shortens the process, not the standards. A fix to
 a lock or a race that needs a second fix, here or after a review round, follows `R7` of
-`~/.claude/workflow/guides/responsibilities.md`: stop patching, propose a redesign on a standard
-primitive and the full flow; the user decides.
+`~/.claude/workflow/guides/responsibilities.md`: stop patching and escalate (below): a lock or
+a race is a risk surface. Propose the redesign on a standard primitive with it; the user decides
+the redesign.
 
 After the edits, measure:
 
