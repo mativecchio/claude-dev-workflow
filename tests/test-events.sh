@@ -156,6 +156,48 @@ has "models counts advice followed"    "$OUT" "Advice followed: 1/3"
 OUT="$("$S" does_not_exist 2>&1)"; check "invalid subcommand → exit 1" "$?" "1"
 
 echo
+echo "═══ wf-telemetry.sh: stages ═══"
+# A stage counts once per entry, whether the user types it or Claude starts it.
+H="$REPO/hooks/wf-telemetry.sh"
+mkdir -p "$PROJ/.claude/workflow/T-2"; cd "$PROJ" || exit 1
+echo '{"activeTicket":"T-2"}' > .claude/workflow/state.json
+TS="$PROJ/.claude/workflow/T-2/state.json"; echo '{"notes":"keep"}' > "$TS"
+: > "$EV"
+typed() { jq -cn --arg c "$PROJ" --arg p "$1" '{session_id:"t",cwd:$c,prompt:$p}' | "$H" prompt; }
+skill() { jq -cn --arg c "$PROJ" --arg s "$1" '{session_id:"t",cwd:$c,tool_name:"Skill",tool_input:{skill:$s}}' | "$H" tool; }
+tool()  { jq -cn --arg c "$PROJ" --arg t "$1" '{session_id:"t",cwd:$c,tool_name:$t,tool_input:{}}' | "$H" tool; }
+turn()  { jq -cn --arg c "$PROJ" '{session_id:"t",cwd:$c}' | "$H" stop; }
+iter()  { jq -r --arg s "$1" '.iterations[$s] // 0' "$TS"; }
+evs()   { jq -r --arg e "$1" --arg s "$2" 'select(.event==$e and .stage==$s) | .event' "$EV" | wc -l | tr -d ' '; }
+
+typed "ok"; skill wf-analyze
+check "a Skill call opens the stage"           "$(iter analyze)" "1"
+check "a Skill call emits stage_start"         "$(evs stage_start analyze)" "1"
+check "the ticket's other fields are kept"     "$(jq -r .notes "$TS")" "keep"
+turn; typed "ok"; skill wf-analyze
+check "a Skill call in a later turn re-enters" "$(iter analyze)" "2"
+check "the re-entry is emitted"                "$(evs stage_reentry analyze)" "1"
+turn; typed "/wf-validate"; skill wf-validate
+check "typed and Skill in one turn count once" "$(iter validate)" "1"
+check "each entry to the previous stage is closed" "$(evs stage_end analyze)" "2"
+skill wf-implement; skill wf-validate
+check "going back in the same turn re-enters"  "$(iter validate)" "2"
+turn; typed "/wf-test"; turn; typed "ok"; skill wf-test
+check "a Skill call after a typed turn re-enters" "$(iter test)" "2"
+turn; typed "/wf-retro"; tool Bash; skill wf-retro
+check "re-running it after work in the same turn re-enters" "$(iter retro)" "2"
+check "each entry gets its stage_end"          "$(evs stage_end retro)" "1"
+check "stage_end keeps the entry's tool calls" \
+  "$(jq -r 'select(.event=="stage_end" and .stage=="retro") | .data.tool_calls' "$EV")" "1"
+turn; typed $'look at this:\n/wf-refine\n'
+check "a command inside a longer prompt is not typed" "$(iter refine)" "0"
+skill wf-refine
+check "the Skill call that answers it counts"  "$(iter refine)" "1"
+jq -cn --arg c "$PROJ" '{session_id:"t",cwd:$c,agent_id:"a1",tool_name:"Skill",tool_input:{skill:"wf-mr-review"}}' | "$H" tool
+check "a subagent's Skill call opens nothing"  "$(iter mr-review)" "0"
+N="$(wc -l < "$EV" | tr -d ' ')"; skill wf-commit; skill graphify
+check "other skills open nothing"              "$(wc -l < "$EV" | tr -d ' ')" "$N"
+
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
 [ "$FAIL" -eq 0 ]
