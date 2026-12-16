@@ -132,8 +132,9 @@ Ask: "Shall I continue?" — only if the user configured detailed checkpoints or
   past ~7 inputs or starts taking another unit's callbacks (`R4`). Propose the split; the user
   decides. These are the points where a design goes wrong without anyone choosing it.
 - **A concurrency fix that needs a second fix** (a lock, a race, a file several processes or
-  sessions write) → stop patching and report it as a deviation, as `R7` of the guide says: propose
-  redesigning on a standard primitive; the user decides.
+  sessions write) → stop patching and report it as a deviation, as `R7` of
+  `~/.claude/workflow/guides/responsibilities.md` says: propose redesigning on a standard primitive
+  (`flock`, a pid plus its start time, an atomic rename); the user decides.
 
 **After each group, measure the MR:** `~/.claude/scripts/wf-diff.sh --size`. Exit `3` means the
 branch is already over the size a reviewer can hold (`mr_size` in `config.json`, 400 production
