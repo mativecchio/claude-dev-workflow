@@ -65,7 +65,7 @@ Answer the three criteria with evidence from Step 1. **All three** must hold for
 
 | # | Criterion | Holds when |
 |---|---|---|
-| 1 | **No risk surface** | The change touches none of: a new screen or flow, navigation, an API or event contract with another system, the shape of shared state (store, database schema, persisted data), a new dependency, authentication/authorization, payments, personal data, real-time events. |
+| 1 | **No risk surface** | The change touches none of: a new screen or flow, navigation, an API or event contract with another system, the shape of shared state (store, database schema, persisted data), a new dependency, authentication/authorization, payments, personal data, real-time events, locks or concurrency, a file or state that several processes or sessions write. |
 | 2 | **Small** | Estimated at or under the quick limit: `quick.max_prod_lines` production lines and `quick.max_prod_files` production files from the project config (100 and 3 by default). Tests, fixtures and translations do not count. |
 | 3 | **Unambiguous** | The expected behaviour is already known — a bug with a clear reproduction, a copy or style fix, a one-place adjustment. If you would have to ask "what should happen when…?", it is not. |
 

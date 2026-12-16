@@ -260,6 +260,8 @@ Score the plan with the rubric in `docs/brainstorm-metrics-and-complexity.md` §
 | Gaps in the DoD | none `0` / minor `2` / major `5` |
 | Infra (migration, env var, flag) | no `0` / yes `3` |
 
+*Shared state / races* is `yes` whenever several processes, sessions or effects read or write the same state — a file, a lock, storage, a store, a database row — not only when step 5 found a race.
+
 Mapping to points: 0-4→`1`, 5-8→`2`, 9-13→`3`, 14-19→`5`, 20-26→`8`, 27+→`13`.
 
 ```bash
