@@ -178,6 +178,21 @@ prompt() { printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd"
 eq  "names the session after its ticket" "MA-12" "$(prompt g1 | jq -r .hookSpecificOutput.sessionTitle)"
 eq  "only once" "" "$(prompt g1)"
 eq  "an unbound session is left alone" "" "$(prompt nobody)"
+titled() {  # titled <session> <transcript> → the title the hook sets, if any
+  printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"hi","transcript_path":"%s"}' "$1" "$SB" "$2" |
+    hook | jq -r '.hookSpecificOutput.sessionTitle // empty'
+}
+WF_SESSION_ID=g4 bash "$S" bind MA-12 >/dev/null
+printf '{"type":"user","message":{"content":"say \\"type\\":\\"custom-title\\""}}\n' > "$SB/t-none.jsonl"
+eq  "a transcript without a title: named"  "MA-12" "$(titled g4 "$SB/t-none.jsonl")"
+WF_SESSION_ID=g5 bash "$S" bind MA-12 >/dev/null
+printf '{"type":"custom-title","customTitle":"Tests","sessionId":"g5"}\n' > "$SB/t-user.jsonl"
+eq  "a name given with /rename is kept"    "" "$(titled g5 "$SB/t-user.jsonl")"
+WF_SESSION_ID=g6 bash "$S" bind MA-12 >/dev/null
+printf '{"type":"custom-title","customTitle":"MA-12","sessionId":"g6"}\n' > "$SB/t-own.jsonl"
+titled g6 "$SB/t-none.jsonl" >/dev/null
+WF_SESSION_ID=g6 bash "$S" bind MA-40 >/dev/null 2>&1
+eq  "its own earlier name is replaced"     "MA-40" "$(titled g6 "$SB/t-own.jsonl")"
 
 git -C "$SB/app" worktree prune 2>/dev/null
 rm -rf "$SB"
