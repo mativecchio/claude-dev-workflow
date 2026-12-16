@@ -65,7 +65,7 @@ Answer the three criteria with evidence from Step 1. **All three** must hold for
 
 | # | Criterion | Holds when |
 |---|---|---|
-| 1 | **No risk surface** | The change touches none of: a new screen or flow, navigation, an API or event contract with another system, the shape of shared state (store, database schema, persisted data), a new dependency, authentication/authorization, payments, personal data, real-time events, locks or concurrency, a file or state that several processes or sessions write. |
+| 1 | **No risk surface** | The change touches none of: a new screen or flow, navigation, an API or event contract with another system, the shape of shared state (store, database schema, persisted data), a new dependency, authentication/authorization, payments, personal data, real-time events, how a lock works or how state that several processes or sessions write is written (its write path, locking or format; a change that only reads or uses that state does not count). |
 | 2 | **Small** | Estimated at or under the quick limit: `quick.max_prod_lines` production lines and `quick.max_prod_files` production files from the project config (100 and 3 by default). Tests, fixtures and translations do not count. |
 | 3 | **Unambiguous** | The expected behaviour is already known — a bug with a clear reproduction, a copy or style fix, a one-place adjustment. If you would have to ask "what should happen when…?", it is not. |
 
@@ -141,7 +141,10 @@ that what is being asked fits `quick.md`; if it belongs to another ticket or to 
 (`~/.claude/workflow/guides/ticket-resolution.md`).
 
 Follow the project's conventions (`CLAUDE.md`, `AGENTS.md`, the guides they point to) exactly as a
-full-flow implementation would: the quick track shortens the process, not the standards.
+full-flow implementation would: the quick track shortens the process, not the standards. A fix to
+a lock or a race that needs a second fix, here or after a review round, follows `R7` of
+`~/.claude/workflow/guides/responsibilities.md`: stop patching, propose a redesign on a standard
+primitive, and escalate.
 
 After the edits, measure:
 

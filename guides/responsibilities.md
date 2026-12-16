@@ -59,6 +59,11 @@ changing one line.
 **R7 — The simplest approach that meets the requirement.** Name the alternative that was
 considered and why it was not taken. When most findings of a review come from one design choice,
 that choice is the finding.
+A concurrency mechanism (a lock, a guard against a race, the write path of a file several processes
+or sessions share) whose earlier fix needs another fix is that case, wherever the fix is being
+made — implement, validate, a review round, the quick track: stop patching, report the mechanism as
+the root finding, and propose redesigning it on a standard primitive (`flock`, a pid plus its start
+time, an atomic rename). The user decides. Each ad-hoc patch to a race tends to open the next one.
 
 ## Weight and grouping
 

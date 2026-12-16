@@ -248,7 +248,7 @@ Wait for an explicit answer before suggesting the next step.
 
 ## Step 3.5 — Record the complexity estimate
 
-Score the plan with the rubric in `docs/brainstorm-metrics-and-complexity.md` §5.2. **This is not new analysis work:** the seven dimensions were already resolved in the Agent's steps 1-5, this only formalizes them.
+Score the plan with the rubric in `docs/brainstorm-metrics-and-complexity.md` §5.2. **This is not new analysis work:** the seven dimensions were already resolved in the Agent's steps 1-6, this only formalizes them.
 
 | Dimension | Values → points |
 |---|---|
@@ -260,7 +260,7 @@ Score the plan with the rubric in `docs/brainstorm-metrics-and-complexity.md` §
 | Gaps in the DoD | none `0` / minor `2` / major `5` |
 | Infra (migration, env var, flag) | no `0` / yes `3` |
 
-*Shared state / races* is `yes` whenever several processes, sessions or effects read or write the same state — a file, a lock, storage, a store, a database row — not only when step 5 found a race.
+*Shared state / races* is `yes` when the change writes state that several writers can write concurrently with no defined order — several processes or sessions (a file, a lock, a database row), or async effects of one app racing on the same storage — even if step 5 found no race yet. Effects that only read a store, or write it in a defined order, do not count. This definition is rubric `2`: pass `--rubric 2` so the retro does not compare it with earlier estimates as if they meant the same.
 
 Mapping to points: 0-4→`1`, 5-8→`2`, 9-13→`3`, 14-19→`5`, 20-26→`8`, 27+→`13`.
 
@@ -268,6 +268,7 @@ Mapping to points: 0-4→`1`, 5-8→`2`, 9-13→`3`, 14-19→`5`, 20-26→`8`, 2
 ~/.claude/scripts/wf-event.sh complexity_estimate \
   --raw_score [sum] --points [fibonacci] \
   --split_recommended [true if points >= 8] \
+  --rubric 2 \
   --dimensions '{"sister_feature":{"value":"none","pts":6},"files":{"value":11,"pts":4},"layers":{"value":4,"pts":4},"external_projects":{"value":1,"pts":3},"shared_state":{"value":true,"pts":4},"dod_gaps":{"value":"none","pts":0},"infra":{"value":false,"pts":0}}'
 ```
 
