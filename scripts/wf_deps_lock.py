@@ -11,7 +11,7 @@ def unquote(text):
 
 def yaml_block(text, key):
     """The lines under a top-level `key:` of a YAML file, without comments."""
-    m = re.search(r"^%s:[ \t]*(.*)\n?((?:(?:[ \t-].*)?(?:\n|\Z))*)" % re.escape(key), text, re.M)
+    m = re.search(r"^%s:[ \t]*(.*)\n?((?:(?:[ \t#-].*)?(?:\n|\Z))*)" % re.escape(key), text, re.M)
     lines = ([m.group(1)] + m.group(2).split("\n")) if m else []
     return [x for x in (re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in lines) if x.strip()]
 
@@ -37,7 +37,7 @@ def bare(name):
 def patched_name(text):
     """The package of a patch: pnpm's key or file (`@s__p@1.0.0.patch`), or patch-package's
     file (`@s+p+1.0.0.patch`)."""
-    text = re.sub(r"\.patch$", "", text)
+    text = re.sub(r"\.patch$", "", text).split("++")[-1]      # a++b: b, installed inside a
     if "+" in text and "@" not in text[1:]:
         return "/".join(text.split("+")[:2 if text.startswith("@") else 1])
     return bare(text.replace("__", "/", 1) if text.startswith("@") and "/" not in text else text)
@@ -70,7 +70,7 @@ def registry_name(name, spec):
     if spec.startswith("npm:"):
         return bare(spec[4:])
     if re.match(r"^(file|link|portal|workspace|git|git\+\w+|https?|ssh|github|gitlab|bitbucket|gist):", spec) \
-            or re.match(r"^(\.{0,2}/|~/|[\w.-]+/[\w.-]+(#.*)?$)", spec):
+            or re.match(r"^[\w.-]+@[\w.-]+:", spec) or re.match(r"^(\.{0,2}/|~/|[\w.-]+/[\w.-]+(#.*)?$)", spec):
         return None
     return name
 
@@ -116,6 +116,7 @@ def npm_rows(manifests, lock, installed):
     """The direct dependencies of each manifest ({folder: package.json}, "" the root). The
     version comes from the lock file, else from `installed(folder, name)`, else is None."""
     packages, old = lock.get("packages") or {}, lock.get("dependencies") or {}
+    siblings = {pkg.get("name") for pkg in manifests.values()}
     out = []
     for folder, pkg in manifests.items():
         for group in GROUPS:
@@ -124,7 +125,7 @@ def npm_rows(manifests, lock, installed):
                 found = packages.get(own) or packages.get("node_modules/" + name) or old.get(name) or {}
                 r = row(name, spec, found.get("version") or installed(folder, name), group == "devDependencies",
                         folder or ".", bool(found.get("version")))
-                if found.get("link"):
+                if found.get("link") or name in siblings and not found:
                     r["registry"] = None
                 out.append(r)
     return out
@@ -134,7 +135,8 @@ def merge(rows):
     """One row per package and version, with the members that use it."""
     out = {}
     for r in rows:
-        m = out.setdefault((r["name"], r["version"], r["registry"]), dict(r, members=[]))
+        version = r["version"] or ("range", r["spec"])
+        m = out.setdefault((r["name"], version, r["registry"]), dict(r, members=[]))
         m["dev"] = m["dev"] and r["dev"]
         m["members"].append(r["member"])
     return list(out.values())

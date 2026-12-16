@@ -4,13 +4,16 @@ import re
 
 from wf_deps_lock import bare
 
-SEVERITIES = ("critical", "high", "moderate", "low", "unknown")
+SEVERITIES = ("critical", "high", "unknown", "moderate", "low")     # unknown may be as bad: checked early
 
 
 def version(text):
-    """(major, minor, patch) of a stable version, or None (ranges, branches, pre-releases)."""
-    m = re.match(r"^[v=]?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.\d+)*(?:\+\S+|\.post\d+)?$", (text or "").strip())
-    return tuple(int(p or 0) for p in m.groups()) if m else None
+    """(major, minor, patch, fourth, post) of a stable version, or None (ranges, branches,
+    pre-releases)."""
+    m = re.match(r"^[v=]?(\d+(?:\.\d+)*)(?:\.post(\d+))?(?:\+\S+)?$", (text or "").strip())
+    if not m:
+        return None
+    return tuple(([int(p) for p in m.group(1).split(".")] + [0, 0, 0])[:4]) + (int(m.group(2) or 0),)
 
 
 def gap(current, latest):
@@ -74,9 +77,10 @@ def severity(text):
     return text if text in SEVERITIES else "unknown"
 
 
-def vuln(package, level, title, url, fixed=None, via=None, fix=None):
+def vuln(package, level, title, url, fixed=None, via=None, fix=None, found=()):
     return {"package": package, "severity": severity(level), "title": title or "",
-            "url": url or "", "fixed": fixed, "fix": fix, "via": sorted(set(via or []))}
+            "url": url or "", "fixed": fixed, "fix": fix, "via": sorted(set(via or [])),
+            "found": sorted({f for f in found if f})}
 
 
 def brought_by(path, heads):
@@ -99,7 +103,7 @@ def npm_audit(data):
                      for f in a.get("findings", []) for p in f.get("paths", [])]
             via = [d for p in paths if p for d in brought_by(p, {q[0] for q in paths if q})]
             out.append(vuln(a.get("module_name"), a.get("severity"), a.get("title"), a.get("url"),
-                            a.get("patched_versions"), via))
+                            a.get("patched_versions"), via, found=[f.get("version") for f in a.get("findings", [])]))
     elif isinstance(data.get("vulnerabilities"), dict):
         found = data["vulnerabilities"]
 
@@ -137,10 +141,17 @@ def composer_audit(data, direct=()):
                   for a in (items.values() if isinstance(items, dict) else items)])
 
 
-def pypi_audit(name, entries):
-    return [vuln(name, None, e.get("summary") or e.get("id"), e.get("link"),
-                 ", ".join(e.get("fixed_in") or []) or None, [name])
-            for e in entries if not e.get("withdrawn")]
+def pypi_audit(name, entries, current=None):
+    """One finding per flaw: PyPI lists the same one under its PYSEC and GHSA ids."""
+    out, seen = [], set()
+    for e in entries:
+        ids = {e.get("id")} | set(e.get("aliases") or [])
+        if not e.get("withdrawn") and not ids & seen:
+            out.append(vuln(name, None, e.get("summary") or e.get("id"), e.get("link"),
+                            ", ".join(e.get("fixed_in") or []) or None, [name], found=[current]))
+        if not e.get("withdrawn"):
+            seen |= ids
+    return out
 
 
 def order(vulns):
@@ -157,12 +168,14 @@ def by_package(vulns):
                                              "title": v["title"], "count": 0, "via": set(), "fixed": [], "fix": v["fix"]})
         g["count"] += 1
         g["via"] |= set(v["via"])
-        g["fixed"].append(highest(v["fixed"]))
+        g["fixed"] += [fixing(v["fixed"], f) for f in v["found"] or [None]]
     return [dict(g, via=sorted(g["via"]), fixed=None if None in g["fixed"] else max(g["fixed"], key=version))
             for g in groups.values()]
 
 
-def highest(text):
-    """The highest version a `fixed in` text names, or None (`<0.0.0` is no fix)."""
+def fixing(text, current=None):
+    """The nearest version that fixes `current`, of a text with one per release line; the
+    highest when `current` is not known. None when there is no fix (`<0.0.0`)."""
     found = [v for v in re.findall(r"(?<![<\d.])\d+(?:\.\d+)+", text or "") if version(v)]
-    return max(found, key=version) if found else None
+    above = [v for v in found if version(current) and version(v) > version(current)]
+    return min(above, key=version) if above else max(found, key=version) if found else None
