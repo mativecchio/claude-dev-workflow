@@ -215,6 +215,7 @@ Installed to `~/.claude/scripts/`; commands invoke them by fixed path. Each repl
 | `wf-event.sh` | "Append this JSON object to `events.jsonl`" as a prompt instruction | Builds the line with `jq` from named flags, filling `ts`/`project`/`ticket`/`stage`/`source` from state. Rejects unknown events and missing required fields |
 | `wf-stats.sh` | Reasoning over the raw log by hand | One subcommand per §10 question, so a proposal can cite the query that produced it |
 | `wf-board.sh` (+ `wf-board.py`, `wf_board_*.py`) | Reading every backlog and ticket by hand to see what is blocked | Bash gathers the files, git facts and config into a manifest; `wf-board.py` turns it into the board model with the pure `wf_board_*` modules, and renders it into `~/.claude/workflow/templates/wf-board.html`. The page is written to `~/.claude/workflow/boards/`, never into a repo |
+| `wf-deps.py` (+ `wf_deps_*.py`) | Running each package manager by hand and reading its own report format | One reader per ecosystem (`wf_deps_node.py`, `_php`, `_python`) turns the lock file, `audit` and the registry into the same facts; `_model`, `_lock` and `_pyrules` hold the pure rules. What could not be read is `null` with its reason, never an empty list. Never installs and never writes in a project |
 
 ### Stage vocabulary, and the two names that are not stages
 
