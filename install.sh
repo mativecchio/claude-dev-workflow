@@ -466,8 +466,8 @@ Then respect it:
   builds, installs, `pnpm install`, docker builds). Wait for one to finish before
   starting the next. Light commands (`git status`, `grep`, file reads) don't count.
 - **Always cap the runner's workers at `WF_MAX_WORKERS`** instead of letting it
-  pick: `vitest --maxWorkers=N` (or `--poolOptions.forks.maxForks=N` when the
-  project sets `pool: 'forks'`), `jest --maxWorkers=N`, `pytest -n N`,
+  pick: `vitest --maxWorkers=N` (any pool from Vitest 4 on; before 4, a project
+  with `pool: 'forks'` needs `--poolOptions.forks.maxForks=N`), `jest --maxWorkers=N`, `pytest -n N`,
   `make -jN`, `cargo test -- --test-threads=N`.
 - Re-read the budget when a run takes much longer than expected — it accounts for
   the load already on the machine, so it shrinks to 1 when the box is busy.
