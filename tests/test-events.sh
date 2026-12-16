@@ -198,19 +198,6 @@ check "a subagent's Skill call opens nothing"  "$(iter mr-review)" "0"
 N="$(wc -l < "$EV" | tr -d ' ')"; skill wf-commit; skill graphify
 check "other skills open nothing"              "$(wc -l < "$EV" | tr -d ' ')" "$N"
 
-echo
-echo "═══ wf-stats.sh calibration by rubric ═══"
-cat > "$WF_EVENTS_FILE" <<'EOF2'
-{"ts":"2026-12-01T10:00:00Z","project":"p","ticket":"R-1","stage":"analyze","event":"complexity_estimate","source":"command","data":{"points":3}}
-{"ts":"2026-12-02T10:00:00Z","project":"p","ticket":"R-1","stage":"retro","event":"ticket_closed","source":"command","data":{"iterations_total":4,"complexity_actual":5}}
-{"ts":"2026-12-17T10:00:00Z","project":"p","ticket":"R-2","stage":"analyze","event":"complexity_estimate","source":"command","data":{"points":5,"rubric":"2"}}
-{"ts":"2026-12-18T10:00:00Z","project":"p","ticket":"R-2","stage":"retro","event":"ticket_closed","source":"command","data":{"iterations_total":2,"complexity_actual":3}}
-EOF2
-OUT="$("$REPO/scripts/wf-stats.sh" calibration 2>&1)"
-has "an estimate without rubric counts as rubric 1" "$OUT" "R-1: est 3 → actual 5 (err 2, rubric 1)"
-has "rubric 1 has its own mean"                     "$OUT" "mean error, rubric 1: 2 over 1 tickets"
-has "rubric 2 has its own mean"                     "$OUT" "mean error, rubric 2: -2 over 1 tickets"
-
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
 [ "$FAIL" -eq 0 ]

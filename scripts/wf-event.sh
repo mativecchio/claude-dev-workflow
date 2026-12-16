@@ -21,7 +21,7 @@
 #   wf-event.sh finding --category logic --severity high \
 #       --stage_origin analyze --detected_by gate --summary "guard missing"
 #   wf-event.sh finding_decision --finding_ref f3 --decision tech-debt
-#   wf-event.sh complexity_estimate --raw_score 21 --points 8 --split_recommended true --rubric 2
+#   wf-event.sh complexity_estimate --raw_score 21 --points 8 --split_recommended true
 #
 # Everything after the event name lands in `data`. Values that look like a
 # number, a boolean, null, or JSON are stored as such; the rest as strings.
@@ -69,8 +69,8 @@ usage: wf-event.sh <event> [--key value ...]
 events: $(echo $WF_EVENTS)
 
   finding              --category --severity --stage_origin --detected_by --summary
-  finding_decision     --finding_ref --decision (implement|ignore|tech-debt|redesign)
-  complexity_estimate  --raw_score --points [--split_recommended --rubric]
+  finding_decision     --finding_ref --decision (implement|ignore|tech-debt)
+  complexity_estimate  --raw_score --points [--split_recommended]
   mr_opened            --weight_prod [--weight_tests --branch --target]
   ticket_closed        --iterations_total [--complexity_actual]
   implement_started    --model_used [--model_recommended]
