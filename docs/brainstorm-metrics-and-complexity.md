@@ -179,7 +179,7 @@ Append-only. One line = one event. JSONL so it can be appended from a shell hook
 
 ### 5.1 Why a rubric and not intuition
 
-Asking the model to "estimate complexity from 1 to 13" produces 5 almost every time. The score comes from dimensions that **`/wf-analyze` already computes** in its steps 1-5. It adds no analysis work: it only formalizes what was already produced.
+Asking the model to "estimate complexity from 1 to 13" produces 5 almost every time. The score comes from dimensions that **`/wf-analyze` already computes** in its steps 1-6. It adds no analysis work: it only formalizes what was already produced.
 
 ### 5.2 Dimensions and weights
 
@@ -188,12 +188,14 @@ Asking the model to "estimate complexity from 1 to 13" produces 5 almost every t
 | **Is there a sister feature?** | step 1 | found `0` / partial `3` / **none `6`** |
 | Files to touch | table in `plan.md` | 1-3 `0` / 4-8 `2` / 9-15 `4` / >15 `6` |
 | Layers crossed (0-6) | step 2 | 0-1 `0` / 2-3 `2` / 4-5 `4` / 6 `5` |
-| External projects touched | step 5 | 0 `0` / 1 `3` / 2+ `5` |
-| Shared state / races | step 4 | no `0` / yes `4` |
+| External projects touched | step 6 | 0 `0` / 1 `3` / 2+ `5` |
+| Shared state / races | step 5 | no `0` / yes `4` |
 | Gaps in the DoD | `refinement-summary.md` | none `0` / minor `2` / major `5` |
 | Infra (migration, env var, feature flag) | Infrastructure section | no `0` / yes `3` |
 
 **Range: 0-34.**
+
+*Shared state / races* is `yes` when the change writes state that several writers can write concurrently with no defined order: several processes or sessions (a file, a lock, a database row), or async effects of one app racing on the same storage. Effects that only read a store, or write it in a defined order, do not count. This definition dates from 2026-12-16. Before it, the table named step 4 as the source and the dimension was `yes` when the analysis found a race. Nothing in the events tells the two readings apart yet: until it does, read calibration across that date with care.
 
 ### 5.3 The bet on "sister feature"
 
