@@ -83,7 +83,12 @@ If METHOD came as an argument, skip the question but still record what was detec
 
 If there are uncommitted changes, show the files and ask: **"Shall we commit? Which files do we include?"**
 
-With the files confirmed, invoke `/wf-commit` to generate the message. Show it and ask for confirmation.
+With the files confirmed, invoke `/wf-commit` to generate the message. Show it and ask for confirmation, then:
+
+```bash
+git add [confirmed files]   # never -A
+git commit -m "[approved message]"
+```
 
 **Before the push that opens the MR, check its size.** Only on the first push of the branch
 (`git ls-remote --exit-code --heads origin <branch>` finds nothing): a later push of review
@@ -91,7 +96,7 @@ fixes never stops for size, because the MR already exists and its size was settl
 opened.
 
 ```bash
-~/.claude/scripts/wf-diff.sh --size --fetch    # exit 3 = over mr_size
+~/.claude/scripts/wf-diff.sh --size --committed --fetch    # exit 3 = over mr_size
 ```
 
 Over the limit is a warning, never a stop. Before pushing, show the `weight_prod` / `files_prod`
@@ -101,8 +106,6 @@ their words when they give one, so `/wf-mr-desc` puts it under *Worth knowing*. 
 reason, and never decide the cut alone.
 
 ```bash
-git add [confirmed files]   # never -A
-git commit -m "[approved message]"
 git push origin $(git branch --show-current)
 ```
 

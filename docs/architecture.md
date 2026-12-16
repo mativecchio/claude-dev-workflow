@@ -151,8 +151,8 @@ Before adding a validation guard for a value, `wf-implement` greps all call site
 
 | Hook | Mode | Captures |
 |---|---|---|
-| `UserPromptSubmit` | `prompt` | `/wf-*` invocation → `stage_start`, or `stage_reentry` with `iteration_n` |
-| `PostToolUse` | `tool` | per-stage `tool_calls`; `plan_edit` when `plan.md` is written at `review-plan` or later (plan churn) |
+| `UserPromptSubmit` | `prompt` | typed `/wf-*` → `stage_start`, or `stage_reentry` with `iteration_n` |
+| `PostToolUse` | `tool` | a stage Claude starts through the Skill tool → the same two events, skipped when nothing happened since that stage opened (the typed command, already counted) and for subagents; per-stage `tool_calls`; `plan_edit` when `plan.md` is written at `review-plan` or later (plan churn) |
 | `Stop` | `stop` | per-stage `turns` |
 | `SessionEnd` | `session-end` | flushes `stage_end` with `turns`, `tool_calls`, `duration_s` |
 
@@ -210,7 +210,7 @@ Installed to `~/.claude/scripts/`; commands invoke them by fixed path. Each repl
 | Script | Replaces | Notes |
 |---|---|---|
 | `wf-lib.sh` | The "Paso 0 — Identificar ticket activo" block, copied verbatim in 8 commands | `context`, `enter-stage`, `set-state`, `base`, `model`, `commits`, `related-check`, `repo-check`, `relocate`. `enter-stage` **and** `set-state stage` validate against the single stage vocabulary — a name that reaches state.json by either door fails loudly instead of silently breaking the iteration count (H12) |
-| `wf-diff.sh` | The merge-base explanation, duplicated in 4 commands | Resolves the fork point against the *tightest* of `<base>` and `origin/<base>`; `--fetch` refreshes the remote-tracking ref first. Also handles the uncommitted-working-tree case, and `--weight` for review load (prod vs tests counted separately) |
+| `wf-diff.sh` | The merge-base explanation, duplicated in 4 commands | Resolves the fork point against the *tightest* of `<base>` and `origin/<base>`; `--fetch` refreshes the remote-tracking ref first. Also handles the uncommitted-working-tree case, and `--weight` for review load (prod vs tests counted separately; commits, uncommitted edits and untracked files, through a throwaway copy of the index; `--committed` for what an MR will hold) |
 | `wf-checks.sh` | DoD items that a command can answer exactly | Runs `checks` from `config.json`. `/wf-validate` runs it *before* spawning an agent — a linter answers "any console.log?" exactly and for free |
 | `wf-event.sh` | "Append this JSON object to `events.jsonl`" as a prompt instruction | Builds the line with `jq` from named flags, filling `ts`/`project`/`ticket`/`stage`/`source` from state. Rejects unknown events and missing required fields |
 | `wf-stats.sh` | Reasoning over the raw log by hand | One subcommand per §10 question, so a proposal can cite the query that produced it |
