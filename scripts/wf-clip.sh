@@ -17,8 +17,16 @@
 #   FILE can be - to read standard input.
 #
 # Clipboard: wl-copy (Wayland), xclip (X11) or textutil + pbcopy (macOS).
-# Exit: 0 when copied or printed, 1 when the input is missing or no clipboard
-# tool is available (the message says which one to install, or to use --html).
+# wl-copy and xclip stay running to serve the clipboard, so they are started
+# with setsid: otherwise they die with the caller's process group (Claude Code's
+# Bash tool kills it when the command ends) and the clipboard is left empty.
+# The copy is checked before it is reported.
+# They offer the HTML for every target, plain text included: an editor that
+# pastes plain text (Slack's composer) shows the tags. For one of those, open
+# the --html output in a browser and copy from the page.
+# Exit: 0 when copied or printed, 1 when the input is missing, no clipboard
+# tool is available (the message says which one to install, or to use --html)
+# or the copy did not reach the clipboard.
 
 set -u
 
@@ -29,7 +37,7 @@ for arg in "$@"; do
   case "$arg" in
     --drop-title) drop_title=1 ;;
     --html)       print_html=1 ;;
-    -h|--help)    sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)    sed -n '3,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -)            file="-" ;;
     -*)           echo "wf-clip: unknown option: $arg" >&2; exit 1 ;;
     *)            file="$arg" ;;
@@ -216,10 +224,29 @@ if [ "$print_html" -eq 1 ]; then
   exit 0
 fi
 
+detach() {
+  if command -v setsid >/dev/null 2>&1; then setsid -f "$@"; else "$@" & fi
+}
+
+# Waits up to ~2s for the clipboard to list text/html: the detached copier
+# takes the selection a moment after it starts.
+clip_has_html() {
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    "$@" 2>/dev/null | grep -qx 'text/html' && return 0
+    sleep 0.2
+  done
+  return 1
+}
+
 if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
-  wl-copy --type text/html < "$html_out"
+  detach wl-copy --type text/html < "$html_out"
+  clip_has_html wl-paste --list-types ||
+    { echo "wf-clip: the clipboard does not hold the copy; print the HTML with --html" >&2; exit 1; }
 elif [ -n "${DISPLAY:-}" ] && command -v xclip >/dev/null 2>&1; then
-  xclip -selection clipboard -t text/html < "$html_out"
+  detach xclip -selection clipboard -t text/html < "$html_out"
+  clip_has_html xclip -selection clipboard -o -t TARGETS ||
+    { echo "wf-clip: the clipboard does not hold the copy; print the HTML with --html" >&2; exit 1; }
 elif command -v pbcopy >/dev/null 2>&1 && command -v textutil >/dev/null 2>&1; then
   # The macOS pasteboard takes rich text as RTF; textutil converts the HTML.
   textutil -stdin -format html -convert rtf -stdout < "$html_out" | pbcopy
