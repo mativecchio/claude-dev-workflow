@@ -114,7 +114,7 @@ a test.
 - Breaking changes to contracts
 - Dependencies between subtasks
 - Tech debt that must be recorded but NOT implemented now
-- If the change reads state that anything else also writes (another process, session or async effect), or writes state that something else writes too or that the change itself writes from several processes, sessions or async effects — a file, a lock, a database row, shared storage — record it under *Risks and dependencies* in `plan.md`, one entry per piece of state: who writes it, what orders the change's writes against the other writers (the lock, queue or sequence that enforces it, or "nothing"), the possible races (a read before an unordered write included), and a tag: `concurrent-write` when the change writes it and nothing orders those writes against the other writers, `ordered-write` when something named does, `read` when the change only reads it. Step 3.5 scores from these tags.
+- If the change reads or writes state that something else also writes, or that the change itself writes from several processes, sessions or async effects (a file, a lock, a database row, shared storage), record it under *Risks and dependencies* in `plan.md`, one entry per piece of state: who writes it, what orders the writes (a lock, a queue, a sequence, or nothing), and the possible races. Step 3.5 scores *Shared state / races* from these entries.
 
 ### 6. Verify contracts with related projects (if applicable)
 If the plan touches state, storage, or a contract that another project listed in `related_projects` (config.json) also reads/writes — e.g. shared sessionStorage, a field another repo also persists, an endpoint consumed by another frontend — **don't assume the behavior**: if that project has a local `path`, use Grep/Read to inspect its real source code (how it writes/reads that structure: merge or replace, which types, which format) before designing the solution. Treat the external project as a black box only if its `path` doesn't exist on disk or isn't accessible. Record in the plan what was confirmed this way (with file:line from the external repo) or what remains an unverified risk.
@@ -189,7 +189,7 @@ N/A: [checks with no surface of this change, and why]
 
 ## Risks and dependencies
 - [risk 1]
-- [shared state, if any]: writers, what orders them, possible races — tag: concurrent-write | ordered-write | read
+- [each piece of shared state, if any]: who writes it; ordered by [lock / queue / sequence / nothing]; possible races
 
 ## Tech debt detected (do not implement)
 - [debt 1]
@@ -261,7 +261,7 @@ Score the plan with the rubric in `docs/brainstorm-metrics-and-complexity.md` §
 | Gaps in the DoD | none `0` / minor `2` / major `5` |
 | Infra (migration, env var, flag) | no `0` / yes `3` |
 
-*Shared state / races* is `yes` when the change writes state that several writers can write concurrently with no defined order — several processes or sessions (a file, a lock, a database row), or async effects of one app racing on the same storage — even if step 5 found no race yet. Effects that only read a store, or write it in a defined order, do not count. In the plan, it is `yes` when *Risks and dependencies* has an entry tagged `concurrent-write` (step 5), and `review-plan` checks that each `ordered-write` names what orders it. This definition changed on 2026-12-16 (`docs/brainstorm-metrics-and-complexity.md` §5.2).
+*Shared state / races* is `yes` when the change writes state that several writers can write concurrently with no defined order — several processes or sessions (a file, a lock, a database row), or async effects of one app racing on the same storage — even if step 5 found no race yet. Effects that only read a store, or write it in a defined order, do not count. Score it from step 5's entries under *Risks and dependencies*: an entry the change writes, ordered by nothing, is a `yes`. This definition changed on 2026-12-16 (`docs/brainstorm-metrics-and-complexity.md` §5.2).
 
 Mapping to points: 0-4→`1`, 5-8→`2`, 9-13→`3`, 14-19→`5`, 20-26→`8`, 27+→`13`.
 
