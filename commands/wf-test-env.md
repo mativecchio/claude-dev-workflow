@@ -135,6 +135,12 @@ matrix an MR the scope depends on (it targets its branch). A branch with no MR c
 where its checkout runs (the local stack); its diff is against the branch it will target, from
 `git merge-base`, plus uncommitted changes.
 
+When the scope covers more than one ticket, the user asking to test them together is their
+agreement to work across them: run `~/.claude/scripts/wf-session.sh allow <ticket>` for each
+ticket of the scope, so the session guard does not ask at every checkout of the others (a
+combined test branch, a fix in another story's MR). Say it in one line; a ticket outside the
+scope still asks.
+
 ## Phase 2 — Environment and what runs there
 
 If the user did not name the environment, use the profile to tell where each MR runs; propose one
