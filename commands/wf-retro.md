@@ -94,7 +94,7 @@ Read `{workflowDir}/complexity.json` (written by `/wf-analyze`) and the real ite
   --iterations_by_stage '{"analyze":2,"implement":3}'
 ```
 
-`complexity_actual` is scored with **the same §5.2 rubric**, now with the real data: the files actually touched, the layers that turned out to be involved, whether shared state showed up that hadn't been anticipated. It isn't "how expensive it felt" — it's the same table, with the values you only know at the end.
+`complexity_actual` is scored with **the same §5.2 rubric the estimate used** (its `rubric` in `complexity.json`, `1` when absent: then *Shared state / races* is `yes` only if a race actually showed up), now with the real data: the files actually touched, the layers that turned out to be involved, whether shared state showed up that hadn't been anticipated. It isn't "how expensive it felt" — it's the same table, with the values you only know at the end.
 
 Scoring it from memory or rounding it toward the estimate ruins the data: the calibration error is precisely the difference between the two, and if the actual is adjusted to match, the metric measures zero by construction.
 

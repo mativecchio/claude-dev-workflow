@@ -161,14 +161,18 @@ calibration() {
        else ([ $e[] | . as $x | ($c[]|select(.ticket==$x.ticket)) as $y
                | select($y.data.complexity_actual != null)
                | {ticket:$x.ticket, est:$x.data.points, act:$y.data.complexity_actual,
+                  rubric:(($x.data.rubric // 1)|tostring),
                   err:($y.data.complexity_actual - $x.data.points)} ]) as $pairs
             | if ($pairs|length)==0
               then "  \($e|length) estimates, 0 with complexity_actual to compare against.\n  Without the (estimated, actual) pair the score is decorative — wf-retro has to close it."
-              else ($pairs|map("  \(.ticket): est \(.est) → actual \(.act) (err \(.err))")|join("\n"))
-                   + "\n  mean error: \((($pairs|map(.err)|add)/($pairs|length))*100|round/100)"
+              else ($pairs|map("  \(.ticket): est \(.est) → actual \(.act) (err \(.err), rubric \(.rubric))")|join("\n"))
+                   + "\n" + ($pairs|group_by(.rubric)
+                       |map("  mean error, rubric \(.[0].rubric): \(((map(.err)|add)/length)*100|round/100) over \(length) tickets")
+                       |join("\n"))
               end
        end'
   printf '\n   Positive mean error = you underestimate. Negative = you overestimate.\n'
+  printf '   Rubrics are never averaged together: rubric 2 (2026-12-16) widened Shared state / races.\n'
   evidence_note "$(q '[.[]|select(.event=="complexity_estimate").ticket]|unique|length')"
 }
 

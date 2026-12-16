@@ -281,6 +281,11 @@ The checks reason about the diff. Runtime observes the app running, which is the
 Show the result and suggest: "Next: `/wf-test`"
 
 **If CHANGES REQUIRED:**
+A failed finding in a lock or a race that an earlier iteration or review round already fixed is not
+offered as another patch: report it as the root finding, with option d), a redesign on a standard
+primitive (`flock`, a pid plus its start time, an atomic rename), as `R7` of
+`~/.claude/workflow/guides/responsibilities.md` says. The user decides.
+
 Show the full structured feedback, and for each "❌ Failed" finding (and optionally each "⚠️ Warning" if the user wants to review those too) offer an individual picker:
 ```
 [N]. [file:line] — [problem summary] (severity: [high/medium])
@@ -288,6 +293,7 @@ Show the full structured feedback, and for each "❌ Failed" finding (and option
     a) Implement the fix
     b) Ignore (with a reason)
     c) Mark as tech debt (record in plan.md, don't implement now)
+    d) Redesign on a standard primitive (only for a repeated lock or race finding, R7)
 ```
 Wait for the decision on each item (they can be answered all at once, e.g. "1a, 2c, 3b") before moving to `/wf-implement`. Don't assume "implement everything" by default.
 
@@ -302,19 +308,14 @@ Wait for the decision on each item (they can be answered all at once, e.g. "1a, 
 
 # and the decision the user made for that finding
 ~/.claude/scripts/wf-event.sh finding_decision \
-  --finding_ref "[same slug or index]" --decision [implement|ignore|tech-debt]
+  --finding_ref "[same slug or index]" --decision [implement|ignore|tech-debt|redesign]
 ```
 
 `stage_origin` is where the defect was **introduced**: a guard missing because of an incomplete plan originated in `analyze`, not in `implement`, even though the symptom shows up in the code. That's the difference between "the implementer got it wrong" and "the plan didn't ask for it", which are different problems with different gates.
 
 `finding_decision` is what later lets you tell a real finding from a noisy one: a category that's systematically ignored is a check shouting too much, and that's only visible if the decisions are recorded.
 
-Move to `/wf-implement` **only with the list already decided** (the items marked "a"), so that command skips its starting checkpoint (see `wf-implement` Step 2) — the decision about what to implement was already made here, no need to ask "Shall we start?" again.
-
-A failed finding in a lock or a race that an earlier iteration or review round already fixed is not
-offered as another fix: report it as the root finding and propose a redesign on a standard primitive
-(`flock`, a pid plus its start time, an atomic rename), as `R7` of
-`~/.claude/workflow/guides/responsibilities.md` says. The user decides.
+Move to `/wf-implement` **only with the list already decided** (the items marked "a"; an item marked "d" goes as a plan deviation for the redesign), so that command skips its starting checkpoint (see `wf-implement` Step 2) — the decision about what to implement was already made here, no need to ask "Shall we start?" again.
 
 Keep track of iterations. If 3 are reached without approval, escalate:
 **"⚠️ 3 iterations reached without approval. Manual review required before continuing."**
