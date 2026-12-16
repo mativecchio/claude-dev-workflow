@@ -311,5 +311,10 @@ Wait for the decision on each item (they can be answered all at once, e.g. "1a, 
 
 Move to `/wf-implement` **only with the list already decided** (the items marked "a"), so that command skips its starting checkpoint (see `wf-implement` Step 2) — the decision about what to implement was already made here, no need to ask "Shall we start?" again.
 
+A failed finding in a lock or a race that an earlier iteration or review round already fixed is not
+offered as another fix: report it as the root finding and propose a redesign on a standard primitive
+(`flock`, a pid plus its start time, an atomic rename), as `R7` of
+`~/.claude/workflow/guides/responsibilities.md` says. The user decides.
+
 Keep track of iterations. If 3 are reached without approval, escalate:
 **"⚠️ 3 iterations reached without approval. Manual review required before continuing."**

@@ -195,7 +195,7 @@ Asking the model to "estimate complexity from 1 to 13" produces 5 almost every t
 
 **Range: 0-34.**
 
-*Shared state / races* is `yes` when the change writes state that several writers can write concurrently with no defined order: several processes or sessions (a file, a lock, a database row), or async effects of one app racing on the same storage. Effects that only read a store, or write it in a defined order, do not count. This is rubric `2` (2026-12-16); estimates before it carry no `rubric` field and used the narrower reading "step 5 found a race".
+*Shared state / races* is `yes` when the change writes state that several writers can write concurrently with no defined order: several processes or sessions (a file, a lock, a database row), or async effects of one app racing on the same storage. Effects that only read a store, or write it in a defined order, do not count. This definition dates from 2026-12-16. Before it, the table named step 4 as the source and the dimension was `yes` when the analysis found a race; calibrate estimates from either side of that date apart.
 
 ### 5.3 The bet on "sister feature"
 
