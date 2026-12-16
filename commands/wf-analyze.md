@@ -114,7 +114,7 @@ a test.
 - Breaking changes to contracts
 - Dependencies between subtasks
 - Tech debt that must be recorded but NOT implemented now
-- If 2+ effects/observers read and write the same shared storage/state, document the expected execution order and the possible race conditions between them
+- If the change writes state that several writers can write concurrently with no defined order — several processes or sessions (a file, a lock, a database row), or async effects of one app on the same storage — record the writers, the expected order and the possible races under *Risks* in `plan.md`. Reads and ordered writes do not count. This is what Step 3.5 scores as *Shared state / races*.
 
 ### 6. Verify contracts with related projects (if applicable)
 If the plan touches state, storage, or a contract that another project listed in `related_projects` (config.json) also reads/writes — e.g. shared sessionStorage, a field another repo also persists, an endpoint consumed by another frontend — **don't assume the behavior**: if that project has a local `path`, use Grep/Read to inspect its real source code (how it writes/reads that structure: merge or replace, which types, which format) before designing the solution. Treat the external project as a black box only if its `path` doesn't exist on disk or isn't accessible. Record in the plan what was confirmed this way (with file:line from the external repo) or what remains an unverified risk.
