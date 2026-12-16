@@ -34,7 +34,7 @@ def php(here, _manager, unit, docker):
         unit["errors"].append("audit: %s" % e)
     outdated = composer + ["outdated", "--direct", "--ignore-platform-reqs"] + flags
     latest, minor = (run_json(outdated + extra, here, files) for extra in ([], ["--minor-only"]))
-    rows = lambda data: data.get("locked") or data.get("installed") or []  # noqa: E731
+    rows = lambda data: (data.get("locked") or data.get("installed") or []) if data else []  # noqa: E731
     compatible = {r["name"]: r.get("latest") for r in rows(minor)}
     for r in rows(latest):
         near = compatible.get(r["name"])

@@ -38,6 +38,7 @@ packages were checked: below all of them, the vulnerabilities listed are a minim
 | `native` | has iOS/Android code: needs a native build and a check on a device, and cannot ship as a JS-only update |
 | `framework` | React Native or Expo sets its version: it moves with the framework, never alone |
 | `deprecated` | abandoned: replace it or drop it (`replacement`, when the registry names one) |
+| `not-installed` | in a React Native or Expo project, not in `node_modules`: whether it has native code is unknown |
 | `unpinned`, `unlocked` | nothing fixes its version, so each install may differ |
 
 ## Step 2 — Judge what the script cannot
@@ -53,7 +54,8 @@ packages were checked: below all of them, the vulnerabilities listed are a minim
 
 A 🔴 or a "touches little" needs evidence: the peer range, the engine, or the release notes checked
 against the places the code uses it (`file:line`). Spend that effort in this order: direct
-dependencies behind critical or high vulnerabilities, then the framework and runtime, then
+dependencies behind critical or high vulnerabilities and those of `unknown` severity (PyPI gives none:
+read it in the advisory, by its URL), then the framework and runtime, then
 production majors. Majors you did not look into are listed as **not analysed**, not guessed.
 
 For the framework and the language, check on the web whether the installed version still gets
@@ -74,8 +76,9 @@ No lock file means fixing the versions comes before updating them.
 
 ## Step 4 — Report
 
-Write `~/.claude/workflow/deps/<project>.md` (create the folder; it lives outside every repo, and a
-new audit replaces it). For each unit: date, runtime, lock file, test verdict, the table of
+Write `~/.claude/workflow/deps/<project>-<id>.md`, with `<id>` from `printf %s "<project path>" |
+cksum | cut -d" " -f1`, since two projects can share a folder name (create the folder; it lives
+outside every repo, and a new audit of the same project replaces it). For each unit: date, runtime, lock file, test verdict, the table of
 dependencies by verdict with the reason, the vulnerabilities grouped by the direct dependency that
 fixes them, and the plan:
 

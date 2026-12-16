@@ -11,7 +11,9 @@ import wf_deps_lock as L
 import wf_deps_model as M
 from wf_deps_io import Failed, read, read_json, run_json, walk
 
-LOCKS = ("pnpm-lock.yaml", "yarn.lock", "package-lock.json")
+MANAGERS = {"pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun",
+            "npm-shrinkwrap.json": "npm", "package-lock.json": "npm"}
+LOCKS = tuple(MANAGERS)
 SOURCE = re.compile(r"\.([cm]?[jt]sx?|vue|svelte|json|ya?ml|s?css|html|sh|rb|gradle)$|^\.[\w.-]+rc$|^Podfile$")
 # pnpm runs the project's .pnpmfile.cjs, and the pnpm version the project names, unless told not to.
 SAFE_ENV = {"%s_%s" % (p, k): v for p in ("npm_config", "pnpm_config")
@@ -120,7 +122,7 @@ def direct_rows(here, manager, unit, packages):
         def installed(folder, name):
             return next((v for v in (read_json(os.path.join(here, f, "node_modules", name, "package.json")).get("version")
                                      for f in (folder, "")) if v), None)
-        rows = L.npm_rows(packages, read_json(os.path.join(here, "package-lock.json")), installed)
+        rows = L.npm_rows(packages, read_json(os.path.join(here, unit["lockfile"] or "package-lock.json")), installed)
     rows = L.merge(rows)
     unit["direct"] = len({r["name"] for r in rows})
     unit["skipped"] = sorted({"%s (%s)" % (r["name"], r["spec"]) for r in rows if not r["registry"]})
@@ -136,8 +138,8 @@ def node(here, manager, unit, _docker):
     if outer:
         raise Failed("it is a member of the workspace %s, whose lock file fixes its versions: audit that folder" % outer)
     unit["runtime"] = {"engines": pkg.get("engines"), "nvmrc": read(os.path.join(here, ".nvmrc")).strip() or None}
-    if manager == "yarn":
-        raise Failed("yarn is not read yet: run its outdated and audit by hand")
+    if manager in ("yarn", "bun"):
+        raise Failed("%s is not read yet: run its outdated and audit by hand" % manager)
 
     settings, extra = read(os.path.join(here, "pnpm-workspace.yaml")), pkg.get("pnpm") or {}
     patched = {L.patched_name(k) for k in list(extra.get("patchedDependencies") or {})
@@ -159,6 +161,11 @@ def node(here, manager, unit, _docker):
     folders = [os.path.join(here, f) if f else here for f in packages]
     rows = direct_rows(here, manager, unit, packages)
     names = {r["name"] for r in rows}
+    absent = {n for n in names if not any(os.path.isdir(os.path.join(f, "node_modules", n)) for f in folders)}
+    if absent:
+        unit["errors"].append("%d of %d packages are not installed: whether they have native code and which peers "
+                              "constrain them is unknown" % (len(absent), len(names)))
+    mobile = {"react-native", "expo"} & names
     peers = installed_peers(folders)
     unit["unreferenced"] = [n for n in unreferenced(here, folders, names) if n not in peers]
     with ThreadPoolExecutor(8) as pool:
@@ -178,7 +185,8 @@ def node(here, manager, unit, _docker):
         flags = [flag for flag, on in (
             ("patched", r["name"] in patched), ("override", r["name"] in overrides),
             ("deprecated", view.get("deprecated")), ("native", is_native(folders, r["name"])),
-            ("framework", M.framework_owned(r["name"], names)), ("unlocked", not r["locked"])) if on]
+            ("framework", M.framework_owned(r["name"], names)), ("unlocked", not r["locked"]),
+            ("not-installed", mobile and r["name"] in absent)) if on]
         if M.gap(r["version"], latest) == "none" and "deprecated" not in flags:
             continue
         unit["outdated"].append(M.dep(

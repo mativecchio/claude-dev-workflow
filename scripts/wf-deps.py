@@ -26,13 +26,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wf_deps_model as M  # noqa: E402
 from wf_deps_io import Failed, read, walk  # noqa: E402
 from wf_deps_lock import GROUPS  # noqa: E402
-from wf_deps_node import LOCKS as NODE_LOCKS, manifests, node  # noqa: E402
+from wf_deps_node import LOCKS as NODE_LOCKS, MANAGERS, manifests, node  # noqa: E402
 from wf_deps_php import php  # noqa: E402
+from wf_deps_pyrules import declares  # noqa: E402
 from wf_deps_python import python, requirement_files  # noqa: E402
 
 OTHERS = {"go.mod": "go", "Cargo.toml": "cargo", "Gemfile": "bundler", "pubspec.yaml": "pub",
-          "pom.xml": "maven"}
-OLD_PYTHON = {"Pipfile": "pipenv", "setup.py": "setuptools"}
+          "pom.xml": "maven", "Pipfile": "pipenv"}
 READERS = {"node": node, "php": php, "python": python}
 TEST_FILE = re.compile(r"(\.(test|spec)\.[cm]?[jt]sx?|Test\.php|_test\.(py|go))$|^test_.*\.py$")
 LOCKS = {"node": NODE_LOCKS, "php": ("composer.lock",),
@@ -47,17 +47,18 @@ def find_units(root):
         if "package.json" in files or "pnpm-workspace.yaml" in files:
             covered = manifests(here)
             members |= {os.path.join(here, m) for m in covered if m}
-            manager = "pnpm" if "pnpm-lock.yaml" in files else "yarn" if "yarn.lock" in files else "npm"
+            manager = next((m for f, m in MANAGERS.items() if f in files), "npm")
             broken = "package.json" in files and not covered[""] and read(os.path.join(here, "package.json")).strip() != "{}"
             if here not in members and (broken or any(p.get(g) for p in covered.values() for g in GROUPS)):
                 units.append((here, "node", manager))
         if "composer.json" in files:
             units.append((here, "php", "composer"))
         inside = os.path.basename(here) == "requirements" and here != root      # read with its parent
-        if "pyproject.toml" in files or requirement_files(here) and not inside:
+        listed = "pyproject.toml" in files and declares(read(os.path.join(here, "pyproject.toml")))
+        if listed or requirement_files(here) and not inside:
             units.append((here, "python", "uv" if "uv.lock" in files else "poetry" if "poetry.lock" in files else "pip"))
-        elif not inside:
-            units += [(here, kind, None) for f, kind in OLD_PYTHON.items() if f in files][:1]
+        elif "setup.py" in files:
+            units.append((here, "setuptools", None))
         units += [(here, kind, None) for f, kind in OTHERS.items() if f in files]
     return units
 

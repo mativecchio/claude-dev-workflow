@@ -2,9 +2,12 @@
 that answer in JSON. Nothing here writes."""
 import json
 import os
+import re
 import subprocess
 
-SKIP = {"node_modules", "vendor", "Pods", "venv", "site-packages", "dist", "build", "target", "__pycache__"}
+SKIP = {"node_modules", "Pods", "venv", "site-packages", "__pycache__"}
+OUTPUT = {"vendor", "dist", "build", "target"}       # usually generated, sometimes a real folder
+MANIFESTS = ("package.json", "composer.json", "pyproject.toml")
 
 
 class Failed(Exception):
@@ -41,8 +44,10 @@ def read(path, limit=None):
     try:
         if limit and os.path.getsize(path) > limit:
             return ""
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read()
+        with open(path, "rb") as f:
+            data = f.read()
+        code = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+        return data.decode(code, "replace").replace("\r\n", "\n")
     except OSError:
         return ""
 
@@ -56,7 +61,20 @@ def read_json(path):
 
 
 def linked_worktree(path):
-    return "/worktrees/" in read(os.path.join(path, ".git")) if os.path.isfile(os.path.join(path, ".git")) else False
+    """Not a submodule of one, whose .git names .../worktrees/<name>/modules/<sub>."""
+    git = os.path.join(path, ".git")
+    return os.path.isfile(git) and bool(re.search(r"/worktrees/[^/\n]+/?\s*$", read(git)))
+
+
+def generated(path):
+    """Whether a folder called build, dist... is output: it has no manifest, or git ignores it."""
+    if not any(os.path.isfile(os.path.join(path, m)) for m in MANIFESTS):
+        return True
+    try:
+        return subprocess.run(["git", "-C", os.path.dirname(path), "check-ignore", "-q", path],
+                              stdin=subprocess.DEVNULL, capture_output=True).returncode != 1
+    except OSError:
+        return True
 
 
 def walk(root):
@@ -64,6 +82,7 @@ def walk(root):
     (the same project again)."""
     for here, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith(".")
+                         and not (d in OUTPUT and generated(os.path.join(here, d)))
                          and not os.path.exists(os.path.join(here, d, "pyvenv.cfg"))
                          and not linked_worktree(os.path.join(here, d)))
         yield here, files

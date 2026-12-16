@@ -2,11 +2,21 @@
 lock files say. By hand and not with tomllib, which needs Python 3.11."""
 import re
 
-PRIVATE = re.compile(
-    r"""^\s*(?:-i|--(?:extra-)?index-url|--find-links|-f)[\s=]+(?!https://pypi\.org/)\S
-      | ^\s*["']?(?:global\.)?(?:extra-)?index-url["']?\s*=\s*(?!["'\s]*https://pypi\.org/)\S
-      | ^\[\[(?:tool\.uv\.)?index\]\] | ^\[\[tool\.poetry\.source\]\]
-      | source\s*=\s*\{\s*registry\s*=\s*"(?!https://pypi\.org/)""", re.M | re.X)
+INDEX = re.compile(r"""^\s*(?:(?:-i|--(?:extra-)?index-url|--find-links|-f)(?=[\s=])
+                          |["']?(?:global\.)?(?:extra-)?index-url["']?\s*=)(.*)$""", re.M | re.X)
+SOURCES = re.compile(r"""^\[\[(?:tool\.(?:uv\.index|poetry\.source|pdm\.source)|index)\]\]
+                         |source\s*=\s*\{\s*registry\s*=\s*"(?!https://pypi\.org/)""", re.M | re.X)
+
+
+def private_urls(value):
+    """Whether an index setting names anything but pypi.org. A value that goes on in the
+    next lines counts as private: better not asked than leaked."""
+    urls = [u for u in re.split(r"[\s,\"'\[\]=]+", value) if u]
+    return not urls or any(not u.startswith("https://pypi.org/") for u in urls)
+
+
+def own_index(text):
+    return bool(SOURCES.search(text)) or any(private_urls(v) for v in INDEX.findall(text))
 
 
 def normal_name(name):
@@ -24,6 +34,15 @@ def requirement(line):
         return normal_name(m.group(1)), ""
     pin = re.match(r"^={2,3}\s*([^\s,*]+)$", m.group(2).strip("() "))
     return normal_name(m.group(1)), (pin.group(1) if pin else None)
+
+
+def outside_index(line):
+    """What a line installs from a repository, a URL or a folder, without naming a package."""
+    m = re.match(r"^\s*(?:(?:-e|--editable)[\s=]+)?(\S+)", line)
+    editable = re.match(r"^\s*(-e|--editable)\b", line)
+    if not m or m.group(1) in (".", "./"):
+        return None
+    return m.group(1) if editable or re.match(r"(\w+\+)?(https?|ssh|git|file):|\.{0,2}/|.*\.(whl|tar\.gz|zip)$", m.group(1)) else None
 
 
 def requirement_lines(text):
@@ -89,5 +108,29 @@ def pyproject_requirements(text):
             pin = re.match(r"""^["']={0,2}(\d[\w.]*)["']""", spec)
             local = re.search(r"\b(path|git|url)\s*=", spec)
             found[normal_name(name)] = "" if local else pin.group(1) if pin else None
-    found.pop("python", None)
+    for name, body in re.findall(r"^\[tool\.poetry\.(?:group\.[\w-]+\.)?(?:dev-)?dependencies\.([\w\"-]+)\]\s*\n"
+                                 r"((?:(?!\[).*\n)*(?:(?!\[).+\Z)?)", text, re.M):
+        pin = re.search(r"""^version\s*=\s*["']={0,2}(\d[\w.]*)["']""", body, re.M)
+        local = re.search(r"^(path|git|url)\s*=", body, re.M)
+        found[normal_name(name.strip('"'))] = "" if local else pin.group(1) if pin else None
+    own = re.search(r"""^name\s*=\s*["']([^"']+)""", section(text, "project") or section(text, "tool.poetry"), re.M)
+    for name in ["python"] + ([normal_name(own.group(1))] if own else []):
+        found.pop(name, None)                    # extras may name the project itself
+    found.update({n: "" for n in local_sources(text) if n in found})
     return found
+
+
+def local_sources(text):
+    """The names `[tool.uv.sources]` takes from a workspace, a folder, git or a URL."""
+    pairs = re.findall(r"^([\w.\"-]+)\s*=\s*(.*)$", section(text, "tool.uv.sources"), re.M)
+    pairs += re.findall(r"^\[tool\.uv\.sources\.([\w\"-]+)\]\s*\n((?:(?!\[).*\n?)*?)(?=^\[|\Z)", text, re.M)
+    return {normal_name(n.strip('"')) for n, how in pairs if re.search(r"\b(workspace|path|git|url)\s*=", how)}
+
+
+def declares(text):
+    """What a pyproject says of its dependencies: "listed", "dynamic", or None when the file
+    only configures tools."""
+    project = section(text, "project")
+    if re.search(r"^dynamic\s*=[^\]]*[\"']dependencies[\"']", project, re.M):
+        return "dynamic"
+    return "listed" if re.search(r"^\[(project|dependency-groups|tool\.poetry)\b", text, re.M) else None
