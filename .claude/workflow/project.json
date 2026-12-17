@@ -1,0 +1,14 @@
+{
+  "base_branch": "main",
+  "language": "es",
+  "tracker": { "kind": "none" },
+  "backlog": { "files": ["docs/backlog.md"] },
+  "checks": {
+    "scripts": "bash tests/test-scripts.sh",
+    "board": "bash tests/test-board.sh",
+    "session": "bash tests/test-session.sh",
+    "events": "bash tests/test-events.sh",
+    "deps": "bash tests/test-deps.sh",
+    "install": "bash tests/test-install.sh"
+  }
+}

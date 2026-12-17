@@ -4,5 +4,11 @@
 # Artefactos locales de diagnóstico (scripts/wf-probe.sh)
 probe.jsonl
 
-# Workflow state of each checkout: tickets, handoffs, local settings
-.claude/
+# Workflow state of each checkout: tickets, handoffs, local settings. Only the
+# project config is versioned (guides/documentation.md).
+**/.claude/
+!/.claude/
+/.claude/*
+!/.claude/workflow/
+/.claude/workflow/*
+!/.claude/workflow/project.json

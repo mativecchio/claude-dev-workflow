@@ -95,6 +95,9 @@ wf_ticket_resolve() {
   local t branch f key wskey
   if [ -n "${WF_TICKET:-}" ]; then printf '%s arg' "$WF_TICKET"; return 0; fi
   command -v jq >/dev/null 2>&1 || return 1
+  # The ticket is always found with the project config's main copy (the
+  # bootstrap rule): its own choice of copy cannot decide which ticket it is.
+  local _WF_CFG_BOOT=1
   branch="$(git branch --show-current 2>/dev/null)"
   if [ -n "$branch" ]; then
     if t="$(wf_branch_owner "$branch")"; then printf '%s state' "$t"; return 0; fi
@@ -829,7 +832,11 @@ _wf_json_check() {
   local src="$1" err rc
   case "$src" in
     blob:*)
-      err="$(git cat-file blob "${src#blob:}" 2>&1 | jq -e 'type == "object"' 2>&1 >/dev/null)"; rc=$? ;;
+      if [ -n "${_WF_CFG_BLOBTEXT:-}" ]; then
+        err="$(printf '%s' "$_WF_CFG_BLOBTEXT" | jq -e 'type == "object"' 2>&1 >/dev/null)"; rc=$?
+      else
+        err="$(git cat-file blob "${src#blob:}" 2>&1 | jq -e 'type == "object"' 2>&1 >/dev/null)"; rc=$?
+      fi ;;
     *)
       [ -e "$src" ] || return 1
       [ -r "$src" ] || { printf 'permission denied'; return 2; }
@@ -893,6 +900,10 @@ _wf_project_sources() {
         fi
       fi
     fi
+    # A blob is immutable by its sha: read it once, check and compare its text,
+    # and keep it, so every later read costs one jq.
+    _WF_CFG_BLOBTEXT=""
+    case "$d" in blob:*) _WF_CFG_BLOBTEXT="$(git cat-file blob "${d#blob:}" 2>/dev/null)" ;; esac
     if [ -n "$d" ]; then
       r="$(_wf_json_check "$d")"
       case $? in 0) dst=ok ;; 1) dst=none; d="" ;; *) dst=bad; reason="$r" ;; esac
@@ -900,7 +911,7 @@ _wf_project_sources() {
     if [ -n "$o" ]; then
       if [ ! -e "$o" ]; then o=""
       elif [ "$dst" != none ] && case "$d" in
-             blob:*) git cat-file blob "${d#blob:}" 2>/dev/null | cmp -s - "$o" ;;
+             blob:*) [ "$_WF_CFG_BLOBTEXT" = "$(cat "$o" 2>/dev/null)" ] ;;
              *)      cmp -s "$d" "$o" ;;
            esac; then ost=same
       else
@@ -912,7 +923,9 @@ _wf_project_sources() {
   _WF_CFG_ROOT="$root"; _WF_CFG_MODE="$mode"; _WF_CFG_BASE="$base"
   _WF_CFG_DEFAULT="$d"; _WF_CFG_DSTATE="$dst"; _WF_CFG_REASON="$reason"
   _WF_CFG_OTHER="$o"; _WF_CFG_OSTATE="$ost"; _WF_CFG_OREASON="$oreason"
-  _WF_CFG_BOOTFILE="$bootf"; _WF_CFG_KEY="$PWD"
+  _WF_CFG_BOOTFILE="$bootf"; _WF_CFG_REPO="$(wf_config_file)"
+  [ "$dst" = ok ] || _WF_CFG_BLOBTEXT=""
+  _WF_CFG_KEY="$PWD"
 }
 
 # The copy in use (_WF_CFG_USE: a file, blob:<sha>, or empty for none), keyed by
@@ -971,7 +984,9 @@ _WF_MERGE='($p[0] // {}) as $P | ($r[0] // {}) as $R
 _wf_config_read() {  # <filter> <project: file|blob:sha|""> <repo file|/dev/null> <hasp>
   case "$2" in
     blob:*)
-      git cat-file blob "${2#blob:}" 2>/dev/null |
+      if [ -n "${_WF_CFG_BLOBTEXT:-}" ] && [ "$2" = "${_WF_CFG_DEFAULT:-}" ]; then
+        printf '%s' "$_WF_CFG_BLOBTEXT"
+      else git cat-file blob "${2#blob:}" 2>/dev/null; fi |
         jq -rn --slurpfile p /dev/stdin --slurpfile r "$3" --argjson hasp "$4" "$_WF_MERGE$1 // empty" 2>/dev/null ;;
     "") jq -rn --slurpfile p /dev/null --slurpfile r "$3" --argjson hasp "$4" "$_WF_MERGE$1 // empty" 2>/dev/null ;;
     *)  jq -rn --slurpfile p "$2" --slurpfile r "$3" --argjson hasp "$4" "$_WF_MERGE$1 // empty" 2>/dev/null ;;
@@ -984,7 +999,8 @@ _wf_config_read() {  # <filter> <project: file|blob:sha|""> <repo file|/dev/null
 wf_config() {
   local filter="${1:-.}" repo pf="" hasp=false
   command -v jq >/dev/null 2>&1 || return 1
-  repo="$(wf_config_file)"
+  if [ -n "${_WF_CFG_KEY:-}" ] && [ "$_WF_CFG_KEY" = "$PWD" ]; then repo="$_WF_CFG_REPO"
+  else repo="$(wf_config_file)"; fi
   if [ -n "${_WF_CFG_BOOT:-}" ]; then pf="$(_wf_project_boot_file)"
   else _wf_project_resolve 2>/dev/null; pf="${_WF_CFG_USE:-}"
   fi
@@ -1948,6 +1964,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   # they read without the choice).
   case "${1:-}" in
     ''|config-main|project-files|project-root|version-notice|resolve-path|branch-name) ;;
+    context) _wf_project_sources 2>/dev/null || true ;;   # the choice waits for the ticket
     *) wf_config_prime ;;
   esac
   case "${1:-}" in
