@@ -29,6 +29,8 @@ C="$SB/.claude"
 NCMD=$(ls "$REPO"/commands/wf*.md | wc -l | tr -d ' ')   # derived: parallel branches add commands
 check "commands installed ($NCMD)"         "[ \$(ls $C/commands/wf*.md | wc -l) -eq $NCMD ]"
 check "board modules installed"          "[ -f $C/scripts/wf_board_model.py ] && [ -f $C/scripts/wf_board_scope.py ] && [ -f $C/scripts/wf_board_parse.py ] && [ -f $C/scripts/wf_board_tickets.py ] && [ -x $C/scripts/wf-board.py ]"
+check "the installed wf-deps finds its modules" "python3 -I -B $C/scripts/wf-deps.py --help"
+check "the /wf-deps row in CLAUDE.md"     "grep -q '/wf-deps' $C/CLAUDE.md"
 check "templates installed"               "[ -f $C/workflow/templates/wf-board.html ] && [ -f $C/workflow/templates/backlog.md ]"
 check "the /wf-board row in CLAUDE.md"        "grep -q '/wf-board' $C/CLAUDE.md"
 mkdir -p "$SB/proj"; printf '### P-1 — One\n\n**Status:** ready · **Horizon:** now\n' > "$SB/proj/BACKLOG.md"

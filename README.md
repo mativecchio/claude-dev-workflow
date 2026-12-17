@@ -64,6 +64,7 @@ You can also invoke each command directly if you already know what you need:
 | `/wf-jira` | To generate or enrich a Jira ticket |
 | `/wf-daily` | To get what to say at the daily (with the technical decisions and captures to show, when there are any), or to record a note or a capture for it |
 | `/wf-board` | To see the project's tasks as a read-only board in the browser: what is in progress, blocked, ready, to decide or parked, what frees the most, and a roadmap by lane, read from its markdown backlogs and wf tickets across the workspace's repos. To reprioritise, ask to edit the backlog; the board never writes (`guides/backlog.md`) |
+| `/wf-deps` | To know how far the dependencies of one or more projects can be updated: what is behind or vulnerable, what can move now, what needs care, what is blocked and by what, and whether the tests would notice a break. Node (npm, pnpm), PHP (Composer, in Docker when there is no PHP) and Python. Read-only: it ends in a plan of batches and tickets |
 | `/wf-ready` | To take a ticket's MRs out of draft and announce them in the team's chat, one short line per MR |
 | `/wf-demo` | To show a change live, step by step and only its main flows, narrated like test-in-env's `--explain --step` (banner, chat line and Seguir/Repetir/Saltar/Parar buttons per step); `--voice` says it aloud into a call for someone who cannot see the screen, `--listen` takes spoken commands ("Cristina, seguí"), `--run` goes straight through |
 
@@ -417,12 +418,13 @@ claude-workflow/
 │   ├── shared/         ← typescript-architect, backend-api
 │   └── ml/             ← ml-architect, ml-evaluator, ml-testing, cv-engineer
 ├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip,
-│                          wf-board (+ wf_board_*.py: the board's pure rules)
+│                          wf-board (+ wf_board_*.py: the board's pure rules), wf-deps (+ wf_deps_*.py)
 ├── templates/          ← installed to ~/.claude/workflow/templates: backlog.md, wf-board.html
 ├── tests/
 │   ├── test-install.sh ← validates install.sh against a sandbox HOME
 │   ├── test-scripts.sh ← validates the scripts and the gate against a temp repo
 │   ├── test-events.sh  ← validates wf-event and the 7 wf-stats queries
+│   ├── test-deps.sh    ← validates wf-deps against temp projects and fake package managers
 │   ├── test-board.sh   ← validates wf-board against temp workspaces (runs board_rules_test.py)
 │   └── test-session.sh ← validates wf-session and its hook
 ├── config/
