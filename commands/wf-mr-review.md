@@ -178,7 +178,7 @@ The script resolves the merge-base against the project's base branch. This matte
 
 If the diff is very large (>500 lines), show the `--stat` to the user and ask whether to continue or narrow the scope. To size it properly:
 ```bash
-~/.claude/scripts/wf-diff.sh --weight
+~/.claude/scripts/wf-diff.sh --weight --committed
 ```
 
 `weight_prod` is what matters — `weight_tests` is kept separate, because a 300-line MR where 220 are tests isn't a big MR, it's a well-covered one.
@@ -359,7 +359,7 @@ logic. Running both on *every* diff is not.
 - **New or changed behaviour** → both. The Agent alone will not find a race in an abort path.
 - **Pure structural change** — verified move, rename, extraction with no behaviour delta and no test
   edits → **Agent only**. There is no new logic for a generic reviewer to find bugs in.
-- **A `/wf-quick` ticket** (`quick.md`, no `plan.md`) → **both**, with the Agent checking the diff against `quick.md`'s *Fix* and *Files* and the responsibilities pass. A diff over the quick limit (`wf-diff.sh --quick` exits 3) or one that touches a risk surface is an Important finding: the change left the quick track without escalating.
+- **A `/wf-quick` ticket** (`quick.md`, no `plan.md`) → **both**, with the Agent checking the diff against `quick.md`'s *Fix* and *Files* and the responsibilities pass. A diff over the quick limit (`wf-diff.sh --quick --committed` exits 3, with `--branch` as in 1b) or one that touches a risk surface is an Important finding: the change left the quick track without escalating.
 - **No `plan.md` / no `refinement-summary.md`** (a retroactive ticket, an ad-hoc MR, a teammate's
   MR) → **both, with a narrower Agent**. With no plan, the Agent's scope is the responsibilities pass
   (section 2a), the Step 2.1 rules, and design fidelity when Step 2.2 produced a design reference.
@@ -702,7 +702,7 @@ If there are 🔴 Critical findings, ask: **"Do you want me to tackle any of the
   --stage_origin [refine|analyze|implement] --stage_detected mr-review \
   --detected_by [gate|user] --summary "[one line]"
 
-# the weight, taken from wf-diff.sh --weight (Step 1)
+# the weight, taken from wf-diff.sh --weight --committed (Step 1)
 ~/.claude/scripts/wf-event.sh mr_opened \
   --weight_prod [N] --weight_tests [N] \
   --branch "[branch]" --target "[base branch]"

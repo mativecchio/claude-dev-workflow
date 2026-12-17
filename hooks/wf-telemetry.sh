@@ -171,40 +171,32 @@ close_open_stage() {
 }
 
 # ---------------------------------------------------------------------------
-# UserPromptSubmit — detects /wf-* and opens a stage
+# Opening a stage — from a typed /wf-* or from Claude's Skill call
 # ---------------------------------------------------------------------------
 
-handle_prompt() {
-  local prompt cmd stage st seen n scope
-  prompt="$(jget '.prompt')"
-
-  # We only care about a workflow slash command at the start of the prompt.
-  cmd="$(printf '%s' "$prompt" | sed -n 's|^[[:space:]]*/\(wf[a-z-]*\).*|\1|p' | head -1)"
-  [ -z "$cmd" ] && exit 0
-
-  case "$cmd" in
-    wf-refine)      stage="refine" ;;
-    wf-analyze)     stage="analyze" ;;
-    wf-review-plan) stage="review-plan" ;;
-    wf-implement)   stage="implement" ;;
-    wf-validate)    stage="validate" ;;
-    wf-test)        stage="test" ;;
-    wf-mr-review)   stage="mr-review" ;;
-    wf-mr-desc)     stage="mr-desc" ;;
-    wf-retro)       stage="retro" ;;
+# The measured stage a command opens; empty when it isn't one.
+command_stage() {
+  case "$1" in
+    wf-refine)      echo "refine" ;;
+    wf-analyze)     echo "analyze" ;;
+    wf-review-plan) echo "review-plan" ;;
+    wf-implement)   echo "implement" ;;
+    wf-validate)    echo "validate" ;;
+    wf-test)        echo "test" ;;
+    wf-mr-review)   echo "mr-review" ;;
+    wf-mr-desc)     echo "mr-desc" ;;
+    wf-retro)       echo "retro" ;;
     # /wf, /wf-init, /wf-jira and /wf-improve aren't measured stages of the cycle.
-    *) exit 0 ;;
   esac
+}
 
+# Counts one entry to a stage. Argument: stage.
+open_stage() {
+  local stage="$1" st seen n scope
   st="$(read_state)"
 
-  # Stage change: close the previous one before opening the new one.
-  if [ "$(printf '%s' "$st" | jq -r '.stage // empty')" != "$stage" ]; then
-    close_open_stage
-  else
-    # Re-invocation of the same command without having left the stage.
-    st="$(printf '%s' "$st" | jq -c 'del(.stage)')"
-  fi
+  # A re-entry to the open stage closes it too: every entry has its stage_end.
+  close_open_stage
 
   # Persistent count on the ticket. If there's no active ticket yet, it falls
   # back to a per-session count, which is lost when the session closes — hence
@@ -232,25 +224,53 @@ handle_prompt() {
     '. + {stage:$stage, stage_start_epoch:$epoch, turns:0, tool_calls:0,
           stages_seen:((.stages_seen // []) + [$stage])}' \
     > "$STATE_FILE" 2>/dev/null
+}
 
+# ---------------------------------------------------------------------------
+# UserPromptSubmit — detects a typed /wf-*
+# ---------------------------------------------------------------------------
+
+handle_prompt() {
+  local cmd stage
+  # Only a command at the start of the prompt, which Claude Code expands itself.
+  # Claude answers one further down (inside a paste) with a Skill call, and that
+  # is what counts it.
+  cmd="$(jget '.prompt' | sed -n '1s|^[[:space:]]*/\(wf[a-z-]*\).*|\1|p')"
+  stage="$(command_stage "$cmd")"
+  [ -n "$stage" ] && open_stage "$stage"
   exit 0
 }
 
 # ---------------------------------------------------------------------------
-# PostToolUse — counts tool calls and detects plan churn
+# PostToolUse — opens the stage of a Skill call, counts tool calls and detects
+# plan churn
 # ---------------------------------------------------------------------------
 
 handle_tool() {
-  local st stage tool path
+  local st stage tool path skill_stage
   st="$(read_state)"
   stage="$(printf '%s' "$st" | jq -r '.stage // empty')"
+  tool="$(jget '.tool_name')"
+
+  # A subagent shares the session's id, but its stages are not the session's.
+  if [ "$tool" = "Skill" ] && [ -z "$(jget '.agent_id')" ]; then
+    skill_stage="$(command_stage "$(jget '.tool_input.skill' | sed 's|^/||')")"
+    # The same stage with nothing done since it opened is the same entry seen
+    # twice: the typed command and the Skill call answering it.
+    if [ -n "$skill_stage" ] &&
+       ! { [ "$skill_stage" = "$stage" ] && printf '%s' "$st" |
+             jq -e '(.turns // 0) == 0 and (.tool_calls // 0) == 0' >/dev/null 2>&1; }; then
+      open_stage "$skill_stage"
+      exit 0
+    fi
+  fi
+
   [ -z "$stage" ] && exit 0
 
   printf '%s' "$st" | jq -c '.tool_calls = ((.tool_calls // 0) + 1)' \
     > "$STATE_FILE" 2>/dev/null
 
   # Plan churn (§2.3 #2): an edit to plan.md once the plan has been approved.
-  tool="$(jget '.tool_name')"
   case "$tool" in
     Write|Edit|MultiEdit) ;;
     *) exit 0 ;;
