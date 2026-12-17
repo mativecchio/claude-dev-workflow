@@ -39,6 +39,17 @@ echo '{"ticket_pattern":"ZZ-[0-9]+"}' > "$WF_HOME/config.json"
 eq "the global ticket_pattern applies"      ""      "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
 mkdir -p "$SB/app/.claude/workflow"; echo '{"ticket_pattern":"MA-[0-9]+"}' > "$SB/app/.claude/workflow/config.json"
 eq "the project's pattern wins"             "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+# The same key in project.json, and a branch copy that a ticket chose: the
+# status line reads the main checkout's, as wf-lib.sh resolves the ticket.
+mv "$SB/app/.claude/workflow/config.json" "$SB/app/.claude/workflow/config.json.off"
+echo '{"ticket_pattern":"MA-[0-9]+"}' > "$SB/app/.claude/workflow/project.json"
+eq "a ticket_pattern only in project.json applies" "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+mkdir -p "$SB/.worktrees/ma-12/app/.claude/workflow" "$SB/app/.claude/workflow/MA-12"
+echo '{"ticket_pattern":"ZZ-[0-9]+"}' > "$SB/.worktrees/ma-12/app/.claude/workflow/project.json"
+echo '{"project_config":"branch"}' > "$SB/app/.claude/workflow/MA-12/state.json"
+eq "a branch copy the ticket chose does not change it" "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+rm -rf "$SB/.worktrees/ma-12/app/.claude" "$SB/app/.claude/workflow/MA-12" "$SB/app/.claude/workflow/project.json"
+mv "$SB/app/.claude/workflow/config.json.off" "$SB/app/.claude/workflow/config.json"
 rm -f "$WF_HOME/config.json"
 # A repo of a workspace on a feature branch: the slice ticket.
 git init -q -b develop "$SB/fe"

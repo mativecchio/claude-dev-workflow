@@ -27,9 +27,18 @@ wf_repo_root() {
 # The main checkout of the repo, shared by all its worktrees. The workflow lives
 # there: .claude/workflow is gitignored, so a worktree resolved through its own
 # top level had no config and no state, and work done in a worktree had to be
-# recorded in the main checkout by hand.
+# recorded in the main checkout by hand. With a directory, the main checkout of
+# the repo that contains it (a directory outside git is its own answer).
 wf_main_root() {
   local common
+  if [ -n "${1:-}" ]; then
+    common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { printf '%s' "$1"; return; }
+    case "$common" in
+      */.git) printf '%s' "${common%/.git}" ;;
+      *)      git -C "$1" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$1" ;;
+    esac
+    return
+  fi
   common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { wf_repo_root; return; }
   case "$common" in
     */.git) printf '%s' "${common%/.git}" ;;
@@ -761,13 +770,318 @@ wf_config_file() {
   printf '%s' "$f"
 }
 
-# Reads a key from the project config. Usage: wf_config '.base_branch'
-wf_config() {
-  local f
+# ---------------------------------------------------------------------------
+# Project config: <project root>/.claude/workflow/project.json
+# ---------------------------------------------------------------------------
+#
+# Two levels behind one read path. The project config holds what every repo of
+# a project shares (tracker, ticket pattern, language, the backlog); the repo's
+# config.json above sits on top and may override any key except the backlog
+# keys, which come from the project alone. Before this every repo kept a full
+# config of its own and they drifted: PadelVision's three repos disagreed on
+# whether they had a workspace, so the backlog path depended on the branch.
+# The rule and the keys: guides/documentation.md.
+#
+# Which copy is read (decided with the user on 2026-12-17): the main checkout's
+# by default. A linked worktree, or the main checkout on a branch other than
+# the base (whose default is then the base's committed copy), may hold one that
+# differs: the session is told and the ticket can choose it with
+# "project_config": "branch" in its state.json.
+#
+# Reading the choice resolves the ticket, which reads the config: nested reads
+# under _WF_CFG_BOOT=1 use the bootstrap rule (the working file at the project
+# root, no base blob, no choice), and never touch the cache below.
+#
+# Cache, per process: the location record keyed by $PWD (_WF_CFG_*), the copy in
+# use keyed by "$PWD|$WF_TICKET" (_WF_USE_KEY). Only locations and states are
+# cached, never content: every read opens the file (or the blob, immutable by
+# sha). wf_config_prime fills them in the calling shell, so the $(...) subshells
+# every read runs in inherit them; a key mismatch recomputes without caching.
+
+# The project root. Without workspace.path in the repo's config, this repo's main
+# checkout. With it, the main checkout of that directory's repo plus the
+# directory's place inside it, so a workspace that is a sub-folder of a repo
+# stays that sub-folder (Proyecto Clientes/ is itself a repo: a client's
+# workspace under it is not the whole folder). A directory outside git is its
+# own root. Read from the repo file only, never through wf_config: the project
+# cannot locate itself. Exit 2 with the tried path when it does not resolve.
+wf_project_root() {
+  local f p abs top main
   f="$(wf_config_file)"
-  [ -f "$f" ] || return 1
+  p=""
+  [ -f "$f" ] && command -v jq >/dev/null 2>&1 &&
+    p="$(jq -r '.workspace.path // empty | strings' "$f" 2>/dev/null)"
+  if [ -z "$p" ]; then wf_main_root; return 0; fi
+  abs="$(wf_resolve_path "$p")"
+  [ -d "$abs" ] || { printf '%s' "$abs"; return 2; }
+  if ! top="$(git -C "$abs" rev-parse --show-toplevel 2>/dev/null)"; then
+    (cd "$abs" 2>/dev/null && pwd)
+    return 0
+  fi
+  abs="$(cd "$abs" 2>/dev/null && pwd -P)"
+  main="$(wf_main_root "$abs")"
+  printf '%s%s' "$main" "${abs#"$top"}"
+}
+
+# Is this file (or blob:<sha>) a JSON object? Exit 0 yes, 1 absent, 2 unusable
+# with the reason on stdout.
+_wf_json_check() {
+  local src="$1" err rc
+  case "$src" in
+    blob:*)
+      err="$(git cat-file blob "${src#blob:}" 2>&1 | jq -e 'type == "object"' 2>&1 >/dev/null)"; rc=$? ;;
+    *)
+      [ -e "$src" ] || return 1
+      [ -r "$src" ] || { printf 'permission denied'; return 2; }
+      [ -s "$src" ] || { printf 'empty file'; return 2; }
+      err="$(jq -e 'type == "object"' "$src" 2>&1 >/dev/null)"; rc=$? ;;
+  esac
+  [ "$rc" -eq 0 ] && return 0
+  err="$(printf '%s' "$err" | head -1)"
+  printf '%s' "${err:-not a JSON object}"
+  return 2
+}
+
+# The pure rule: which copy to read. <default: none|ok|bad> <other: none|same|ok|bad>
+# <choice: main|branch|""> → "<use> <flag>", use one of none default other
+# broken-default broken-other, flag one of differs chosen -.
+_wf_project_pick() {
+  local d="$1" o="$2" c="${3:-}" flag=-
+  case "$o" in
+    ok|bad)
+      if [ "$c" = branch ]; then
+        if [ "$o" = ok ]; then echo "other chosen"; else echo "broken-other chosen"; fi
+        return 0
+      fi
+      flag=differs ;;
+  esac
+  case "$d" in
+    ok)  echo "default $flag" ;;
+    bad) echo "broken-default $flag" ;;
+    *)   echo "none $flag" ;;
+  esac
+}
+
+# Location facts, cached by $PWD. Never runs under the bootstrap rule.
+_wf_project_sources() {
+  [ -z "${_WF_CFG_BOOT:-}" ] || return 1
+  [ -n "${_WF_CFG_KEY:-}" ] && [ "$_WF_CFG_KEY" = "$PWD" ] && return 0
+  local root rc main here f cur base="" ref sha d="" o="" dst=none ost=none
+  local reason="" oreason="" mode=plain bootf="" r
+  root="$(wf_project_root)"; rc=$?
+  if [ "$rc" -ne 0 ] || [ -z "$root" ]; then
+    mode=unresolved; dst=bad; reason="workspace.path does not resolve ($root)"
+  else
+    f="$root/.claude/workflow/project.json"
+    d="$f"
+    _wf_json_check "$f" >/dev/null && bootf="$f"
+    main="$(wf_main_root)"
+    if [ "$root" = "$main" ]; then
+      here="$(wf_repo_root)"
+      if [ "$here" != "$main" ]; then
+        mode=worktree; o="$here/.claude/workflow/project.json"
+      elif cur="$(git branch --show-current 2>/dev/null)" && [ -n "$cur" ]; then
+        base="$(_WF_CFG_BOOT=1 _WF_CFG_BOOT_READY=1 _WF_CFG_BOOT_FILE="$bootf" wf_base)"
+        if [ "$cur" != "$base" ]; then
+          if ref="$(_wf_ref "$base")"; then
+            mode=offbase; o="$f"
+            sha="$(git rev-parse -q --verify "$ref:.claude/workflow/project.json" 2>/dev/null)"
+            if [ -n "$sha" ]; then d="blob:$sha"; else d=""; fi
+          else
+            mode=nocompare
+          fi
+        fi
+      fi
+    fi
+    if [ -n "$d" ]; then
+      r="$(_wf_json_check "$d")"
+      case $? in 0) dst=ok ;; 1) dst=none; d="" ;; *) dst=bad; reason="$r" ;; esac
+    fi
+    if [ -n "$o" ]; then
+      if [ ! -e "$o" ]; then o=""
+      elif [ "$dst" != none ] && case "$d" in
+             blob:*) git cat-file blob "${d#blob:}" 2>/dev/null | cmp -s - "$o" ;;
+             *)      cmp -s "$d" "$o" ;;
+           esac; then ost=same
+      else
+        oreason="$(_wf_json_check "$o")"
+        case $? in 0) ost=ok ;; *) ost=bad ;; esac
+      fi
+    fi
+  fi
+  _WF_CFG_ROOT="$root"; _WF_CFG_MODE="$mode"; _WF_CFG_BASE="$base"
+  _WF_CFG_DEFAULT="$d"; _WF_CFG_DSTATE="$dst"; _WF_CFG_REASON="$reason"
+  _WF_CFG_OTHER="$o"; _WF_CFG_OSTATE="$ost"; _WF_CFG_OREASON="$oreason"
+  _WF_CFG_BOOTFILE="$bootf"; _WF_CFG_KEY="$PWD"
+}
+
+# The copy in use (_WF_CFG_USE: a file, blob:<sha>, or empty for none), keyed by
+# "$PWD|$WF_TICKET". The ticket's choice is read only when the copies differ,
+# from its state.json directly (wf_dir would mkdir it), under the bootstrap rule.
+_wf_project_resolve() {
+  local k="$PWD|${WF_TICKET:-}" choice="" t="" v pick
+  [ -n "${_WF_USE_KEY:-}" ] && [ "$_WF_USE_KEY" = "$k" ] && return 0
+  _wf_project_sources || return 1
+  case "$_WF_CFG_OSTATE" in
+    ok|bad)
+      choice=main
+      t="$(_WF_CFG_BOOT=1 wf_ticket 2>/dev/null)"
+      if [ -n "$t" ]; then
+        v="$(jq -r '.project_config // empty' "$(_WF_CFG_BOOT=1 wf_tickets_root)/$t/state.json" 2>/dev/null)"
+        [ "$v" = branch ] && choice=branch
+      fi ;;
+  esac
+  pick="$(_wf_project_pick "$_WF_CFG_DSTATE" "$_WF_CFG_OSTATE" "$choice")"
+  _WF_CFG_PICK="${pick%% *}"; _WF_CFG_FLAG="${pick##* }"; _WF_CFG_TICKET="$t"
+  case "$_WF_CFG_PICK" in
+    default) _WF_CFG_USE="$_WF_CFG_DEFAULT" ;;
+    other)   _WF_CFG_USE="$_WF_CFG_OTHER" ;;
+    *)       _WF_CFG_USE="" ;;
+  esac
+  _WF_USE_KEY="$k"
+}
+
+# Fills the cache in the calling shell. Call it after sourcing, and again after
+# changing WF_TICKET or the directory.
+wf_config_prime() { _wf_project_resolve 2>/dev/null || true; }
+
+# The project file the bootstrap rule reads: the working file at the project
+# root, when it is a JSON object.
+_wf_project_boot_file() {
+  local root f
+  if [ -n "${_WF_CFG_BOOT_READY:-}" ]; then printf '%s' "${_WF_CFG_BOOT_FILE:-}"; return 0; fi
+  if [ -n "${_WF_CFG_KEY:-}" ] && [ "$_WF_CFG_KEY" = "$PWD" ]; then printf '%s' "${_WF_CFG_BOOTFILE:-}"; return 0; fi
+  root="$(wf_project_root 2>/dev/null)" || return 0
+  f="$root/.claude/workflow/project.json"
+  _wf_json_check "$f" >/dev/null && printf '%s' "$f"
+  return 0
+}
+
+# The merge, verbatim from design decision D3. A missing file slurps to [], so
+# both levels default to {}; with a project in use the repo's backlog keys are
+# dropped (the type guard: del(.backlog.files) on a string errors), and the
+# project's "workspace" too (it cannot locate itself). Arrays are replaced
+# whole; a repo "key": null unsets a project key (// empty below).
+_WF_MERGE='($p[0] // {}) as $P | ($r[0] // {}) as $R
+| if $hasp then ($P | del(.workspace)) * ($R | del(.tech_debt_log)
+                 | if (.backlog | type) == "object" then del(.backlog.files) else . end)
+  else $R end
+| '
+
+_wf_config_read() {  # <filter> <project: file|blob:sha|""> <repo file|/dev/null> <hasp>
+  case "$2" in
+    blob:*)
+      git cat-file blob "${2#blob:}" 2>/dev/null |
+        jq -rn --slurpfile p /dev/stdin --slurpfile r "$3" --argjson hasp "$4" "$_WF_MERGE$1 // empty" 2>/dev/null ;;
+    "") jq -rn --slurpfile p /dev/null --slurpfile r "$3" --argjson hasp "$4" "$_WF_MERGE$1 // empty" 2>/dev/null ;;
+    *)  jq -rn --slurpfile p "$2" --slurpfile r "$3" --argjson hasp "$4" "$_WF_MERGE$1 // empty" 2>/dev/null ;;
+  esac
+}
+
+# Reads a key from both levels merged. Usage: wf_config '.base_branch'
+# Exit 1 when neither level exists or there is no jq; silent on every problem:
+# wf_project_check is where they are told.
+wf_config() {
+  local filter="${1:-.}" repo pf="" hasp=false
   command -v jq >/dev/null 2>&1 || return 1
-  jq -r "${1:-.} // empty" "$f" 2>/dev/null
+  repo="$(wf_config_file)"
+  if [ -n "${_WF_CFG_BOOT:-}" ]; then pf="$(_wf_project_boot_file)"
+  else _wf_project_resolve 2>/dev/null; pf="${_WF_CFG_USE:-}"
+  fi
+  [ -f "$repo" ] || [ -n "$pf" ] || return 1
+  [ -n "$pf" ] && hasp=true
+  [ -f "$repo" ] || repo=/dev/null
+  _wf_config_read "$filter" "$pf" "$repo" "$hasp" && return 0
+  # The file may have changed since it was checked (a checkout rewriting it):
+  # the repo alone beats every key read empty.
+  [ "$hasp" = true ] || return 1
+  _wf_config_read "$filter" "" "$repo" false
+}
+
+# Every on-disk copy of the project config, one per line: the project root's
+# and, when the project is this repo, this checkout's. For the production guard,
+# which takes the union of their hosts: no git blob, no choice, no ticket.
+wf_project_files() {
+  local root f g
+  root="$(wf_project_root 2>/dev/null)" || return 0
+  f="$root/.claude/workflow/project.json"
+  [ -f "$f" ] && printf '%s\n' "$f"
+  if [ "$root" = "$(wf_main_root)" ]; then
+    g="$(wf_repo_root)/.claude/workflow/project.json"
+    [ "$g" != "$f" ] && [ -f "$g" ] && printf '%s\n' "$g"
+  fi
+  return 0
+}
+
+_wf_project_label() {  # <file|blob:sha>: how a copy is named in a message
+  case "$1" in blob:*) printf '%s:.claude/workflow/project.json' "$_WF_CFG_BASE" ;; *) printf '%s' "$1" ;; esac
+}
+
+# Says what the project config is and everything wrong with it, the one place
+# that does (every read is silent). Stdout, one key per line (paths may hold
+# spaces): project=<path|none>, project_root=<root>, project_status=<none|ok|
+# other|differs|broken>. Warnings on stderr. Exit 1 when broken.
+wf_project_check() {
+  local file=none status shown repo keys verb base_copy guide="~/.claude/workflow/guides/documentation.md"
+  _wf_project_resolve || return 0
+  if [ "$_WF_CFG_MODE" = unresolved ]; then
+    printf 'project=none\nproject_root=%s\nproject_status=broken\n' "$_WF_CFG_ROOT"
+    printf '\xe2\x9a\xa0 project.json cannot be located: %s\n   Using this repo'\''s config alone; no backlog path is guessed.\n' "$_WF_CFG_REASON" >&2
+    return 1
+  fi
+  if [ "$_WF_CFG_MODE" = offbase ]; then base_copy="$_WF_CFG_BASE's committed copy"
+  else base_copy="the main checkout's"; fi
+  case "$_WF_CFG_PICK" in
+    default|other) file="$(_wf_project_label "$_WF_CFG_USE")"; status=ok ;;
+    broken-default) file="$(_wf_project_label "$_WF_CFG_DEFAULT")"; status=broken ;;
+    broken-other) file="$_WF_CFG_OTHER"; status=broken ;;
+    *) status=none ;;
+  esac
+  [ "$_WF_CFG_PICK" = other ] && status=other
+  [ "$_WF_CFG_FLAG" = differs ] && [ "$status" != broken ] && status=differs
+  printf 'project=%s\nproject_root=%s\nproject_status=%s\n' "$file" "$_WF_CFG_ROOT" "$status"
+
+  if [ "$_WF_CFG_MODE" = nocompare ]; then
+    printf '\xe2\x93\x98 cannot compare project.json with %s: no such ref; reading this checkout'\''s\n' "$_WF_CFG_BASE" >&2
+  fi
+  case "$_WF_CFG_FLAG" in
+    differs)
+      if [ "$_WF_CFG_DSTATE" = none ]; then shown="$base_copy, which has none"
+      else shown="$base_copy ($(_wf_project_label "$_WF_CFG_DEFAULT"))"; fi
+      if [ -n "$_WF_CFG_TICKET" ]; then
+        printf '\xe2\x9a\xa0 this checkout'\''s project.json (%s) differs from %s; %s uses the latter.\n   Ask the user which one this ticket should use; for this checkout'\''s: wf-lib.sh set-state project_config '\''"branch"'\''\n' \
+          "$_WF_CFG_OTHER" "$shown" "$_WF_CFG_TICKET" >&2
+      else
+        printf '\xe2\x9a\xa0 this checkout'\''s project.json (%s) differs from %s; the default is used.\n   Resolve the ticket (wf-lib.sh context <ticket>) to choose.\n' \
+          "$_WF_CFG_OTHER" "$shown" >&2
+      fi ;;
+    chosen)
+      printf '\xe2\x93\x98 %s uses this checkout'\''s project.json (project_config=branch in its state).\n' "$_WF_CFG_TICKET" >&2 ;;
+  esac
+  case "$_WF_CFG_PICK" in
+    none)
+      [ "$_WF_CFG_FLAG" = differs ] ||
+        printf '\xe2\x93\x98 no project.json at %s/.claude/workflow/: this repo'\''s config is used alone. Per-project docs and shared config: %s\n' "$_WF_CFG_ROOT" "$guide" >&2 ;;
+    broken-default|broken-other)
+      printf '\xe2\x9a\xa0 project.json at %s cannot be read: %s\n   Using this repo'\''s config alone; no backlog path is guessed.\n' \
+        "$file" "$([ "$_WF_CFG_PICK" = broken-other ] && printf '%s' "$_WF_CFG_OREASON" || printf '%s' "$_WF_CFG_REASON")" >&2
+      return 1 ;;
+  esac
+  [ -n "$_WF_CFG_USE" ] || return 0
+  repo="$(wf_config_file)"
+  if [ -f "$repo" ]; then
+    keys="$(jq -r '[(if has("tech_debt_log") then "tech_debt_log" else empty end),
+      (if (.backlog | type) == "object" and (.backlog | has("files")) then "backlog.files" else empty end)]
+      | join(", ")' "$repo" 2>/dev/null)"
+    verb=is; case "$keys" in *,*) verb=are ;; esac
+    [ -n "$keys" ] &&
+      printf '\xe2\x9a\xa0 %s in %s %s ignored: %s owns the backlog. Move them there (paths relative to %s).\n' \
+        "$keys" "$repo" "$verb" "$file" "$_WF_CFG_ROOT" >&2
+  fi
+  if [ "$(_wf_config_read '$P | has("workspace")' "$_WF_CFG_USE" /dev/null false)" = true ]; then
+    printf '\xe2\x9a\xa0 "workspace" in %s is ignored: it locates the project, so it belongs in each repo'\''s config.json.\n' "$file" >&2
+  fi
+  return 0
 }
 
 # What repo a checkout actually is, taken from its origin remote. Two callers
@@ -913,20 +1227,22 @@ wf_workspace_key() { wf_config '.workspace.key'; }
 # missing, so the caller can say so. Each file once. Paths resolve like
 # workspace.path: from a worktree at any depth they name the main checkout's
 # files (PadelVision WS-9: "../../docs/backlog/api.md" pointed elsewhere from a
-# worktree).
+# worktree). With a project config in use the keys are the project's and
+# resolve against the project root, where the conventions are looked for too.
 wf_backlog_files() {
   local main listed p lane f
-  main="$(wf_main_root)"
+  _wf_project_resolve 2>/dev/null
+  if [ -n "${_WF_CFG_USE:-}" ]; then main="$_WF_CFG_ROOT"; else main="$(wf_main_root)"; fi
   listed="$(wf_config '(.backlog.files | if type == "string" then [.] elif type == "array" then . else [] end)[]
     | if type == "object" then [(.path // "" | tostring), (.lane // "" | tostring)] else [tostring, ""] end
     | select(.[0] != "") | @tsv')"
   {
     printf '%s\n' "$listed" | while IFS="$(printf '\t')" read -r p lane; do
-      [ -n "$p" ] && printf '%s\tconfig\t%s\n' "$(wf_resolve_path "$p")" "$lane"
+      [ -n "$p" ] && printf '%s\tconfig\t%s\n' "$(wf_resolve_path "$p" "$main")" "$lane"
     done
     p="$(wf_config '.tech_debt_log')"
     if [ -n "$p" ]; then
-      f="$(wf_resolve_path "$p")"
+      f="$(wf_resolve_path "$p" "$main")"
       [ -f "$f" ] && printf '%s\ttech_debt_log\t\n' "$f"
     fi
     if [ -z "$listed" ]; then
@@ -988,8 +1304,10 @@ wf_slice_number() {
   printf '%s' "${t%%-*}"
 }
 
-# Verifies the workspace entry: the path resolves, it is a Spec Kit workspace,
-# and the registry knows the key. Silent when the repo has no workspace.
+# Verifies the workspace entry: the path resolves and, when it names slices (a
+# "key"), it is a Spec Kit workspace whose registry knows the key. A workspace
+# with no Spec Kit and no key is a project root only (its project.json, its
+# documents): fine. Silent when the repo has no workspace.
 wf_workspace_check() {
   local ws rc key reg
   key="$(wf_workspace_key)"
@@ -1000,7 +1318,11 @@ wf_workspace_check() {
     return 1
   fi
   if [ ! -d "$ws/specs" ] && [ ! -d "$ws/.specify" ]; then
-    printf '\xe2\x9a\xa0 workspace %s has neither specs/ nor .specify/: not a Spec Kit workspace.\n' "$ws" >&2
+    if [ -z "$key" ]; then
+      printf 'workspace=%s (project only: no Spec Kit, no slices)\n' "$ws"
+      return 0
+    fi
+    printf '\xe2\x9a\xa0 workspace key %s names slices, but %s has neither specs/ nor .specify/: not a Spec Kit workspace, so no slice can be resolved.\n' "'$key'" "$ws" >&2
     return 1
   fi
   if [ -z "$key" ]; then
@@ -1622,6 +1944,12 @@ wf_tracker_done() {
 # CLI: lets it be used without sourcing — `wf-lib.sh ticket`, `wf-lib.sh base`, etc.
 # ---------------------------------------------------------------------------
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+  # Locate the project config once for this process (the hot paths skip it:
+  # they read without the choice).
+  case "${1:-}" in
+    ''|config-main|project-files|project-root|version-notice|resolve-path|branch-name) ;;
+    *) wf_config_prime ;;
+  esac
   case "${1:-}" in
     ticket)      wf_ticket ;;
     ticket-source) wf_ticket_source ;;
@@ -1644,6 +1972,10 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     model)       wf_model "$2" ;;
     implement-advice) wf_implement_advice ;;
     config)      wf_config "${2:-.}" ;;
+    config-main) _WF_CFG_BOOT=1; wf_config "${2:-.}" ;;
+    project-root) wf_project_root ;;
+    project-check) wf_project_check ;;
+    project-files) wf_project_files ;;
     commits)     wf_commits "${2:-}" ;;
     related-check) wf_related_projects_check ;;
     repo-check)  wf_ticket_repo_check ;;
@@ -1678,13 +2010,14 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       # below exits 1.
       wf_version_notice
       # `context <ticket>` names the ticket explicitly; it wins over the branch.
-      [ -n "${2:-}" ] && export WF_TICKET="$2"
+      [ -n "${2:-}" ] && export WF_TICKET="$2" && wf_config_prime
       # Everything a command needs at startup, in one call.
       r="$(wf_ticket_resolve)" || {
         echo "❌ No ticket: branch '$(git branch --show-current 2>/dev/null)' names none and no ticket records it. Ask the user which ticket, then run: wf-lib.sh context <TICKET>" >&2
         exit 1; }
       t="${r%% *}"; src="${r##* }"
       export WF_TICKET="$t"
+      wf_config_prime   # the copy in use is per ticket: keep the reads below cached
       st="$(wf_state '.stage')"
       cur="$(git branch --show-current 2>/dev/null)"
       printf 'ticket=%s\nticket_source=%s\ndir=%s\nbase=%s\nstage=%s\nbranch=%s\nworktree=%s\nlang=%s\nmodel=%s\n' \
@@ -1709,6 +2042,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       # stages later when a cross-repo claim is already in a document.
       wf_related_projects_check || true
       wf_workspace_check || true
+      wf_project_check || true
       # A workspace slice: say where its spec is, and whether it is merged.
       if wf_slice_number "$t" >/dev/null; then
         if sd="$(wf_spec_dir "$t")"; then
@@ -1720,7 +2054,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       fi
       ;;
     *)
-      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
+      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
       exit 1 ;;
   esac
 fi

@@ -6,7 +6,8 @@
 # judgment ("does the linter pass?", "is there a console.log?"). A command
 # answers that in seconds, with no false positives and without spending an agent.
 #
-# Project config (.claude/workflow/config.json):
+# Project config (.claude/workflow/config.json, or the project's project.json:
+# both levels merged, as every wf_config read):
 #   "checks": { "lint": "npm run lint", "types": "tsc --noEmit", "test": "npm test" }
 #
 # Usage:
@@ -22,8 +23,13 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 command -v jq >/dev/null 2>&1 || { echo "wf-checks: jq is required" >&2; exit 2; }
 
+wf_config_prime
 CONFIG="$(wf_config_file)"
-[ -f "$CONFIG" ] || { echo "wf-checks: no config at $CONFIG" >&2; exit 2; }
+[ -n "$(wf_config .)" ] || { echo "wf-checks: no config at $CONFIG" >&2; exit 2; }
+# Where a hint sends the user: the project file when one is in use (a
+# single-repo project keeps its checks there), else the repo's.
+[ -n "${_WF_CFG_USE:-}" ] && CONFIG="$(_wf_project_label "$_WF_CFG_USE")"
+CHECKS="$(wf_config '.checks // {} | if type == "object" then . else {} end | tojson')"
 
 JSON=0; ONLY=""
 case "${1:-}" in
@@ -32,7 +38,7 @@ case "${1:-}" in
   *)      ONLY="$1" ;;
 esac
 
-NAMES="$(jq -r '.checks // {} | keys[]' "$CONFIG" 2>/dev/null)"
+NAMES="$(printf '%s' "$CHECKS" | jq -r 'keys[]' 2>/dev/null)"
 if [ -z "$NAMES" ]; then
   if [ "$JSON" -eq 1 ]; then
     echo '{"configured":false,"results":[],"passed":null}'
@@ -51,7 +57,7 @@ RESULTS="[]"; FAILED=0
 
 for name in $NAMES; do
   [ -n "$ONLY" ] && [ "$ONLY" != "$name" ] && continue
-  cmd="$(jq -r --arg n "$name" '.checks[$n]' "$CONFIG")"
+  cmd="$(printf '%s' "$CHECKS" | jq -r --arg n "$name" '.[$n]')"
   [ -n "$cmd" ] && [ "$cmd" != "null" ] || continue
 
   out="$(eval "$cmd" 2>&1)"; rc=$?

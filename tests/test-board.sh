@@ -395,6 +395,28 @@ eq  "a ticket with no branch → In progress" '["doing","implement"]' "$(item QU
 eq  "an invalid config.json → a warning, defaults" "1" "$(warns bad_config)"
 eq  "no lanes configured → none" "[]" "$(jq -c .lanes "$SB/m.json")"
 
+echo "═══ wf-board: a project config ═══"
+PC="$SB/pcfg"; mkdir -p "$PC/.claude/workflow" "$PC/docs"; cd "$PC" || exit 1
+g init -q -b main .; echo x > a; g add a; g commit -qm base; cd "$SB" || exit 1
+printf '# B\n\n### PC-1 — From the project\n\n**Status:** ready · **Horizon:** now\n' > "$PC/docs/plan.md"
+printf '# D\n\n### PC-2 — Repo debt\n\n**Status:** ready · **Horizon:** now\n' > "$PC/docs/debt.md"
+echo '{ "backlog": { "files": ["docs/plan.md"], "lanes": { "product": 100 } }, "language": "es" }' > "$PC/.claude/workflow/project.json"
+echo '{ "tech_debt_log": "docs/debt.md" }' > "$PC/.claude/workflow/config.json"
+board "$PC" > "$SB/m.json"
+eq  "the project's backlog files are read" '"ready"' "$(item PC-1 .col)"
+eq  "a repo's tech_debt_log is not, once there is a project" 'null' "$(item PC-2 .col)"
+eq  "lanes come from project.json" '["product"]' "$(jq -c '[.lanes[].key]' "$SB/m.json")"
+eq  "and the language" "es" "$(jq -r .language "$SB/m.json")"
+eq  "no warning" "0" "$(jq '.warnings | length' "$SB/m.json")"
+echo '{ broken' > "$PC/.claude/workflow/project.json"
+board "$PC" > "$SB/m.json"
+eq  "a broken project.json → a bad_config warning naming it" "$PC/.claude/workflow/project.json" \
+    "$(jq -r '[.warnings[] | select(.kind == "bad_config")][0].file' "$SB/m.json")"
+eq  "and the repo's config is read alone" '"ready"' "$(item PC-2 .col)"
+rm "$PC/.claude/workflow/project.json" "$PC/.claude/workflow/config.json"
+board "$PC" > "$SB/m.json"
+eq  "a root with no config at all: no lanes" "[]" "$(jq -c .lanes "$SB/m.json")"
+
 echo "═══ wf-board: done order, titles, language tie, a workspace that does not resolve ═══"
 Z="$SB/z"; mkdir -p "$Z/.claude/workflow/Z-5" "$Z/.claude/workflow/Z-6" "$SB/rel5/.claude/workflow"
 cd "$Z" || exit 1

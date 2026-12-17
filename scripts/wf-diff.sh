@@ -42,7 +42,7 @@
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
-[ -f "$DIR/wf-lib.sh" ] && . "$DIR/wf-lib.sh"
+[ -f "$DIR/wf-lib.sh" ] && . "$DIR/wf-lib.sh" && wf_config_prime
 
 MODE="${1:---full}"
 REF="HEAD"; DO_FETCH=0; COMMITTED=0; prev=""

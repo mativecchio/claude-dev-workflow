@@ -42,9 +42,9 @@ warn() {  # <kind> [key value]...
 
 config_of() { printf '%s/.claude/workflow/config.json' "$1"; }
 
-cfg() {  # <repo> <jq filter>: a key of the repo's config; empty when missing or invalid
-  local f; f="$(config_of "$1")"
-  [ -f "$f" ] && jq -r "$2 // empty" "$f" 2>/dev/null
+cfg() {  # <repo> <jq filter>: a key of the repo's config, both levels merged (the
+  # project's project.json under the repo's config.json); empty when missing or invalid
+  lib "$1" config "$2" 2>/dev/null
 }
 
 # What git says about one repo's ticket branches, as raw facts; the rule that
@@ -142,8 +142,19 @@ related_of() {  # <repo>: its related_projects, as label hints
 }
 
 root_lanes() {  # <root>: backlog.lanes of the root's config, {} when missing or not an object
-  local f; f="$(config_of "$1")"
-  jq -c '.backlog.lanes | if type == "object" then . else {} end' "$f" 2>/dev/null || echo '{}'
+  local l
+  l="$(cfg "$1" '.backlog.lanes | if type == "object" then . else {} end | tojson')"
+  [ -n "$l" ] || l='{}'
+  printf '%s' "$l"
+}
+
+project_warning() {  # <root>: a project.json that cannot be read shows on the page
+  local out f
+  out="$(lib "$1" project-check 2>/dev/null)"
+  printf '%s\n' "$out" | grep -qx 'project_status=broken' || return 0
+  f="$(printf '%s\n' "$out" | sed -n 's/^project=//p' | head -1)"
+  [ -n "$f" ] && [ "$f" != none ] || f="$(printf '%s\n' "$out" | sed -n 's/^project_root=//p' | head -1)/.claude/workflow/project.json"
+  warn bad_config repo "$(basename "$1")" file "$f"
 }
 
 collect() {  # <dir>: writes the manifest to stdout
@@ -157,6 +168,7 @@ collect() {  # <dir>: writes the manifest to stdout
     2) warn workspace_missing path "$ws" ;;
   esac
 
+  project_warning "$root"
   regs="$(lib "$root" registry-repos "$root" 2>/dev/null)"; regrc=$?
   if [ "$regrc" -eq 3 ]; then
     f="$root/.specify/memory/registry.md"; [ -f "$f" ] || f="$root/.specify/memory/repos.md"

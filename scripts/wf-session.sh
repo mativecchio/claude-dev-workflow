@@ -48,6 +48,7 @@ SESS_DIR="$WF_HOME/session-tickets"   # sessions/ belongs to wf-telemetry.sh
 WAITS="$WF_HOME/waits.json"
 
 have_jq() { command -v jq >/dev/null 2>&1; }
+WS_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/wf-lib.sh"
 
 # The project config of a checkout: its own when committed (it differs per
 # branch), else the main checkout's — the same rule as wf-lib.sh wf_config_file.
@@ -64,10 +65,15 @@ ws_pattern() {
   local dir="${1:-$PWD}" p="" cfg
   if [ -n "${WF_TICKET_PATTERN:-}" ]; then printf '%s' "$WF_TICKET_PATTERN"; return; fi
   if have_jq; then
-    common="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
-    case "$common" in */.git) main="${common%/.git}" ;; *) main="" ;; esac
-    cfg="$(ws_config_file "$dir")"
-    [ -n "$cfg" ] && p="$(jq -r '.ticket_pattern // empty' "$cfg" 2>/dev/null)"
+    # Both config levels, with the rule that resolves the ticket in wf-lib.sh
+    # (the project's working copy, never a per-ticket choice): the status line
+    # and the guard must bind the ticket `context` finds.
+    if [ -f "$WS_LIB" ]; then
+      p="$(cd "$dir" 2>/dev/null && bash "$WS_LIB" config-main .ticket_pattern 2>/dev/null)"
+    else
+      cfg="$(ws_config_file "$dir")"
+      [ -n "$cfg" ] && p="$(jq -r '.ticket_pattern // empty' "$cfg" 2>/dev/null)"
+    fi
     [ -z "$p" ] && [ -f "$WF_HOME/config.json" ] &&
       p="$(jq -r '.ticket_pattern // empty' "$WF_HOME/config.json" 2>/dev/null)"
   fi

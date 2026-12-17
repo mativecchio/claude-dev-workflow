@@ -32,6 +32,10 @@
 # Production hosts: extended regexes matched against the command, from
 #   - "prod_hosts" in the project's .claude/workflow/config.json (the git root
 #     of the hook's cwd),
+#   - "prod_hosts" in every on-disk copy of the project's project.json
+#     (wf-lib.sh project-files: the main checkout's and this checkout's, with no
+#     per-ticket choice, so the union can only be stricter; a broken copy drops
+#     its own hosts, fail-open as an invalid config.json),
 #   - "prod_hosts" in ~/.claude/workflow/config.json, for hosts that must be
 #     guarded from any checkout (worktrees have no project config),
 #   - WF_PROD_HOSTS, one more regex.
@@ -48,10 +52,19 @@ TOOL="$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)" || exit
 
 CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)"
 ROOT="$( [ -n "$CWD" ] && git -C "$CWD" rev-parse --show-toplevel 2>/dev/null )"
+LIB="$(cd "$(dirname "$0")/../scripts" 2>/dev/null && pwd)/wf-lib.sh"
+project_files() {
+  [ -n "$ROOT" ] && [ -f "$LIB" ] && (cd "$ROOT" 2>/dev/null && bash "$LIB" project-files 2>/dev/null)
+}
 prod_hosts() {
-  for f in "${ROOT:+$ROOT/.claude/workflow/config.json}" "$HOME/.claude/workflow/config.json"; do
+  local f
+  while IFS= read -r f; do
     [ -n "$f" ] && [ -f "$f" ] && jq -r '(.prod_hosts // [])[]' "$f" 2>/dev/null
-  done
+  done <<EOF
+${ROOT:+$ROOT/.claude/workflow/config.json}
+$HOME/.claude/workflow/config.json
+$(project_files)
+EOF
   [ -n "${WF_PROD_HOSTS:-}" ] && printf '%s\n' "$WF_PROD_HOSTS"
 }
 PROD_HOSTS="$(prod_hosts | grep -v '^$' | paste -sd'|' -)"

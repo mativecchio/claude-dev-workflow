@@ -41,7 +41,8 @@ ROOT="$(git -C "$(dirname "$FILE")" rev-parse --show-toplevel 2>/dev/null)" ||
 # The workflow lives in the main checkout, shared by all worktrees.
 MAIN="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 case "$MAIN" in */.git) MAIN="${MAIN%/.git}" ;; *) MAIN="$ROOT" ;; esac
-[ -f "$MAIN/.claude/workflow/state.json" ] || [ -f "$MAIN/.claude/workflow/config.json" ] || exit 0
+[ -f "$MAIN/.claude/workflow/state.json" ] || [ -f "$MAIN/.claude/workflow/config.json" ] ||
+  [ -f "$MAIN/.claude/workflow/project.json" ] || exit 0
 
 REL="${FILE#"$ROOT"/}"
 
