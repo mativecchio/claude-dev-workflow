@@ -2,6 +2,21 @@
 
 Automation system for the full development cycle in Claude Code. It covers everything from refining a ticket to reviewing the MR, with specialized agents per tech stack.
 
+## Goal
+
+One person runs several projects in parallel, each with its own Claude sessions, stepping in only
+for decisions, with no important defect escaping and no finding lost.
+
+- **User:** a developer who runs several projects at once (own and client work) with Claude Code.
+  The workflow is installed once for all of them; config and sessions are per project and per repo.
+- **Signals:** times the user had to ask for a step that should have run by itself (not measured
+  yet); important defects found after the merge (not measured yet); iterations per ticket
+  (recorded in `~/.claude/workflow/events.jsonl`).
+- **What it does not do:** decide scope, priority or a merge for the user; run work unattended
+  across projects; replace the project's tracker or CI.
+
+Pending work is in [docs/backlog.md](docs/backlog.md).
+
 ## Installation
 
 ```bash

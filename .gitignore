@@ -3,3 +3,6 @@
 
 # Artefactos locales de diagnóstico (scripts/wf-probe.sh)
 probe.jsonl
+
+# Workflow state of each checkout: tickets, handoffs, local settings
+.claude/
