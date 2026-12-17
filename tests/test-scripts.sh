@@ -131,6 +131,42 @@ has "--quick keeps the default line limit" "max_prod_lines=100" "$Q"
 eq  "--quick under the limit exits 0" "0" "$QX"
 jq 'del(.quick)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 
+# The weight is the whole change: untracked files and uncommitted edits count,
+# and measuring leaves the user's index alone.
+w() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
+echo "ignored.js" >> .gitignore; git add .gitignore; git commit -qm "gitignore"
+W0="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
+mkdir -p "src/new dir/__tests__"
+seq 1 50 > "src/new dir/untracked.js"; seq 1 7 > "src/new dir/__tests__/u.test.js"
+seq 1 30 > ignored.js; seq 1 30 > .claude/scratch.js
+IDX="$(git rev-parse --git-path index)"; IDX0="$(shasum < "$IDX")"
+W1="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
+eq "untracked production lines weigh" "$(( $(w "$W0" weight_prod) + 50 ))"  "$(w "$W1" weight_prod)"
+eq "untracked production files count" "$(( $(w "$W0" files_prod) + 1 ))"    "$(w "$W1" files_prod)"
+eq "untracked tests go with the tests" "$(( $(w "$W0" weight_tests) + 7 ))" "$(w "$W1" weight_tests)"
+eq "same weight from a subdirectory" "$W1" "$(cd src && bash "$S/wf-diff.sh" --size 2>/dev/null)"
+eq "measuring does not change the index" "$IDX0" "$(shasum < "$IDX")"
+seq 1 20 >> src/b.js
+W2="$(bash "$S/wf-diff.sh" --weight 2>/dev/null)"
+eq "uncommitted edits to tracked files weigh" "$(( $(w "$W1" weight_prod) + 20 ))" "$(w "$W2" weight_prod)"
+eq "--branch weighs that branch's commits only" "$(w "$W0" weight_prod)" \
+   "$(w "$(bash "$S/wf-diff.sh" --weight --branch MA-100-feature 2>/dev/null)" weight_prod)"
+eq "--committed leaves the working tree out" "$W0" "$(bash "$S/wf-diff.sh" --size --committed 2>/dev/null)"
+eq "--branch is read after another option" "0" \
+   "$(w "$(bash "$S/wf-diff.sh" --weight --committed --branch develop 2>/dev/null)" weight_prod)"
+# The workflow's own files never weigh, tracked or not, at any depth.
+mkdir -p src/.claude; seq 1 30 > src/.claude/x.js; seq 1 30 >> .claude/workflow/MA-100/state.json
+eq "the workflow's files do not weigh" "$W2" "$(bash "$S/wf-diff.sh" --weight 2>/dev/null)"
+git checkout -q .claude/workflow/MA-100/state.json; rm -rf src/.claude
+if [ "$(id -u)" -ne 0 ]; then
+  echo x > src/secret.js; chmod 000 src/secret.js
+  OUT="$(bash "$S/wf-diff.sh" --weight 2>&1)"
+  eq "an unreadable file does not zero the weight" "$(w "$W2" weight_prod)" "$(w "$OUT" weight_prod)"
+  has "an unreadable file is named" "src/secret.js" "$OUT"
+  rm -f src/secret.js
+fi
+git checkout -q src/b.js; rm -rf "src/new dir" ignored.js .claude/scratch.js
+
 echo "═══ wf-checks ═══"
 J="$(bash "$S/wf-checks.sh" --json)"
 eq "detects that checks exist"  "true"  "$(printf '%s' "$J" | jq -r .configured)"

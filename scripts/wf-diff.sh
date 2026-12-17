@@ -25,7 +25,10 @@
 #   wf-diff.sh --files      paths only (feeds scope drift)
 #   wf-diff.sh --log        the branch's commits
 #   wf-diff.sh --base       prints the base ref used, the merge-base and the range
-#   wf-diff.sh --weight     production and test weight (brainstorm §6)
+#   wf-diff.sh --weight     production and test weight (brainstorm §6). Like --size
+#                           and --quick, it weighs the whole change: commits,
+#                           uncommitted edits and untracked files (with --branch,
+#                           that branch's commits only).
 #   wf-diff.sh --size       the weight against the MR size limit: production lines
 #                           and files vs `mr_size` in config.json (400 lines, 10
 #                           files by default). Exit 3 when over, 0 otherwise.
@@ -34,17 +37,21 @@
 # Optional: --fetch  refresh origin/<base> before resolving. Only updates the
 #           remote-tracking ref — it never touches the working tree or a local
 #           branch, so it is safe to run while someone is working in the repo.
+# Optional: --committed  weigh the commits only: what an MR will hold, without
+#           what is still in the working tree.
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
 [ -f "$DIR/wf-lib.sh" ] && . "$DIR/wf-lib.sh"
 
 MODE="${1:---full}"
-REF="HEAD"
-[ "${2:-}" = "--branch" ] && [ -n "${3:-}" ] && REF="$3"
-
-DO_FETCH=0
-for a in "$@"; do [ "$a" = "--fetch" ] && DO_FETCH=1; done
+REF="HEAD"; DO_FETCH=0; COMMITTED=0; prev=""
+for a in "$@"; do
+  [ "$a" = "--fetch" ] && DO_FETCH=1
+  [ "$a" = "--committed" ] && COMMITTED=1
+  [ "$prev" = "--branch" ] && [ -n "$a" ] && REF="$a"
+  prev="$a"
+done
 
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "wf-diff: not a git repo" >&2; exit 1; }
 
@@ -107,6 +114,45 @@ run_diff() {
   if [ -n "$RANGE" ]; then git diff "$@" "$RANGE"; else git diff "$@" HEAD; fi
 }
 
+# The numbers behind the weight: the branch's commits plus whatever is still in
+# the working tree, since the size is asked for while the change is being written.
+# Untracked files only show in a diff once the index knows them, so they are added
+# (-N: path only, no content) to a throwaway copy of the index, never the user's.
+# The workflow's own files are not part of the change.
+numstat() {
+  git diff --ignore-all-space --find-renames --numstat "$1" -- \
+    ':/' ':(top,exclude,glob)**/.claude/workflow/**'
+}
+
+weight_stats() {
+  local tmp idx f
+  if [ "$REF" != "HEAD" ] || [ "$COMMITTED" -eq 1 ]; then
+    numstat "${RANGE:-$REF..$REF}"
+    return
+  fi
+  tmp="$(mktemp -d)" || return 1
+  idx="$(git rev-parse --git-path index)"
+  [ -f "$idx" ] && cp "$idx" "$tmp/index"
+  (
+    cd "$(git rev-parse --show-toplevel)" || exit 1
+    export GIT_INDEX_FILE="$tmp/index"
+    git ls-files -z --others --exclude-standard -- . ':(exclude,glob)**/.claude/**' |
+      while IFS= read -r -d '' f; do
+        case "$f" in */) continue ;; esac      # another repository inside this one
+        # git diff dies on a file it cannot read, and the weight would be 0.
+        if [ -r "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"
+        else printf 'wf-diff: cannot read %s — not weighed.\n' "$f" >&2; fi
+      done > "$tmp/untracked"
+    [ -s "$tmp/untracked" ] && GIT_LITERAL_PATHSPECS=1 \
+      git add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul 2>/dev/null
+    numstat "${MB:-HEAD}" > "$tmp/stats"
+  ) && cat "$tmp/stats" || {
+    echo "wf-diff: the working tree could not be read — weighing the commits only." >&2
+    numstat "${RANGE:-HEAD..HEAD}"
+  }
+  rm -rf "$tmp"
+}
+
 case "$MODE" in
   --full)  run_diff ;;
   --stat)  run_diff --stat ;;
@@ -122,11 +168,7 @@ case "$MODE" in
     # out, since nobody reviews them line by line.
     EXCL="$(wf_config '.weight_exclude[]?' 2>/dev/null)"
     [ -n "$EXCL" ] || EXCL=$'*.lock\npackage-lock.json\nyarn.lock\npnpm-lock.yaml\n*.snap\ndist/*\nbuild/*\n*.generated.*\n*/locales/*\n*/locale/*\n*.po\n*.mo'
-    STATS="$(if [ -n "$RANGE" ]; then
-               git diff --ignore-all-space --find-renames --numstat "$RANGE"
-             else
-               git diff --ignore-all-space --find-renames --numstat HEAD
-             fi)"
+    STATS="$(weight_stats)"
     prod=0; tests=0; prod_files=0
     while IFS=$'\t' read -r add del path; do
       [ -n "$path" ] || continue
@@ -166,6 +208,6 @@ case "$MODE" in
     [ "$over" = "true" ] && exit 3
     exit 0 ;;
   *)
-    echo "usage: wf-diff.sh [--full|--stat|--files|--log|--base|--weight|--size|--quick] [--branch <branch>] [--fetch]" >&2
+    echo "usage: wf-diff.sh [--full|--stat|--files|--log|--base|--weight|--size|--quick] [--branch <branch>] [--fetch] [--committed]" >&2
     exit 1 ;;
 esac
