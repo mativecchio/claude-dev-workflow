@@ -1,0 +1,366 @@
+# Backlog — claude-workflow
+
+Format: `guides/backlog.md` (common format). `/wf-board` reads this file. The goal the items are
+scored against is in the README (*Goal*). Observations and findings arrive first in
+`.claude/workflow/improvement-log.md` (local, unversioned) and leave it once they have an id here.
+
+Horizons follow the product-owner's proposed order of 2026-12-17, made before the goal was
+written: a proposal, to re-score against the goal, not an agreed priority. The `Ticket` field is
+the wf ticket that works the item, when there is one.
+
+## Open
+
+### WF-1 — A versioned backlog and a written goal for this repo
+
+**Status:** in progress · **Horizon:** now · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Ticket:** QUICK-20261217-repo-backlog · **Opened:** 2026-12-17
+
+The README states the goal, the user, the signals and what the workflow does not do; this file
+holds the open entries of the improvement log and the tech debt of past plans that still holds;
+`.claude/` is gitignored. Closed when `git status` stops showing `.claude/` and `/wf-board` shows
+these items with no warnings.
+
+### WF-2 — Documentation per project, and a two-level config
+
+**Status:** ready · **Horizon:** now · **Lane:** product
+**Depends on:** WF-1 · **Needs you:** which folder is Prosite's workspace and whether its backlog is Jira, a file or both; whether match-analyzer's ML decisions stay in its repo; whether `/pm`'s todos.json stays the cross-project list
+**Ticket:** QUICK-20261217-project-docs · **Area:** docs, config · **Opened:** 2026-12-17
+
+Decided with the user on 2026-12-17: documents are organized per project, never per repo. Every
+project has a workspace (claude-workflow's is this repo); it holds the backlog, specs, decisions,
+discovery, product vision, the shared config and the single findings inbox. A repo holds only what
+changes in the same commit as its code. Work: a guide with the rule and a "where does this go" test
+that every command creating a document points to; a project-level config inherited by each repo's
+config, which can override a key, so the backlog path is read from the project, never from the
+checked-out branch (log entry of 2026-12-07: padelvision's repos already drift); `docs/architecture.md`
+*Workspaces* and *related_projects* updated. Full track. Moving PadelVision's and Prosite's
+documents is done from their own sessions, once this merges.
+
+### WF-3 — Findings inbox: no finding lost
+
+**Status:** blocked · **Horizon:** next · **Lane:** product
+**Depends on:** WF-2, WF-5, first part of QUICK-20261216-spec-manual-testing (MR 2 only) · **Needs you:** whether the inbox is versioned; what happens in a project with no backlog
+**Ticket:** QUICK-20261216-findings-inbox · **Area:** findings · **Opened:** 2026-12-16
+
+A finding not fixed on the spot is recorded at once, without asking, in an inbox that is safe with
+several sessions writing; when the stage closes it is matched against the project's backlog (add
+evidence to an existing entry, or a new `Status: to decide` entry with a collision-free id), and the
+user gets one line saying which are new. Severe ones are told at once. MR 1 the capture, MR 2 the
+delivery to the backlog without duplicates. Evidence: two PadelVision findings lived only in a
+handoff, and one was already FE-9, so a write without a search would have duplicated it. Also
+covers `/wf-quick`, which appends pending E2E specs to `tech_debt_log` in free form
+(`commands/wf-quick.md:178`): it should write a common-format entry through the same path.
+
+### WF-4 — Review the fix increment without being asked
+
+**Status:** ready · **Horizon:** now · **Lane:** product
+**Depends on:** — · **Needs you:** —
+**Ticket:** QUICK-20261217-review-rounds · **Area:** review · **Opened:** 2026-12-15
+
+After a fix round driven by a review (`/wf-mr-review`, `/code-review`, a validate), run
+`/code-review` on the increment by itself: two rounds by default, more while a round still finds
+important problems; record what was reviewed; ask only before the merge. Evidence: in worktree-new
+each fix round introduced new defects and the user had to ask "lo revisaste?" each time; PR #12
+merged with its second fix round unreviewed (its description says so). Also the four minor findings
+left from PR #11: `/wf-mr-review` does not repeat R7 where it drafts findings; `/wf-validate`
+cannot tell a lock or race finding that repeats an earlier fix; choosing the redesign in the
+validate picker skips `/wf-implement`'s starting checkpoint; `/wf-quick`'s *Escalate* block shows
+only a `--reason size` example. Full track.
+
+### WF-5 — Ask before a merge or a close that is missing something
+
+**Status:** blocked · **Horizon:** next · **Lane:** product
+**Depends on:** WF-4 · **Needs you:** —
+**Ticket:** QUICK-20261217-merge-check · **Area:** gates · **Opened:** 2026-12-16
+
+Merge: ask (not block) when the review rounds are not done or left important findings, and get the
+user's yes in chat. Close (retro, state closed, MR merged): ask when the spec does not match what was
+delivered (deviations, scope changes, decisions taken in implementation and review). The quick track
+has its own requirements. Evidence: a merge of worktree-new was started without reviewing the fixes;
+the worktree-new plan still describes a `mkdir` lock while the code uses a symlink; requiring
+validate and test always would have stopped 7 of the 10 merged PRs; `wf-gate.sh` sees only edits,
+not `gh pr merge`, and recorded no gate event in 216. Untried here: hooks receive `agent_type`, and
+a hook's "ask" still prompts in auto mode. Full track.
+
+### WF-6 — Record code written with no spec or an unapproved plan
+
+**Status:** to decide · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** whether it goes on the quick track
+**Ticket:** QUICK-20261217-spec-gate-observe · **Area:** gates · **Opened:** 2026-12-16
+
+Observe only: record each time code is written with no validated spec or with a plan not approved,
+so that blocking (WF-12) is decided on evidence. From the log entry asking that `/wf-implement`
+not start until the spec passed a double review, configurable in config.json.
+
+### WF-7 — After creating a worktree, offer to continue in this session
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** —
+**Ticket:** QUICK-20261217-worktree-exits · **Area:** worktrees · **Opened:** 2026-12-14
+
+Today `/wf`, `/wf-quick` and `/wf-refine` only say "open a session in <path>". Offer two exits:
+continue here, only when the session has no other ticket in progress (it moves to the worktree and
+the guard binds it to the new ticket), or open a new session there, the default when this session
+already works on another ticket. Prose in the three commands plus a guard test.
+
+Evidence and a requirement, 2026-12-17: the repo-backlog session did exactly this (created its
+worktree and kept working from the main checkout). The status line (`cmd_statusline`,
+`scripts/wf-session.sh:396`) then showed the branch of the session's folder
+(`feat/spec-manual-testing`) and "⚠ this checkout is QUICK-20261216-SPEC-MANUAL-TESTING", not the
+branch the work was on. For this exit to be usable the status line must show both: the session's
+folder (dimmed) and, when the bound ticket has a worktree elsewhere (`wf-lib.sh worktree`), that
+worktree and its branch (`→ .worktrees/<ticket> <branch>`), without the ⚠ in that case. Also
+matters for WF-9.
+
+### WF-8 — Product agents read only their own project
+
+**Status:** to decide · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** whether it goes before using the PadelVision and Prosite product-owners, or later
+**Ticket:** QUICK-20261217-po-project-scope · **Area:** agents · **Opened:** 2026-12-17
+
+A rule and a guard so that `product-owner` and `project-manager` read only the project they were
+called for, and do not score items without a written goal. Not scored yet.
+
+### WF-9 — One session opened in a project's workspace for all its repos
+
+**Status:** to decide · **Horizon:** later · **Lane:** product
+**Depends on:** WF-2 · **Needs you:** whether it is worth doing (to analyze, not decided)
+**Area:** sessions · **Opened:** 2026-12-17
+
+Open Claude once in a project's workspace folder and work on any ticket of its repos without a
+session per checkout. Today `guides/ticket-resolution.md` requires a session opened in the ticket's
+checkout, because scripts resolve ticket, branch and diff from the current directory. Doing it means
+scripts take the checkout explicitly, while the guard still ties one session to one unit of work.
+Non-code work (backlog, discover, product-owner, board) already works from the workspace. Related:
+WF-7, WF-10.
+
+### WF-10 — Bind a session to what the user opened it for, and ask before renaming it
+
+**Status:** to decide · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** the design (agreed only as a direction)
+**Area:** sessions · **Opened:** 2026-12-17
+
+The user names each session after the story, task, epic or feature it was opened for, to tell many
+sessions apart and send work to the right one. `wf-session-guard.sh` overrode that: a session opened
+for repo-backlog first wrote to the shared improvement log in the main checkout (on
+`feat/spec-manual-testing`), was bound to that branch's ticket and renamed silently. In the same
+session a `wf-event.sh` call without `WF_TICKET` was recorded under the branch's ticket too.
+Direction to analyze: a `UserPromptSubmit` hook takes the ticket, epic or feature the first message
+names as the candidate; the guard asks before binding when it differs from the branch or there is
+none; a write to shared workflow files does not bind; the unit may be an epic or feature
+(`wf-session.sh feature`). Cost: one question per session when the first message names nothing.
+Untried: a hook's "ask" in auto mode.
+
+Also: the status line suggests `(/rename <ticket>)` whenever the session's name is not the ticket
+in upper case, so a name the user chose ("repo-backlog") is flagged as wrong.
+
+### WF-11 — Calibrate the complexity rubric
+
+**Status:** parked · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Ticket:** QUICK-20261216-rubric-calibration · **Area:** metrics · **Opened:** 2026-12-16
+
+Reopens with 5 closed tickets that have an estimate (2 on 2026-12-17). Calibration cannot tell the
+old and new *Shared state / races* definitions apart: needs a machine-readable `rubric` on
+`complexity_estimate` and in `complexity.json`, `wf-stats.sh calibration` reporting error per rubric
+and counting only the latest estimate per ticket (a re-run analyze is counted twice), `/wf-retro`
+scoring with the estimate's rubric, and a test. Optional: a `redesign` value for
+`finding_decision`; a tag per shared-state entry in plan.md (concurrent-write / ordered-write /
+read) checked by `/wf-review-plan`.
+
+### WF-12 — Block implementing without a validated spec
+
+**Status:** parked · **Lane:** product
+**Depends on:** WF-6 · **Needs you:** —
+**Area:** gates · **Opened:** 2026-12-16
+
+Reopens when WF-6 has recorded 3 distinct tickets that wrote code with no validated spec. Then:
+`/wf-implement` does not start until the spec is validated and reviewed twice, configurable
+(number of reviews, or off). `wf-gate.sh` runs only in observe mode today (`WF_GATE=enforce`).
+
+### WF-13 — `wf-diff.sh --stat`, `--files` and the full diff count untracked files
+
+**Status:** parked · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** diff · **Opened:** 2026-12-08
+
+Reopens when a review misses a new file. `--size`, `--weight` and `--quick` count untracked files
+since PR #10; `--stat`, `--files` and the plain diff still do not, so `/wf-validate` can miss a new
+file.
+
+### WF-14 — Replace the worktree install lock with a standard primitive
+
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** the redesign (R7: the user decides it)
+**Area:** worktrees · **Opened:** 2026-12-14
+
+The symlink lock of `_wf_install_take` / `_wf_install_running` (`scripts/wf-lib.sh:390-470`) went
+through four review rounds in worktree-new, each finding a race in the previous fix. Still open: it
+stores `$$`, the parent shell's pid when wf-lib.sh is sourced (bash 3.2 has no `$BASHPID`), so a
+lock taken from an interactive terminal looks live while that terminal is open; a reused pid looks
+live for good (only `kill -0`, no start time); a signal between `ln -s` and `exit 0` leaves the lock;
+a three-way race on a stale lock returns 2 with a permissions-style message; a lock directory of the
+earlier format is removed with `rm -rf`; none of the races nor the INT/TERM trap has an automated
+test. If it changes again: `flock` where available, or a lock owned by pid plus start time.
+
+### WF-15 — Worktree setup marker: record whether an install ran, and keep its log
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** worktrees · **Opened:** 2026-12-14
+
+The marker (`ready|installed|pending`, `wf_worktree_setup`) cannot tell "installed" from "no install
+configured": a repo that adds `worktree.install` later sees its worktrees as ready and `--install`
+skips them (today: `rm <gitdir>/wf-setup`). The background install's output goes only to the task's
+stderr: tee it to `<gitdir>/wf-install.log` and name it in the "install failed" line
+(`wf-lib.sh:521`). `worktree-new <ticket> <branch>` rewrites a recorded branch without a warning.
+
+### WF-16 — Pure decisions out of `wf_worktree_new`, `wf_checkout_busy` and `wf_worktree_setup`
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** worktrees · **Opened:** 2026-12-14
+
+`wf_worktree_new` is ~90 lines (`wf-lib.sh:589-678`), not the planned ~40-line orchestrator; the
+other two mix reads with the decision. Extract `_wf_worktree_start`, `_wf_busy_decision` and
+`_wf_setup_state`, testable without git.
+
+### WF-17 — Split `scripts/wf-lib.sh`
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** WF-16 (soft) · **Needs you:** —
+**Area:** scripts · **Opened:** 2026-12-07
+
+1726 lines with ~10 clusters (ticket, workspace, worktree and branch, tracker, model routing…).
+First cut: worktree and branch helpers into `scripts/wf-worktree.sh`.
+
+### WF-18 — One rule for ticket keys: case and validation
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** tickets · **Opened:** 2026-12-14
+
+Only `worktree-new` and `branch-name` normalise keys; `wf_ticket_resolve`, `WF_TICKET` and
+`context <ticket>` accept lower-case and unvalidated keys. `wf_worktree`'s loose fallback regex is
+case-sensitive and puts `$t` in a regex unescaped (`wf-lib.sh:370`). Session keys are upper-cased
+(`QUICK-…-REPO-BACKLOG`) while ticket folders keep the lower-case slug; check whether messaging a
+session by its ticket name is case-sensitive. A tracker project keyed QUICK (`QUICK-123`) is refused
+(`_wf_key_normalise`). `ws_ticket_of` (wf-session.sh) reads path segments before the branch, which
+`wf_ticket_resolve` never does, and its comment says they follow the same order.
+
+### WF-19 — Base branch on any remote, and a stale local base
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** git · **Opened:** 2026-12-14
+
+`wf_base` finds the base on any remote, but `wf-diff.sh` and `wf_commits` assume `origin/<base>` or
+a local base, so a repo whose only remote is `upstream` gets a ref that does not exist.
+`wf_checkout_busy` counts commits ahead against the local base first (`_wf_ref`), so a clean branch
+cut from a newer `origin/<base>` reads as busy. On 2026-12-17 local `main` here was 7 commits
+behind `origin/main`.
+
+### WF-20 — Architecture doc and ticket-resolution guide out of date
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** docs · **Opened:** 2026-12-14
+
+`docs/architecture.md` does not list `<worktree gitdir>/wf-setup`, the install lock, nor
+`worktree-new`, `branch-name` and `checkout-busy`. `guides/ticket-resolution.md` does not say that
+a pointer (`activeTicket`) written on a clean branch of another ticket has no effect.
+
+### WF-21 — wf-lib functions tested under zsh
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** tests · **Opened:** 2026-12-14
+
+Only `_wf_resources_bin` is tested sourced from zsh (`tests/test-scripts.sh:884`).
+
+### WF-22 — `wf_tracker_notice` and `_wf_has_tracker_key`
+
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** whether keys that do not match the pattern stop getting tracker notices
+**Area:** tracker · **Opened:** 2026-12-14
+
+`wf_tracker_notice` keeps its own "no tracker key" conditions on purpose; switching to
+`_wf_has_tracker_key` would add "does not match the pattern" and change who gets notices.
+
+### WF-23 — A global `language` honoured by every command
+
+**Status:** to decide · **Horizon:** later · **Lane:** product
+**Depends on:** WF-2 (soft) · **Needs you:** whether every /wf-* command honours the global key
+**Area:** config · **Opened:** 2026-12-15
+
+Only `/wf-board` reads `language` from `~/.claude/workflow/config.json`, inline in `wf-board.sh`;
+`wf_language` ignores it. If every command should, move the read into wf-lib. Fits the project
+level of WF-2.
+
+### WF-24 — Duplicated path and registry rules
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** scripts · **Opened:** 2026-12-14
+
+`scripts/wf-session.sh` keeps its own copy of path resolution (`~/`, around line 188) instead of
+`wf_resolve_path`; `wf_workspace_check` greps the registry loosely while `wf_registry_repos` parses
+its Key/Path table; `_looks_like_items` (`wf_board_parse.py:256`) repeats parse_backlog's
+comment/fence/section scan.
+
+### WF-25 — Board tests for invalid UTF-8 and `~/` in related_projects
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** tests · **Opened:** 2026-12-14
+
+No test feeds a backlog with invalid UTF-8, nor a `related_projects` path starting with `~/`.
+
+### WF-26 — `install.sh` copies hooks by a list but checks them by glob
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** install · **Opened:** 2026-12-07
+
+`install.sh:325` copies seven named hooks; `install.sh:88` checks `hooks/*.sh`. A new hook is
+checked but never installed.
+
+### WF-27 — `project-manager` reads the board model
+
+**Status:** to decide · **Horizon:** later · **Lane:** product
+**Depends on:** — · **Needs you:** whether it is worth it while the agent is on trial
+**Area:** agents · **Opened:** 2026-12-08
+
+The `project-manager` agent parses backlogs on its own; it could read `wf-board.sh --json`.
+
+### WF-28 — `wf-diff.sh --quick` counts documentation as production
+
+**Status:** to decide · **Horizon:** next · **Lane:** foundation
+**Depends on:** — · **Needs you:** whether docs count, and which files are docs in this repo
+**Area:** diff · **Opened:** 2026-12-17
+
+A docs-only change (WF-1: a README section, this file, `.gitignore`; no code) measured
+weight_prod=361 and escalated the quick track; the user kept it on quick by override. With this
+measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
+in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
+
+## Dropped
+
+Log entries and tech debt with no id, and why:
+
+- Moving PadelVision's backlogs to the common format and its workspace config (wf-board plan):
+  PadelVision's own work, from its session (WF-2).
+- `wf_tickets_root` and `wf_related_path` on `wf_resolve_path` (wf-board plan): done
+  (`wf-lib.sh:66`, `:803`).
+- `/wf` writes `activeTicket` on every stage start (worktree-new plan): it now writes it only when
+  the work stays in that checkout (`commands/wf.md`, step 3).
+- `wf-diff.sh --size` counts only committed work (worktree-new plan): done in PR #10; the rest is
+  WF-13.
+- Guard on closing (log, 2026-12-16): part of WF-5.
+- The PR #11 minor findings (log, 2026-12-16): part of WF-4.
+
+## Done
+
+| Item | Closed | Commit |
+|---|---|---|
