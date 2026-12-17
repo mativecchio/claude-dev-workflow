@@ -281,6 +281,12 @@ The checks reason about the diff. Runtime observes the app running, which is the
 Show the result and suggest: "Next: `/wf-test`"
 
 **If CHANGES REQUIRED:**
+A failed finding in a lock or a race that an earlier iteration or review round already fixed is not
+offered as another patch: report it as the root finding, and make the fix offered under a) a
+redesign on a standard primitive (`flock`, a pid plus its start time, an atomic rename), as `R7` of
+`~/.claude/workflow/guides/responsibilities.md` says. The user decides; `/wf-implement` records the
+redesign as a plan deviation.
+
 Show the full structured feedback, and for each "❌ Failed" finding (and optionally each "⚠️ Warning" if the user wants to review those too) offer an individual picker:
 ```
 [N]. [file:line] — [problem summary] (severity: [high/medium])
