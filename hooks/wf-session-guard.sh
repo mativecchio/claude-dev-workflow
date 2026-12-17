@@ -13,7 +13,9 @@
 #   UserPromptSubmit
 #     Names the session after its ticket once it is tied to one, as /rename
 #     would, so other sessions can address it with SendMessage and the user sees
-#     the ticket in the session list.
+#     the ticket in the session list. A name the user gave with /rename is kept:
+#     the transcript records every title, and a last one this hook did not set
+#     is theirs.
 #
 # It asks, it never blocks. Fail-open: any error exits 0 with no output.
 # WF_SESSION_GUARD=ask (default) | observe (only records session_cross) | off
@@ -38,7 +40,14 @@ CWD="$(jget '.cwd')"; [ -n "$CWD" ] || CWD="$PWD"
 if [ "$EVENT" = "UserPromptSubmit" ]; then
   T="$(ws_bound "$SID" 2>/dev/null)" || exit 0
   F="$(ws_session_file "$SID")"
-  [ "$(jq -r '.titled // empty' "$F" 2>/dev/null)" = "$T" ] && exit 0
+  TITLED="$(jq -r '.titled // empty' "$F" 2>/dev/null)"
+  [ "$TITLED" = "$T" ] && exit 0
+  TP="$(jget '.transcript_path')"
+  if [ -n "$TP" ] && [ -f "$TP" ]; then
+    LAST="$(grep -F '"type":"custom-title"' "$TP" 2>/dev/null |
+      jq -r 'select(.type == "custom-title") | .customTitle // empty' 2>/dev/null | tail -n 1)"
+    [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ] && exit 0
+  fi
   ws_write_session "$SID" --arg t "$T" '.titled = $t' || exit 0
   jq -cn --arg t "$T" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit", sessionTitle:$t}}'
   exit 0
