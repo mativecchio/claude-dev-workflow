@@ -196,7 +196,8 @@ Projects can override global agents by placing agent files in `.claude/agents/`.
 │   └── rn-architect.md   ← overrides ~/.claude/agents/rn-architect.md
 │                            with project-specific context
 └── workflow/
-    ├── config.json        ← stack, DoD, related projects
+    ├── project.json       ← the project's shared config, versioned (at the project root only)
+    ├── config.json        ← this repo's own config: stack, DoD, checks, related projects
     ├── state.json         ← current workflow state
     ├── refinement-summary.md
     ├── plan.md
@@ -209,9 +210,9 @@ Installed to `~/.claude/scripts/`; commands invoke them by fixed path. Each repl
 
 | Script | Replaces | Notes |
 |---|---|---|
-| `wf-lib.sh` | The "Paso 0 — Identificar ticket activo" block, copied verbatim in 8 commands | `context`, `enter-stage`, `set-state`, `base`, `model`, `commits`, `related-check`, `repo-check`, `relocate`. `enter-stage` **and** `set-state stage` validate against the single stage vocabulary — a name that reaches state.json by either door fails loudly instead of silently breaking the iteration count (H12) |
+| `wf-lib.sh` | The "Paso 0 — Identificar ticket activo" block, copied verbatim in 8 commands | `context`, `enter-stage`, `set-state`, `base`, `model`, `commits`, `related-check`, `repo-check`, `relocate`, `config` (both config levels merged), `config-main`, `project-root`, `project-check`, `project-files`. `enter-stage` **and** `set-state stage` validate against the single stage vocabulary — a name that reaches state.json by either door fails loudly instead of silently breaking the iteration count (H12) |
 | `wf-diff.sh` | The merge-base explanation, duplicated in 4 commands | Resolves the fork point against the *tightest* of `<base>` and `origin/<base>`; `--fetch` refreshes the remote-tracking ref first. Also handles the uncommitted-working-tree case, and `--weight` for review load (prod vs tests counted separately; commits, uncommitted edits and untracked files, through a throwaway copy of the index; `--committed` for what an MR will hold) |
-| `wf-checks.sh` | DoD items that a command can answer exactly | Runs `checks` from `config.json`. `/wf-validate` runs it *before* spawning an agent — a linter answers "any console.log?" exactly and for free |
+| `wf-checks.sh` | DoD items that a command can answer exactly | Runs `checks` from the project config (either level). `/wf-validate` runs it *before* spawning an agent — a linter answers "any console.log?" exactly and for free |
 | `wf-event.sh` | "Append this JSON object to `events.jsonl`" as a prompt instruction | Builds the line with `jq` from named flags, filling `ts`/`project`/`ticket`/`stage`/`source` from state. Rejects unknown events and missing required fields |
 | `wf-stats.sh` | Reasoning over the raw log by hand | One subcommand per §10 question, so a proposal can cite the query that produced it |
 | `wf-board.sh` (+ `wf-board.py`, `wf_board_*.py`) | Reading every backlog and ticket by hand to see what is blocked | Bash gathers the files, git facts and config into a manifest; `wf-board.py` turns it into the board model with the pure `wf_board_*` modules, and renders it into `~/.claude/workflow/templates/wf-board.html`. The page is written to `~/.claude/workflow/boards/`, never into a repo |
@@ -248,6 +249,26 @@ The check identifies the current project by its `origin` remote, so **it is iner
 no origin** — deliberately, because the alternative is accusing a ticket of being misfiled on no
 evidence. A repo without a remote gets no protection here.
 
+### The project config: two levels
+
+Documents and the shared config live per project, never per repo (`guides/documentation.md`).
+The project root is `workspace.path` (its main checkout; a sub-folder of a repo stays a
+sub-folder), else the repo's own main checkout; its `.claude/workflow/project.json` is versioned
+there. `wf_config` is the one read path: the project file as the base, the repo's `config.json`
+on top, deep-merged in one `jq` call (arrays whole, `null` unsets), with the backlog keys
+(`tech_debt_log`, `backlog.files`) taken from the project alone and `workspace` from the repo
+alone. Reads are silent; `wf_project_check`, which `context` and `/wf` run, says what is in use
+and everything wrong with it.
+
+Which copy: the main checkout's by default. A linked worktree, or the main checkout on a branch
+other than the base (whose default is then the base's committed blob), may hold one that differs;
+the ticket chooses it with `project_config: "branch"` in its `state.json`. The pure rule is
+`_wf_project_pick`. Resolving the ticket reads the config under a *bootstrap rule* (the working
+file at the project root, no blob, no choice) so the choice cannot decide which ticket it belongs
+to, and so the status line and the guard (`config-main`) bind the ticket `context` finds. Location
+facts are cached per process by `$PWD`, the copy in use by `$PWD` and ticket; content is never
+cached except a blob's text, immutable by sha.
+
 ### `related_projects`
 
 Entries are local checkouts addressed by a path relative to the project root: `{name, path,
@@ -257,21 +278,32 @@ source instead of assuming its behaviour, and a URL cannot be read from disk —
 entry made a broken config indistinguishable from an empty one, and the stages that consume the
 field read `.path`, found nothing, and carried on as if there were nothing to verify.
 
+`related_projects` is a repo key: each repo names the checkouts its own code talks to, resolved
+from its main checkout. It does not describe the project; the project is its workspace, and the
+repos of a workspace find each other through its registry. A shared list can still be set in
+`project.json` and a repo's own array replaces it whole.
+
 `/wf-analyze` resolves these contracts once into `{workflowDir}/contracts.md`, recording both sides
 with `file:line`; `review-plan`, `mr-review` and `validate` read that file instead of re-deriving it.
 
 `wf_base` is the clearest case for why this matters: it used to be different prose in four files, one of which hardcoded `develop` regardless of the project's actual base branch.
 
-### Workspaces: one feature, one slice per repo
+### Workspaces: the project root, and one slice per repo
 
+Every project has a workspace: the folder its documents and `project.json` live in, a repo of its
+own, a folder that is not git, or, for a single-repo project, the repo itself. A repo points to it
+with `"workspace": {"path": "../.."}` in its own `config.json`; that is all the project level
+needs, and `workspace-check` reports such a workspace as `(project only: no Spec Kit, no slices)`.
+
+On top of that, a workspace may be a Spec Kit repo that specifies features across repos.
 A feature that spans repos is specified once, in a **workspace repository** — a Spec Kit repo with
 `specs/NNN-feature/{spec,plan,tasks}.md` and a registry of its repos and contracts — and built as one
 **slice** per repo, in merge order, contract owner first. Each slice runs that repo's own workflow:
 its own `config.json`, base branch, checks and MR. The workflow does not drive several repos from
 one place; it makes each repo's workflow aware that its ticket is part of a larger feature.
 
-A repo joins with `"workspace": {"path": "../..", "key": "fe"}`. The key is the repo's name in the
-workspace registry and plans. From there:
+A repo joins slices with a `key` as well: `"workspace": {"path": "../..", "key": "fe"}`. The key is
+the repo's name in the workspace registry and plans. From there:
 
 - **Ticket.** The feature branch `NNN-name` is the same in every repo, so the branch alone cannot
   say which slice a checkout is; the key from config does: ticket `NNN-<key>`, source `slice`. The
@@ -289,8 +321,9 @@ workspace registry and plans. From there:
   ticket, and `tracker-done` records it as for any ticket. A slice ticket is never a tracker key.
   The workspace is another git repo, so that edit is committed there.
 
-`wf-lib.sh workspace-check` (run inside `context`) verifies the path resolves, it is a Spec Kit
-workspace, and the registry (`.specify/memory/registry.md` or `repos.md`) lists the key.
+`wf-lib.sh workspace-check` (run inside `context`) verifies the path resolves and, when there is a
+`key`, that it is a Spec Kit workspace whose registry (`.specify/memory/registry.md` or `repos.md`)
+lists the key.
 
 Not covered yet: a machine-readable delivery file (`delivery.json`, as booking-center-specs keeps),
 and a slice that also has a tracker ticket of its own.

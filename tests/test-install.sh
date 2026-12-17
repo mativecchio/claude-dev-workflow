@@ -37,6 +37,7 @@ mkdir -p "$SB/proj"; printf '### P-1 — One\n\n**Status:** ready · **Horizon:*
 check "the installed board finds its template and writes the page" \
   "P=\"\$(HOME=$SB bash $C/scripts/wf-board.sh --no-open $SB/proj 2>/dev/null | tail -1)\"; case \"\$P\" in $C/workflow/boards/proj-*.html) grep -q P-1 \"\$P\" ;; *) false ;; esac"
 check "backlog guide installed"          "[ -s $C/workflow/guides/backlog.md ]"
+check "documentation guide installed"    "[ -s $C/workflow/guides/documentation.md ]"
 check "wf-commit.md installed"           "[ -f $C/commands/wf-commit.md ]"
 check "wf-deploy.md installed"           "[ -f $C/commands/wf-deploy.md ]"
 check "responsibilities guide installed" "[ -s $C/workflow/guides/responsibilities.md ]"

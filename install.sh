@@ -450,7 +450,10 @@ The ticket comes from the branch (`fix/BC-1234`, or the ticket whose state recor
 - `.claude/workflow/state.json` — `{ "activeTicket": "BC-XXXX" }`, a fallback for branches that name no ticket
 - `.claude/workflow/{ticketId}/state.json` — stage, progress, branch
 - `.claude/workflow/{ticketId}/` — refinement-summary.md, plan.md, review-findings.md
-- `.claude/workflow/config.json` — stack, DoD, related_projects
+- `.claude/workflow/config.json` — this repo's config: stack, DoD, checks, related_projects
+- `<project root>/.claude/workflow/project.json` — the project's shared config (tracker, language, backlog), versioned in its workspace; `wf-lib.sh config` reads both merged
+
+Documents go per project, never per repo: before writing a backlog item, decision, spec or discovery note, see `~/.claude/workflow/guides/documentation.md`.
 
 ### Machine resources — do not saturate the box
 Test suites and builds default to one worker per core, and running two or three of

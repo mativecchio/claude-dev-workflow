@@ -48,7 +48,7 @@ Ask: "Shall we start writing the missing tests?"
 
 Step 2 decided *which* gaps matter — that is judgment, and it stayed with you. Writing the tests once the gaps are agreed is pattern-following against the project's existing tests, and the result is checkable by running it in Step 5. Delegate it.
 
-**Pick the agent by stack** (`config.json` → `stack`):
+**Pick the agent by stack** (`~/.claude/scripts/wf-lib.sh config .stack`):
 
 | Stack | Agent |
 |---|---|
@@ -107,7 +107,7 @@ If any test fails, diagnose and fix it before continuing. This is the same gate 
 ✅ Pre-MR checklist:
 
 Project DoD:
-[items from dod_checklist in config.json]
+[items from dod_checklist in the project config]
 
 Tests:
 - [ ] Unit/integration tests written and passing

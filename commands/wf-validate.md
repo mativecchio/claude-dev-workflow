@@ -76,7 +76,7 @@ fixes, and left no `stage_end` behind.
 ~/.claude/scripts/wf-diff.sh --size     # only when `size` is selected
 ```
 
-Runs lint, types and tests from `config.json`. `--size` exits `3` over `mr_size`: that is a `size`
+Runs lint, types and tests from the project config (`checks`, either level). `--size` exits `3` over `mr_size`: that is a `size`
 warning, never a reason to stop, and none at all when `mr-size.md` says the user already chose to
 keep it as one MR. **If any of them fails, stop here:** show what failed and go back to `/wf-implement`. Don't launch the Agent.
 
@@ -123,7 +123,7 @@ If the reduction leaves nothing, **say so and skip the Agent.** Going straight t
 "already covered by mr-review" is a valid outcome, not a gap. Three agents reviewing one diff has
 already produced the same finding twice in different words, at full cost each time.
 
-**The automated MR review's criteria, when the project has one.** If `config.json` has
+**The automated MR review's criteria, when the project has one.** If the project config has
 `review_criteria`, read that file — from `local_path` (relative to the project root) when it exists
 on disk, read only, otherwise through the GitLab MCP at `gitlab_project` / `ref` / `path` — and keep
 only the sections named in `sections`. Pass them to the Agent under `**MR review criteria:**`. They
@@ -149,7 +149,7 @@ Use the **Agent tool** with the following prompt (adapted to the selected checks
 Agent(model: "<value from wf-lib>", prompt: ...)
 ```
 
-Without it the agent inherits the session's model, which makes this stage's output depend on an unrelated setting rather than on a decision. The default is `opus`: this stage carries judgment the rest of the cycle rests on. A project can override it with a `models` block in `config.json`.
+Without it the agent inherits the session's model, which makes this stage's output depend on an unrelated setting rather than on a decision. The default is `opus`: this stage carries judgment the rest of the cycle rests on. A project can override it with a `models` block in the project config (`project.json` or the repo's `config.json`).
 
 
 ---

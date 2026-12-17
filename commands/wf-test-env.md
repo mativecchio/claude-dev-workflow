@@ -38,7 +38,7 @@ the choice in `run.json`, so a resumed test goes on the same way.
 Without an active ticket the command still works: the scope comes from what the user names.
 
 **The test profile** is `.claude/workflow/test-profile.md` in the project (or the path in
-`test_profile` of `.claude/workflow/config.json`). It has these sections; one that does not apply
+`test_profile`, read with `~/.claude/scripts/wf-lib.sh config .test_profile`). It has these sections; one that does not apply
 says so in one line:
 
 | Section | What it says |
@@ -55,7 +55,9 @@ says so in one line:
 | High-risk changes | Per repository, what deserves a case of its own |
 
 When the project has no profile, say so. The test can run with the user's answers to those
-sections, but offer to write `test-profile.md` from them so the next test does not ask again. When
+sections, but offer to write `test-profile.md` from them so the next test does not ask again. Where it
+is written follows the "where does this go" test of `~/.claude/workflow/guides/documentation.md` (when it is
+not in the repo, `test_profile` points to it); the reports of each test stay in the ticket folder (`~/.claude/workflow/guides/documentation.md`). When
 the profile points to another document or skill that already describes the environments, read
 that one.
 

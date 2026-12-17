@@ -17,7 +17,7 @@ Whatever isn't passed as an argument is determined later.
 
 ## Step 1 — Read the project's branching model
 
-Read `.claude/workflow/config.json`:
+Read the project config (`~/.claude/scripts/wf-lib.sh config`, both levels merged):
 
 ```json
 "base_branch": "develop",

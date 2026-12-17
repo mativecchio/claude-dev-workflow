@@ -211,7 +211,19 @@ Is it tests?                                             → rn-testing
 
 ## Per-project configuration
 
-Create `.claude/workflow/config.json` at the project root:
+Two levels, both optional, read merged by every command (`wf-lib.sh config <key>`):
+
+- **`<project root>/.claude/workflow/project.json`** — what the project's repos share, versioned in
+  its workspace (for a single-repo project, the repo itself): `tracker`, `ticket_pattern`,
+  `language`, `models`, `ready`, `backlog`, `tech_debt_log`, `prod_hosts`…
+- **`.claude/workflow/config.json`** in each repo — its own: `stack`, `checks`, `base_branch`,
+  `worktree`, `related_projects`, `workspace`…
+
+The repo's file sits on top and may override any key (deeply: one leaf of `tracker` is enough;
+`null` unsets one) except the backlog keys, which come from the project alone once it has a
+`project.json`. The main checkout's copy is read; a branch or worktree whose copy differs is told
+and the ticket can choose it. Which key goes where, and where documents go:
+`guides/documentation.md`. A repo's config:
 
 ```json
 {
@@ -232,15 +244,15 @@ Create `.claude/workflow/config.json` at the project root:
 }
 ```
 
-The commands read this file to adapt the DoD, know about related projects and understand the stack. `/wf-init` generates it by detecting all of this from the project.
+The commands read the config to adapt the DoD, know about related projects and understand the stack. `/wf-init` generates it by detecting all of this from the project, and offers the `project.json` with the shared keys. A command reads keys with `wf-lib.sh config`, never by opening `config.json`: a key in `project.json` is invisible to the file.
 
-**`workspace`** — for a repo that is part of a multi-repo feature workspace (a Spec Kit repo that specifies features across repos and splits each into one slice per repo): `{"path": "../..", "key": "fe"}`, the workspace's path and this repo's key in its registry. The feature branch `001-name` then resolves to the slice ticket `001-fe`, `/wf-refine` starts from that slice of the workspace plan, and the plan's *Delivery tracking* takes the tracker's place. See `docs/architecture.md` → *Workspaces*.
+**`workspace`** — the project's workspace, where its documents and `project.json` live: `{"path": "../.."}`, relative to the repo's main checkout (a repo key only: it locates the project). With a `key`, for a Spec Kit workspace that specifies features across repos and splits each into one slice per repo: `{"path": "../..", "key": "fe"}`, this repo's key in its registry. The feature branch `001-name` then resolves to the slice ticket `001-fe`, `/wf-refine` starts from that slice of the workspace plan, and the plan's *Delivery tracking* takes the tracker's place. See `docs/architecture.md` → *Workspaces*.
 
 **`worktree`** — what a ticket's worktree needs that git does not bring: `{"copy": [".env", "ios/config.xcconfig"], "install": "pnpm install --frozen-lockfile"}`. `wf-lib.sh worktree-new <ticket>` copies the untracked files under each `copy` path from the main checkout when they are absent, and `--install` runs `install` in the worktree with `WF_MAX_WORKERS` exported (`/wf` does it in the background). List config files, not dependency or data folders: they are copied file by file.
 
 **`branch_pattern`** / **`branch_pattern_no_key`** — how `wf-lib.sh branch-name` names a ticket's branch, with `{ticket}`, `{slug}` and `{type}`: `branch_pattern` for tickets with a tracker key (default `{ticket}-{slug}`), `branch_pattern_no_key` for QUICK tickets and projects without a tracker (default `{type}/{slug}`).
 
-**`backlog`** — the files `/wf-board` reads: `{"files": ["docs/backlog.md", {"path": "docs/BACKLOG.md", "lane": "research"}]}`, paths from the repo's main checkout. Without it the board looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md` and `BACKLOG.md`; `tech_debt_log`, when the file exists, is read as one more. `lanes` (lane → % of time) in the project root's config draws the roadmap's shares. The format, a heading per task with `Status`, `Horizon`, `Lane` and `Depends on`, or the checkbox lists of a lab notebook read as they are, is in `guides/backlog.md`. The page goes to `~/.claude/workflow/boards/<project>-<hash>.html`, never into a repo, in the global `language` if set, else the one most repos use.
+**`backlog`** — the files `/wf-board` reads: `{"files": ["docs/backlog.md", {"path": "docs/BACKLOG.md", "lane": "research"}]}`, paths from the project root (the repo's main checkout when there is no `project.json`). Without it the board looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md` and `BACKLOG.md`; `tech_debt_log`, when the file exists, is read as one more. `lanes` (lane → % of time) in the project root's config draws the roadmap's shares. The format, a heading per task with `Status`, `Horizon`, `Lane` and `Depends on`, or the checkbox lists of a lab notebook read as they are, is in `guides/backlog.md`. The page goes to `~/.claude/workflow/boards/<project>-<hash>.html`, never into a repo, in the global `language` if set, else the one most repos use.
 
 `/wf-init` also offers to generate an **`AGENTS.md`** at the root. It isn't redundant with `config.json`: the latter is this system's format, while `AGENTS.md` is the one other tools read (Cursor, Codex, Copilot). The commands come from `checks`, so both files point at the same real commands.
 

@@ -22,7 +22,8 @@ Detect the ticket ID in this order (`~/.claude/workflow/guides/ticket-resolution
    workspace repo the feature branch `001-name` gives the slice ticket `001-<key>`; when
    `wf-lib.sh ticket-source` says `pointer`, confirm it with the user
 3. If it's found in neither, check whether the project has a tracker (`tracker.kind` is not `none`
-   in `.claude/workflow/config.json`, and the user did not say the work has no ticket):
+   in the project config, `~/.claude/scripts/wf-lib.sh config .tracker.kind`, and the user did not
+   say the work has no ticket):
    - no tracker, or work without a ticket → **offer the no-ticket name** instead of asking for a
      number: `QUICK-YYYYMMDD-<slug>` (today's date, three or four words of the request in
      kebab-case, ASCII only: accents removed, as `[a-z0-9]`), e.g. "There's no ticket key — shall I call it QUICK-20261207-cart-rounding?"
@@ -72,7 +73,8 @@ Save the ticket's state in `.claude/workflow/BC-XXXX/state.json`:
 
 Read quickly so you don't ask what you can already infer:
 - `CLAUDE.md` or `README.md` → stack, conventions
-- `.claude/workflow/config.json` → the project's DoD, stack, related projects
+- The project config (`~/.claude/scripts/wf-lib.sh config`, both levels merged) → the project's
+  DoD, stack, related projects
 - If there's a ticket ID in `$ARGUMENTS`, try to infer context from the name
 - `{workflowDir}/quick.md`, if the ticket escalated from `/wf-quick` → its problem, root cause and the reason it escalated are already settled; start from them and ask only what they leave open
 
@@ -148,13 +150,16 @@ Cover these topics in order of importance. Don't ask them all at once — wait f
 
 Once the questions are done, build the DoD by combining:
 - What the user said
-- The `dod_checklist` from the project's `.claude/workflow/config.json` (if it exists)
+- The `dod_checklist` from the project config (`~/.claude/scripts/wf-lib.sh config .dod_checklist`, if set)
 
 Show the DoD to the user and ask for confirmation.
 
 ## Step 5 — Write the output
 
-Save to `.claude/workflow/{ticketId}/refinement-summary.md`:
+Save to `.claude/workflow/{ticketId}/refinement-summary.md`: a working note of the ticket. A
+decision the refinement settles that outlives the ticket, or an item it leaves for later, goes
+where `~/.claude/workflow/guides/documentation.md` says: the project's decisions or its backlog in the workspace, never
+a repo's own folder.
 
 ```markdown
 # Refinement — [task name]

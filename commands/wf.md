@@ -16,9 +16,21 @@ runs before there is an active ticket, so it cannot get this notice through `con
 stage commands do. The command is silent when the installation is current and silent on every
 error, so no output means there is nothing to report — never a reason to investigate.
 
-Then try to read `.claude/workflow/config.json`.
+Then the project config:
 
-If it doesn't exist, show this before anything else:
+```bash
+~/.claude/scripts/wf-lib.sh project-check
+```
+
+Print its stderr verbatim, as with the notice above: one line when the project has no
+`project.json` yet, a loud warning when it cannot be read or this checkout's copy differs
+(`~/.claude/workflow/guides/documentation.md`). A differing copy is the user's choice: ask which
+one this ticket uses before writing anything, as the warning says.
+
+The project is initialized when `~/.claude/scripts/wf-lib.sh config` prints something: either
+level counts, the repo's `.claude/workflow/config.json` or the project's `project.json`.
+
+If it prints nothing, show this before anything else:
 ```
 ⚙️  This project has no workflow config.
 Run /wf-init to detect the stack and generate the config automatically.

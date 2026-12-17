@@ -68,7 +68,7 @@ of its own for `/wf-refine`, one major at a time when that is what its upgrade g
 ## Step 3 — Say whether the tests would notice
 
 Read what the project can check itself with: `test_files`, the `checks` of its
-`.claude/workflow/config.json`, its scripts and its CI. Open a few tests: a framework's generated
+project config (`wf-lib.sh config .checks`, run from the project), its scripts and its CI. Open a few tests: a framework's generated
 example covers nothing. Then say, per unit, **good**, **partial** or **none**, and what to check by
 hand, or with `/wf-test-env`, for the flows the risky updates touch. With **none**, the first step of
 the plan is a handful of smoke tests over the critical flows, or the user accepting the manual check.

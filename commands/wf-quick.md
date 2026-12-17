@@ -172,10 +172,11 @@ Every quick change leaves a test behind:
 - **A bug fix** gets a regression test that fails without the fix and passes with it. Show that it
   fails first when it is cheap to do (run it before applying the fix, or with the fix stashed).
 - **A tweak** gets the test that pins the new behaviour, or a reason it cannot have one.
-- **E2E:** if `config.json` has an `e2e` block and the change is visible to the user, add or update
+- **E2E:** if the project config has an `e2e` block (`~/.claude/scripts/wf-lib.sh config .e2e`) and the change is visible to the user, add or update
   the spec in that project (its `specs`/`pageobjects` paths and commands are in the block) for the
   platforms it lists. When it cannot be done now, say so in `quick.md` under *Tests* and add the
-  pending spec to the project's `tech_debt_log` — never drop it silently.
+  pending spec to the project's backlog (`~/.claude/scripts/wf-lib.sh config .tech_debt_log`,
+  resolved against `wf-lib.sh project-root`; `~/.claude/workflow/guides/documentation.md`) — never drop it silently.
 
 Then run the project's checks, capping workers to the machine budget
 (`~/.claude/scripts/wf-resources.sh workers`):
