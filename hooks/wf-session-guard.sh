@@ -27,6 +27,7 @@ INPUT="$(cat)"; [ -n "$INPUT" ] || exit 0
 
 LIB="$(dirname "$0")/../scripts/wf-session.sh"
 [ -f "$LIB" ] || exit 0
+WS_LIB="$(cd "$(dirname "$0")/../scripts" 2>/dev/null && pwd)/wf-lib.sh"   # read by ws_pattern
 # Load the functions only: wf-session.sh's main part runs on its first argument.
 # shellcheck source=../scripts/wf-session.sh
 eval "$(sed -n '/^# ── main/q;p' "$LIB")" 2>/dev/null || exit 0

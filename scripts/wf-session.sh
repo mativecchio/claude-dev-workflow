@@ -48,7 +48,10 @@ SESS_DIR="$WF_HOME/session-tickets"   # sessions/ belongs to wf-telemetry.sh
 WAITS="$WF_HOME/waits.json"
 
 have_jq() { command -v jq >/dev/null 2>&1; }
-WS_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/wf-lib.sh"
+# The guard loads these functions with eval, where BASH_SOURCE names the hook:
+# it sets WS_LIB first. Installed, both scripts live in ~/.claude/scripts.
+WS_LIB="${WS_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/wf-lib.sh}"
+[ -f "$WS_LIB" ] || WS_LIB="$HOME/.claude/scripts/wf-lib.sh"
 
 # The project config of a checkout: its own when committed (it differs per
 # branch), else the main checkout's — the same rule as wf-lib.sh wf_config_file.

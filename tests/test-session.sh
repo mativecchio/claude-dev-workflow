@@ -183,6 +183,16 @@ eq  "observe only records" "" "$(WF_SESSION_GUARD=observe edit g1 "$SB/app" "$SB
 eq  "off does nothing" "" "$(WF_SESSION_GUARD=off edit g1 "$SB/app" "$SB/.worktrees/plain/d.ts")"
 eq  "no session id: silent" "" "$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$SB/.worktrees/plain/d.ts" | hook)"
 eq  "garbage input: silent, exit 0" "0" "$(printf 'nope' | hook >/dev/null 2>&1; echo $?)"
+# The guard reads ticket_pattern from both config levels, as the status line does.
+echo '{"ticket_pattern":"ZZ-[0-9]+"}' > "$WF_HOME/config.json"
+mv "$SB/app/.claude/workflow/config.json" "$SB/app/.claude/workflow/config.json.off"
+echo '{"ticket_pattern":"MA-[0-9]+"}' > "$SB/app/.claude/workflow/project.json"
+git -C "$SB/app" worktree add -q -b ma-77-y "$SB/.worktrees/ma-77/app"   # no ticket records it
+edit g5 "$SB/app" "$SB/.worktrees/ma-77/app/z.ts" >/dev/null
+eq  "the guard binds with a ticket_pattern only in project.json" "MA-77" "$(jq -r .ticket "$WF_HOME/session-tickets/g5.json" 2>/dev/null)"
+git -C "$SB/app" worktree remove --force "$SB/.worktrees/ma-77/app"
+rm -f "$WF_HOME/config.json" "$SB/app/.claude/workflow/project.json"
+mv "$SB/app/.claude/workflow/config.json.off" "$SB/app/.claude/workflow/config.json"
 
 echo "═══ session title ═══"
 prompt() { printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"hi"}' "$1" "$SB" | hook; }

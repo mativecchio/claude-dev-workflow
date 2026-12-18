@@ -305,7 +305,30 @@ eq "curl inside \$( ) asks"               "ask"   "$(guard "$(psh 'r=$(curl -s -
 eq "curl behind an env var asks"          "ask"   "$(guard "$(psh "TOKEN=1 curl -X DELETE https://prod.example.com/x")")"
 eq "WF_PROD_GUARD=off stays quiet"        "allow" "$(WF_PROD_GUARD=off guard "$(pjs "fetch(u,{method:'DELETE'})")")"
 eq "garbage input fails open"             "0"     "$(echo 'not json' | bash "$P" >/dev/null 2>&1; echo $?)"
-rm -rf "$PH" "$EMPTYH" "$PROJ"
+# project.json: the union of every copy on disk, with no per-ticket choice.
+PJG="$(cd "$(mktemp -d)" && pwd -P)"; git -C "$PJG" init -q -b main .
+git -C "$PJG" -c user.email=t@t.t -c user.name=t commit -q --allow-empty -m base
+mkdir -p "$PJG/.claude/workflow"; echo '{"prod_hosts":["main\\.shop\\.test"]}' > "$PJG/.claude/workflow/project.json"
+git -C "$PJG" worktree add -q -b PG-1-x "$PJG-wt" HEAD; mkdir -p "$PJG-wt/.claude/workflow"
+echo '{"prod_hosts":["branch\\.shop\\.test"]}' > "$PJG-wt/.claude/workflow/project.json"
+eq "a host in the main checkout's project.json asks there"  "ask"   "$(guard "$(psh "curl -X PUT https://main.shop.test/x" "$PJG")" "$EMPTYH")"
+eq "and from a worktree"                                   "ask"   "$(guard "$(psh "curl -X PUT https://main.shop.test/x" "$PJG-wt")" "$EMPTYH")"
+eq "a host only in the worktree's copy asks there"         "ask"   "$(guard "$(psh "curl -X PUT https://branch.shop.test/x" "$PJG-wt")" "$EMPTYH")"
+eq "but not from the main checkout"                        "allow" "$(guard "$(psh "curl -X PUT https://branch.shop.test/x" "$PJG")" "$EMPTYH")"
+echo '{"prod_hosts":["main\\.shop\\.test"]}' > "$PJG/.claude/workflow/config.json"
+echo '{ broken' > "$PJG/.claude/workflow/project.json"
+eq "a broken project.json leaves config.json's hosts guarded" "ask" "$(guard "$(psh "curl -X PUT https://main.shop.test/x" "$PJG")" "$EMPTYH")"
+eq "and the global ones"                                   "ask"   "$(guard "$(psh "curl -X DELETE https://prod.example.com/x" "$PJG")")"
+echo '{"prod_hosts":["(bad"]}' > "$PJG/.claude/workflow/project.json"
+eq "an invalid host regex does not unguard the others"     "ask"   "$(guard "$(psh "curl -X PUT https://main.shop.test/x" "$PJG")" "$EMPTYH")"
+mkdir -p "$PJG/.claude/workflow/PG-1"; echo '{"project_config":"branch"}' > "$PJG/.claude/workflow/PG-1/state.json"
+echo '{"ticket_pattern":"MAIN-[0-9]+"}' > "$PJG/.claude/workflow/project.json"
+echo '{"ticket_pattern":"BR-[0-9]+"}' > "$PJG-wt/.claude/workflow/project.json"
+eq "config-main ignores the ticket's choice of copy" "MAIN-[0-9]+" "$(cd "$PJG-wt" && bash "$S/wf-lib.sh" config-main .ticket_pattern)"
+eq "project-files lists both copies" "$PJG/.claude/workflow/project.json
+$PJG-wt/.claude/workflow/project.json" "$(cd "$PJG-wt" && bash "$S/wf-lib.sh" project-files)"
+git -C "$PJG" worktree remove --force "$PJG-wt"
+rm -rf "$PH" "$EMPTYH" "$PROJ" "$PJG"
 
 echo "═══ model selection ═══"
 # The gate section deliberately left a corrupt state behind; restore it so
@@ -1362,6 +1385,9 @@ eq  "ignored even when the project has none; conventions under the project root"
 has "and still warned" "are ignored" "$(bash "$L" project-check 2>&1)"
 setcfg "$WR" '{"workspace":{"path":"../.."},"backlog":"x","language":"pt"}'
 eq  "a string backlog in the repo does not break the read" "pt" "$(bash "$L" language)"
+setprj "$W" '{"backlog":{"files":["docs/backlog/ws.md"]}}'
+eq  "nor replaces the project's backlog" "$W/docs/backlog/ws.md	config	" "$(bash "$L" backlog-files)"
+setprj "$W" '{}'
 OUT="$(bash "$L" project-check 2>&1)"; RC=$?
 eq  "nor project-check" "0" "$RC"
 eq  "a workspace with no Spec Kit and no key is a project root" "workspace=$W (project only: no Spec Kit, no slices)" \

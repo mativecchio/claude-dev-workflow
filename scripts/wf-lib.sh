@@ -95,8 +95,9 @@ wf_ticket_resolve() {
   local t branch f key wskey
   if [ -n "${WF_TICKET:-}" ]; then printf '%s arg' "$WF_TICKET"; return 0; fi
   command -v jq >/dev/null 2>&1 || return 1
-  # The ticket is always found with the project config's main copy (the
-  # bootstrap rule): its own choice of copy cannot decide which ticket it is.
+  # The ticket is always found under the bootstrap rule (the working project.json
+  # at the project root, never a copy a ticket chose, nor the base's blob): its
+  # own choice of copy cannot decide which ticket it is.
   local _WF_CFG_BOOT=1
   branch="$(git branch --show-current 2>/dev/null)"
   if [ -n "$branch" ]; then
@@ -869,7 +870,9 @@ _wf_project_pick() {
   esac
 }
 
-# Location facts, cached by $PWD. Never runs under the bootstrap rule.
+# Location facts, cached by $PWD. Never runs under the bootstrap rule. A process
+# is assumed to stay on one branch: one that checks out another must clear
+# _WF_CFG_KEY and _WF_USE_KEY.
 _wf_project_sources() {
   [ -z "${_WF_CFG_BOOT:-}" ] || return 1
   [ -n "${_WF_CFG_KEY:-}" ] && [ "$_WF_CFG_KEY" = "$PWD" ] && return 0
@@ -933,7 +936,7 @@ _wf_project_sources() {
 # from its state.json directly (wf_dir would mkdir it), under the bootstrap rule.
 _wf_project_resolve() {
   local k="$PWD|${WF_TICKET:-}" choice="" t="" v pick
-  [ -n "${_WF_USE_KEY:-}" ] && [ "$_WF_USE_KEY" = "$k" ] && return 0
+  [ -n "${_WF_USE_KEY:-}" ] && [ "$_WF_USE_KEY" = "$k" ] && [ "${_WF_CFG_KEY:-}" = "$PWD" ] && return 0
   _wf_project_sources || return 1
   case "$_WF_CFG_OSTATE" in
     ok|bad)
@@ -972,12 +975,14 @@ _wf_project_boot_file() {
 
 # The merge, verbatim from design decision D3. A missing file slurps to [], so
 # both levels default to {}; with a project in use the repo's backlog keys are
-# dropped (the type guard: del(.backlog.files) on a string errors), and the
+# dropped (a repo "backlog" that is not an object is dropped whole: it would
+# replace the project's; del(.backlog.files) on a string errors), and the
 # project's "workspace" too (it cannot locate itself). Arrays are replaced
 # whole; a repo "key": null unsets a project key (// empty below).
 _WF_MERGE='($p[0] // {}) as $P | ($r[0] // {}) as $R
 | if $hasp then ($P | del(.workspace)) * ($R | del(.tech_debt_log)
-                 | if (.backlog | type) == "object" then del(.backlog.files) else . end)
+                 | if (.backlog | type) == "object" then del(.backlog.files)
+                   elif has("backlog") then del(.backlog) else . end)
   else $R end
 | '
 
@@ -1007,10 +1012,12 @@ wf_config() {
   [ -f "$repo" ] || [ -n "$pf" ] || return 1
   [ -n "$pf" ] && hasp=true
   [ -f "$repo" ] || repo=/dev/null
-  _wf_config_read "$filter" "$pf" "$repo" "$hasp" && return 0
-  # The file may have changed since it was checked (a checkout rewriting it):
-  # the repo alone beats every key read empty.
-  [ "$hasp" = true ] || return 1
+  local rc
+  _wf_config_read "$filter" "$pf" "$repo" "$hasp"; rc=$?
+  # A file that changed since it was checked (a checkout rewriting it) is jq's
+  # exit 2: the repo alone beats every key read empty. A filter error (5) is
+  # the caller's, and a retry would print a second, different answer.
+  [ "$rc" -eq 2 ] && [ "$hasp" = true ] || return "$rc"
   _wf_config_read "$filter" "" "$repo" false
 }
 
@@ -1963,7 +1970,8 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   # Locate the project config once for this process (the hot paths skip it:
   # they read without the choice).
   case "${1:-}" in
-    ''|config-main|project-files|project-root|version-notice|resolve-path|branch-name) ;;
+    ''|config-main|project-files|project-root|version-notice|resolve-path|branch-name|\
+    ticket|ticket-source|tickets-root|main-root) ;;   # hooks call these on every tool use
     context) _wf_project_sources 2>/dev/null || true ;;   # the choice waits for the ticket
     *) wf_config_prime ;;
   esac
