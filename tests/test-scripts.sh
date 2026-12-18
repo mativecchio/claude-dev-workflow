@@ -1387,6 +1387,9 @@ setcfg "$WR" '{"workspace":{"path":"../.."},"backlog":"x","language":"pt"}'
 eq  "a string backlog in the repo does not break the read" "pt" "$(bash "$L" language)"
 setprj "$W" '{"backlog":{"files":["docs/backlog/ws.md"]}}'
 eq  "nor replaces the project's backlog" "$W/docs/backlog/ws.md	config	" "$(bash "$L" backlog-files)"
+setprj "$W" '{"backlog":"docs/backlog/ws.md"}'
+eq  "a string backlog in the project: ignored, conventions still read" "$W/docs/backlog/ws.md	convention	" "$(bash "$L" backlog-files)"
+has "and warned" '"backlog" in .*project.json is not an object' "$(bash "$L" project-check 2>&1)"
 setprj "$W" '{}'
 OUT="$(bash "$L" project-check 2>&1)"; RC=$?
 eq  "nor project-check" "0" "$RC"

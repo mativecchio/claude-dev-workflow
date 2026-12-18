@@ -975,12 +975,15 @@ _wf_project_boot_file() {
 
 # The merge, verbatim from design decision D3. A missing file slurps to [], so
 # both levels default to {}; with a project in use the repo's backlog keys are
-# dropped (a repo "backlog" that is not an object is dropped whole: it would
-# replace the project's; del(.backlog.files) on a string errors), and the
+# dropped (a "backlog" that is not an object is dropped whole, on either side:
+# in the repo it would replace the project's, in the project every backlog
+# filter would fail and the read would print nothing), and the
 # project's "workspace" too (it cannot locate itself). Arrays are replaced
 # whole; a repo "key": null unsets a project key (// empty below).
 _WF_MERGE='($p[0] // {}) as $P | ($r[0] // {}) as $R
-| if $hasp then ($P | del(.workspace)) * ($R | del(.tech_debt_log)
+| if $hasp then ($P | del(.workspace)
+                 | if has("backlog") and (.backlog | type) != "object" then del(.backlog) else . end)
+               * ($R | del(.tech_debt_log)
                  | if (.backlog | type) == "object" then del(.backlog.files)
                    elif has("backlog") then del(.backlog) else . end)
   else $R end
@@ -1100,6 +1103,9 @@ wf_project_check() {
     [ -n "$keys" ] &&
       printf '\xe2\x9a\xa0 %s in %s %s ignored: %s owns the backlog. Move them there (paths relative to %s).\n' \
         "$keys" "$repo" "$verb" "$file" "$_WF_CFG_ROOT" >&2
+  fi
+  if [ "$(_wf_config_read '$P | has("backlog") and (.backlog | type) != "object"' "$_WF_CFG_USE" /dev/null false)" = true ]; then
+    printf '\xe2\x9a\xa0 "backlog" in %s is not an object, so it is ignored: write {"files": [...]}.\n' "$file" >&2
   fi
   if [ "$(_wf_config_read '$P | has("workspace")' "$_WF_CFG_USE" /dev/null false)" = true ]; then
     printf '\xe2\x9a\xa0 "workspace" in %s is ignored: it locates the project, so it belongs in each repo'\''s config.json.\n' "$file" >&2
