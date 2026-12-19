@@ -305,7 +305,30 @@ eq "curl inside \$( ) asks"               "ask"   "$(guard "$(psh 'r=$(curl -s -
 eq "curl behind an env var asks"          "ask"   "$(guard "$(psh "TOKEN=1 curl -X DELETE https://prod.example.com/x")")"
 eq "WF_PROD_GUARD=off stays quiet"        "allow" "$(WF_PROD_GUARD=off guard "$(pjs "fetch(u,{method:'DELETE'})")")"
 eq "garbage input fails open"             "0"     "$(echo 'not json' | bash "$P" >/dev/null 2>&1; echo $?)"
-rm -rf "$PH" "$EMPTYH" "$PROJ"
+# project.json: the union of every copy on disk, with no per-ticket choice.
+PJG="$(cd "$(mktemp -d)" && pwd -P)"; git -C "$PJG" init -q -b main .
+git -C "$PJG" -c user.email=t@t.t -c user.name=t commit -q --allow-empty -m base
+mkdir -p "$PJG/.claude/workflow"; echo '{"prod_hosts":["main\\.shop\\.test"]}' > "$PJG/.claude/workflow/project.json"
+git -C "$PJG" worktree add -q -b PG-1-x "$PJG-wt" HEAD; mkdir -p "$PJG-wt/.claude/workflow"
+echo '{"prod_hosts":["branch\\.shop\\.test"]}' > "$PJG-wt/.claude/workflow/project.json"
+eq "a host in the main checkout's project.json asks there"  "ask"   "$(guard "$(psh "curl -X PUT https://main.shop.test/x" "$PJG")" "$EMPTYH")"
+eq "and from a worktree"                                   "ask"   "$(guard "$(psh "curl -X PUT https://main.shop.test/x" "$PJG-wt")" "$EMPTYH")"
+eq "a host only in the worktree's copy asks there"         "ask"   "$(guard "$(psh "curl -X PUT https://branch.shop.test/x" "$PJG-wt")" "$EMPTYH")"
+eq "but not from the main checkout"                        "allow" "$(guard "$(psh "curl -X PUT https://branch.shop.test/x" "$PJG")" "$EMPTYH")"
+echo '{"prod_hosts":["main\\.shop\\.test"]}' > "$PJG/.claude/workflow/config.json"
+echo '{ broken' > "$PJG/.claude/workflow/project.json"
+eq "a broken project.json leaves config.json's hosts guarded" "ask" "$(guard "$(psh "curl -X PUT https://main.shop.test/x" "$PJG")" "$EMPTYH")"
+eq "and the global ones"                                   "ask"   "$(guard "$(psh "curl -X DELETE https://prod.example.com/x" "$PJG")")"
+echo '{"prod_hosts":["(bad"]}' > "$PJG/.claude/workflow/project.json"
+eq "an invalid host regex does not unguard the others"     "ask"   "$(guard "$(psh "curl -X PUT https://main.shop.test/x" "$PJG")" "$EMPTYH")"
+mkdir -p "$PJG/.claude/workflow/PG-1"; echo '{"project_config":"branch"}' > "$PJG/.claude/workflow/PG-1/state.json"
+echo '{"ticket_pattern":"MAIN-[0-9]+"}' > "$PJG/.claude/workflow/project.json"
+echo '{"ticket_pattern":"BR-[0-9]+"}' > "$PJG-wt/.claude/workflow/project.json"
+eq "config-main ignores the ticket's choice of copy" "MAIN-[0-9]+" "$(cd "$PJG-wt" && bash "$S/wf-lib.sh" config-main .ticket_pattern)"
+eq "project-files lists both copies" "$PJG/.claude/workflow/project.json
+$PJG-wt/.claude/workflow/project.json" "$(cd "$PJG-wt" && bash "$S/wf-lib.sh" project-files)"
+git -C "$PJG" worktree remove --force "$PJG-wt"
+rm -rf "$PH" "$EMPTYH" "$PROJ" "$PJG"
 
 echo "═══ model selection ═══"
 # The gate section deliberately left a corrupt state behind; restore it so
@@ -1235,6 +1258,219 @@ eq  "a registry with no Path column exits 3" "3" "$RC"
 has "and says why" "no Path column" "$OUT"
 git worktree remove --force "$RW/deep/er/wt"
 cd /; rm -rf "$RW"
+
+echo "═══ project config ═══"
+PJ="$(mktemp -d)"; cd "$PJ" || exit 1; PJ="$(pwd -P)"
+L="$S/wf-lib.sh"
+mkrepo() {  # <dir>: a repo with one commit, on main
+  mkdir -p "$1/.claude/workflow" && git -C "$1" init -q -b main && git -C "$1" config user.email t@t.t &&
+    git -C "$1" config user.name t && echo x > "$1/a" && git -C "$1" add a && git -C "$1" commit -qm base
+}
+setcfg() { printf '%s\n' "$2" > "$1/.claude/workflow/config.json"; }
+setprj() { printf '%s\n' "$2" > "$1/.claude/workflow/project.json"; }
+
+# A single-repo project: the project root is the repo's main checkout.
+R="$PJ/single"; mkrepo "$R"; cd "$R" || exit 1
+setcfg "$R" '{"base_branch":"main"}'
+eq  "no project.json: the repo's config is read" "main" "$(bash "$L" config .base_branch)"
+OUT="$(bash "$L" project-check 2>&1)"; RC=$?
+has "no project.json: one line naming the guide" "no project.json at $R/.claude/workflow/: .*guides/documentation.md" "$OUT"
+has "and project_status=none" "project_status=none" "$OUT"
+eq  "and exit 0" "0" "$RC"
+mkdir -p .claude/workflow/PC-1; echo '{}' > .claude/workflow/PC-1/state.json
+eq  "context gives the notice once" "1" "$(bash "$L" context PC-1 2>&1 | grep -c 'no project.json at')"
+mkdir -p docs; echo "# D" > docs/debt.md; echo "# B" > docs/b.md
+setcfg "$R" '{"base_branch":"main","tech_debt_log":"docs/debt.md","backlog":{"files":["docs/b.md"]}}'
+eq  "no project: the repo's backlog keys still count" "$R/docs/b.md	config	
+$R/docs/debt.md	tech_debt_log	" "$(bash "$L" backlog-files)"
+eq  "and config reads tech_debt_log" "docs/debt.md" "$(bash "$L" config .tech_debt_log)"
+rm -rf docs
+
+setcfg "$R" '{"base_branch":"main","tracker":{"transitions":{"start":"Z"}}}'
+setprj "$R" '{"tracker":{"kind":"jira","transitions":{"start":"A","review":"B"}},"language":"es"}'
+eq  "merge: the repo overrides a leaf" "Z" "$(bash "$L" config .tracker.transitions.start)"
+eq  "merge: the project's sibling leaf stays" "B" "$(bash "$L" config .tracker.transitions.review)"
+eq  "merge: and so does the rest of the object" "jira" "$(bash "$L" config .tracker.kind)"
+eq  "merge: a key only the project sets" "es" "$(bash "$L" language)"
+has "project_status=ok" "project_status=ok" "$(bash "$L" project-check 2>/dev/null)"
+setcfg "$R" '{"base_branch":"main","language":null}'
+eq  "a repo null unsets a project key" "en" "$(bash "$L" language)"
+setcfg "$R" '{"base_branch":"main","checks":{"b":"true","a":"true"}}'
+rm .claude/workflow/project.json
+eq  "a caller's filter keeps its precedence (repo only)" "a
+b" "$(bash "$L" config '.checks // {} | keys[]')"
+setprj "$R" '{"checks":{"c":"true"}}'
+eq  "and merged" "a
+b
+c" "$(bash "$L" config '.checks // {} | keys[]')"
+setprj "$R" '{"language":"es"}'
+setcfg "$R" '{"base_branch":"main"}'
+
+# A worktree at another depth reads the main checkout's copy; one that differs
+# is told, and the ticket can choose it.
+git worktree add -q -b PC-7-wt "$PJ/deep/er/wt" HEAD; WT="$PJ/deep/er/wt"
+eq  "a worktree reads the main checkout's project.json" "es" "$(cd "$WT" && bash "$L" language)"
+mkdir -p "$WT/.claude/workflow"; setprj "$WT" '{"language":"fr"}'
+eq  "a worktree copy that differs: the main checkout's is still read" "es" "$(cd "$WT" && bash "$L" language)"
+OUT="$(cd "$WT" && bash "$L" context 2>&1)"
+has "context says it differs and which one PC-7 uses" "differs from the main checkout's ($R/.claude/workflow/project.json); PC-7 uses the latter" "$OUT"
+has "and gives the command to choose" "wf-lib.sh set-state project_config" "$OUT"
+has "status differs" "project_status=differs" "$OUT"
+(cd "$WT" && bash "$L" set-state project_config '"branch"')
+eq  "chosen: the worktree copy is read" "fr" "$(cd "$WT" && bash "$L" language)"
+OUT="$(cd "$WT" && bash "$L" context 2>&1)"
+has "and context says so" "PC-7 uses this checkout's project.json" "$OUT"
+has "status other" "project_status=other" "$OUT"
+eq  "another ticket in the same repo still reads main's" "es" "$(cd "$WT" && WF_TICKET=PC-8 bash "$L" language)"
+setprj "$WT" '{"language":'
+OUT="$(cd "$WT" && bash "$L" project-check 2>&1)"; RC=$?
+eq  "a chosen copy that is broken: exit 1" "1" "$RC"
+has "named, with the reason" "project.json at $WT/.claude/workflow/project.json cannot be read: " "$OUT"
+eq  "and the repo is read alone" "en" "$(cd "$WT" && bash "$L" language)"
+git worktree add -q -b nothing "$PJ/wt2" HEAD; mkdir -p "$PJ/wt2/.claude/workflow"; setprj "$PJ/wt2" '{"language":"fr"}'
+OUT="$(cd "$PJ/wt2" && bash "$L" project-check 2>&1)"
+has "no ticket: the default is used" "differs from the main checkout's .*; the default is used" "$OUT"
+if printf '%s' "$OUT" | grep -q set-state; then bad "and no set-state command is offered" "none" "$OUT"; else ok "and no set-state command is offered"; fi
+rm .claude/workflow/project.json
+eq  "main has none, the worktree has one: the repo alone" "en" "$(cd "$PJ/wt2" && bash "$L" language)"
+has "and it is told" "differs from the main checkout's, which has none" "$(cd "$PJ/wt2" && bash "$L" project-check 2>&1)"
+
+# The main checkout on a feature branch: the base's committed copy by default.
+R2="$PJ/offbase"; mkrepo "$R2"; cd "$R2" || exit 1
+setprj "$R2" '{"language":"es"}'; git add .claude/workflow/project.json; git commit -qm project
+git checkout -qb PC-9-x; setprj "$R2" '{"language":"de"}'
+eq  "main checkout off base: the base's committed copy is read" "es" "$(bash "$L" language)"
+has "and the difference is told" "differs from main's committed copy (main:.claude/workflow/project.json); PC-9 uses the latter" \
+    "$(bash "$L" project-check 2>&1)"
+GW="$PJ/gitwrap"; mkdir -p "$GW"
+printf '#!/bin/bash\ncase "$*" in *":.claude/workflow/project.json"*) echo x >> "%s/count" ;; esac\nexec "%s" "$@"\n' \
+  "$PJ" "$(command -v git)" > "$GW/git"; chmod +x "$GW/git"
+: > "$PJ/count"; PATH="$GW:$PATH" bash "$L" context >/dev/null 2>&1
+eq  "context locates the project once" "1" "$(wc -l < "$PJ/count" | tr -d ' ')"
+bash "$L" set-state project_config '"branch"'
+eq  "chosen: the working file" "de" "$(bash "$L" language)"
+R3="$PJ/nobase"; mkrepo "$R3"; cd "$R3" || exit 1
+git checkout -qb PC-11-x; setprj "$R3" '{"language":"de"}'
+eq  "off base, and the base has none: the repo alone until chosen" "en" "$(bash "$L" language)"
+has "and it is told" "differs from main's committed copy, which has none" "$(bash "$L" project-check 2>&1)"
+setcfg "$R3" '{"base_branch":"nope"}'
+eq  "a base that does not exist: this checkout's is read" "de" "$(bash "$L" language)"
+has "with a line saying why" "cannot compare project.json with nope: no such ref" "$(bash "$L" project-check 2>&1)"
+
+# Only project.json; then an invalid repo config beside it.
+R6="$PJ/onlyproject"; mkrepo "$R6"; cd "$R6" || exit 1
+setprj "$R6" '{"base_branch":"main","language":"es","checks":{"ok":"true"}}'
+eq  "only project.json: config" "es" "$(bash "$L" config .language)"
+eq  "only project.json: base" "main" "$(bash "$L" base)"
+eq  "only project.json: wf-checks runs its checks" "true" "$(bash "$S/wf-checks.sh" --json | jq -r .passed)"
+setcfg "$R6" '{bad'
+eq  "an invalid repo config.json empties every key, even with a valid project" "" "$(bash "$L" config .language)"
+
+# A workspace that is not git and not Spec Kit.
+W="$PJ/ws"; mkdir -p "$W/docs/backlog" "$W/.claude/workflow"
+echo "# WS" > "$W/docs/backlog.md"; echo "# D" > "$W/docs/debt.md"
+WR="$W/repos/api"; mkrepo "$WR"; cd "$WR" || exit 1
+mkdir -p docs; echo "# mine" > docs/mine.md; echo "# x" > docs/x.md
+setcfg "$WR" '{"workspace":{"path":"../.."},"tech_debt_log":"docs/mine.md","backlog":{"files":["docs/x.md"]}}'
+setprj "$W" '{"tech_debt_log":"docs/debt.md","backlog":{"files":["docs/backlog.md"]}}'
+eq  "the project root is the workspace" "$W" "$(bash "$L" project-root)"
+eq  "backlog keys: the project's, resolved from the project root" "$W/docs/backlog.md	config	
+$W/docs/debt.md	tech_debt_log	" "$(bash "$L" backlog-files)"
+has "a repo that sets them is warned" "tech_debt_log, backlog.files in $WR/.claude/workflow/config.json are ignored: $W/.claude/workflow/project.json owns the backlog" \
+    "$(bash "$L" project-check 2>&1)"
+setprj "$W" '{}'
+rm "$W/docs/backlog.md"; echo "# WS" > "$W/docs/backlog/ws.md"
+eq  "ignored even when the project has none; conventions under the project root" "$W/docs/backlog/ws.md	convention	" \
+    "$(bash "$L" backlog-files)"
+has "and still warned" "are ignored" "$(bash "$L" project-check 2>&1)"
+setcfg "$WR" '{"workspace":{"path":"../.."},"backlog":"x","language":"pt"}'
+eq  "a string backlog in the repo does not break the read" "pt" "$(bash "$L" language)"
+setprj "$W" '{"backlog":{"files":["docs/backlog/ws.md"]}}'
+eq  "nor replaces the project's backlog" "$W/docs/backlog/ws.md	config	" "$(bash "$L" backlog-files)"
+setprj "$W" '{"backlog":"docs/backlog/ws.md"}'
+eq  "a string backlog in the project: ignored, conventions still read" "$W/docs/backlog/ws.md	convention	" "$(bash "$L" backlog-files)"
+has "and warned" '"backlog" in .*project.json is not an object' "$(bash "$L" project-check 2>&1)"
+setprj "$W" '{}'
+OUT="$(bash "$L" project-check 2>&1)"; RC=$?
+eq  "nor project-check" "0" "$RC"
+eq  "a workspace with no Spec Kit and no key is a project root" "workspace=$W (project only: no Spec Kit, no slices)" \
+    "$(bash "$L" workspace-check 2>&1)"
+setcfg "$WR" '{"workspace":{"path":"../..","key":"api"},"language":"pt"}'
+has "with a key it still needs Spec Kit" "names slices, but $W has neither specs/ nor .specify/" "$(bash "$L" workspace-check 2>&1)"
+setcfg "$WR" '{"workspace":{"path":"../.."}}'
+setprj "$W" '{"workspace":{"path":"/elsewhere","key":"zz"},"language":"it"}'
+eq  "workspace in project.json is not read" "" "$(bash "$L" config .workspace.key)"
+eq  "the rest of it is" "it" "$(bash "$L" language)"
+has "and it is warned" '"workspace" in .*project.json is ignored' "$(bash "$L" project-check 2>&1)"
+setcfg "$WR" '{"workspace":{"path":"../.."},"language":"pt"}'
+printf '{"language": ' > "$W/.claude/workflow/project.json"
+OUT="$(bash "$L" project-check 2>&1)"; RC=$?
+eq  "broken project.json: exit 1" "1" "$RC"
+has "named, with the reason" "project.json at $W/.claude/workflow/project.json cannot be read: " "$OUT"
+has "status broken" "project_status=broken" "$OUT"
+has "project= names the broken file" "project=$W/.claude/workflow/project.json" "$OUT"
+eq  "and the repo's config is read alone" "pt" "$(bash "$L" language)"
+echo '[1]' > "$W/.claude/workflow/project.json"
+has "a JSON array is not an object" "cannot be read: not a JSON object" "$(bash "$L" project-check 2>&1)"
+setcfg "$WR" '{"workspace":{"path":"../nowhere"},"language":"pt"}'
+OUT="$(bash "$L" project-check 2>&1)"; RC=$?
+has "workspace.path that does not resolve: loud" "project.json cannot be located: workspace.path does not resolve ($WR/../nowhere)" "$OUT"
+eq  "exit 1" "1" "$RC"
+eq  "and the repo is read alone" "pt" "$(bash "$L" language)"
+
+# A workspace that is a sub-folder of another repo, also through its worktree.
+E="$PJ/enclosing"; mkrepo "$E"; mkdir -p "$E/clients/p"; echo x > "$E/clients/p/k"
+git -C "$E" add -A; git -C "$E" commit -qm p; git -C "$E" worktree add -q -b other "$PJ/enc-wt" HEAD
+SR="$PJ/subrepo"; mkrepo "$SR"; cd "$SR" || exit 1
+setcfg "$SR" "{\"workspace\":{\"path\":\"$E/clients/p\"}}"
+eq  "a workspace that is a sub-folder of a repo stays that sub-folder" "$E/clients/p" "$(bash "$L" project-root)"
+setcfg "$SR" "{\"workspace\":{\"path\":\"$PJ/enc-wt/clients/p\"}}"
+eq  "through a worktree of that repo: its main checkout's sub-folder" "$E/clients/p" "$(bash "$L" project-root)"
+
+# The rule that picks the copy, without storage: every case.
+OUT="$(bash -c '. "$1"; while read -r d o c e1 e2; do [ "$c" = - ] && c=""
+  got="$(_wf_project_pick "$d" "$o" "$c")"; [ "$got" = "$e1 $e2" ] || echo "$d $o ${c:--}: $got, expected $e1 $e2"
+  done' _ "$L" << 'EOF2'
+none none main none -
+none none branch none -
+none none - none -
+none same main none -
+none same branch none -
+none same - none -
+none ok main none differs
+none ok branch other chosen
+none ok - none differs
+none bad main none differs
+none bad branch broken-other chosen
+none bad - none differs
+ok none main default -
+ok none branch default -
+ok none - default -
+ok same main default -
+ok same branch default -
+ok same - default -
+ok ok main default differs
+ok ok branch other chosen
+ok ok - default differs
+ok bad main default differs
+ok bad branch broken-other chosen
+ok bad - default differs
+bad none main broken-default -
+bad none branch broken-default -
+bad none - broken-default -
+bad same main broken-default -
+bad same branch broken-default -
+bad same - broken-default -
+bad ok main broken-default differs
+bad ok branch other chosen
+bad ok - broken-default differs
+bad bad main broken-default differs
+bad bad branch broken-other chosen
+bad bad - broken-default differs
+EOF2
+)"
+eq  "_wf_project_pick: all 36 cases" "" "$OUT"
+cd /; rm -rf "$PJ"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"

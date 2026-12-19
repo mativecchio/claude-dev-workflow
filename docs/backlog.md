@@ -10,20 +10,9 @@ the wf ticket that works the item, when there is one.
 
 ## Open
 
-### WF-1 — A versioned backlog and a written goal for this repo
-
-**Status:** in progress · **Horizon:** now · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
-**Ticket:** QUICK-20261217-repo-backlog · **Opened:** 2026-12-17
-
-The README states the goal, the user, the signals and what the workflow does not do; this file
-holds the open entries of the improvement log and the tech debt of past plans that still holds;
-`.claude/` is gitignored. Closed when `git status` stops showing `.claude/` and `/wf-board` shows
-these items with no warnings.
-
 ### WF-2 — Documentation per project, and a two-level config
 
-**Status:** ready · **Horizon:** now · **Lane:** product
+**Status:** in progress · **Horizon:** now · **Lane:** product
 **Depends on:** WF-1 · **Needs you:** which folder is Prosite's workspace and whether its backlog is Jira, a file or both; whether match-analyzer's ML decisions stay in its repo; whether `/pm`'s todos.json stays the cross-project list
 **Ticket:** QUICK-20261217-project-docs · **Area:** docs, config · **Opened:** 2026-12-17
 
@@ -50,7 +39,9 @@ user gets one line saying which are new. Severe ones are told at once. MR 1 the 
 delivery to the backlog without duplicates. Evidence: two PadelVision findings lived only in a
 handoff, and one was already FE-9, so a write without a search would have duplicated it. Also
 covers `/wf-quick`, which appends pending E2E specs to `tech_debt_log` in free form
-(`commands/wf-quick.md:178`): it should write a common-format entry through the same path.
+(`commands/wf-quick.md:178`): it should write a common-format entry through the same path. Its
+command points to `guides/documentation.md` (where documents go), as every command that creates a
+document does after WF-2.
 
 ### WF-4 — Review the fix increment without being asked
 
@@ -364,3 +355,4 @@ Log entries and tech debt with no id, and why:
 
 | Item | Closed | Commit |
 |---|---|---|
+| WF-1 — A versioned backlog and a written goal for this repo | 2026-12-17 | PR #13 |

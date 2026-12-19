@@ -39,6 +39,17 @@ echo '{"ticket_pattern":"ZZ-[0-9]+"}' > "$WF_HOME/config.json"
 eq "the global ticket_pattern applies"      ""      "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
 mkdir -p "$SB/app/.claude/workflow"; echo '{"ticket_pattern":"MA-[0-9]+"}' > "$SB/app/.claude/workflow/config.json"
 eq "the project's pattern wins"             "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+# The same key in project.json, and a branch copy that a ticket chose: the
+# status line reads the main checkout's, as wf-lib.sh resolves the ticket.
+mv "$SB/app/.claude/workflow/config.json" "$SB/app/.claude/workflow/config.json.off"
+echo '{"ticket_pattern":"MA-[0-9]+"}' > "$SB/app/.claude/workflow/project.json"
+eq "a ticket_pattern only in project.json applies" "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+mkdir -p "$SB/.worktrees/ma-12/app/.claude/workflow" "$SB/app/.claude/workflow/MA-12"
+echo '{"ticket_pattern":"ZZ-[0-9]+"}' > "$SB/.worktrees/ma-12/app/.claude/workflow/project.json"
+echo '{"project_config":"branch"}' > "$SB/app/.claude/workflow/MA-12/state.json"
+eq "a branch copy the ticket chose does not change it" "MA-12" "$(bash "$S" ticket "$SB/.worktrees/ma-12/app")"
+rm -rf "$SB/.worktrees/ma-12/app/.claude" "$SB/app/.claude/workflow/MA-12" "$SB/app/.claude/workflow/project.json"
+mv "$SB/app/.claude/workflow/config.json.off" "$SB/app/.claude/workflow/config.json"
 rm -f "$WF_HOME/config.json"
 # A repo of a workspace on a feature branch: the slice ticket.
 git init -q -b develop "$SB/fe"
@@ -172,6 +183,16 @@ eq  "observe only records" "" "$(WF_SESSION_GUARD=observe edit g1 "$SB/app" "$SB
 eq  "off does nothing" "" "$(WF_SESSION_GUARD=off edit g1 "$SB/app" "$SB/.worktrees/plain/d.ts")"
 eq  "no session id: silent" "" "$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$SB/.worktrees/plain/d.ts" | hook)"
 eq  "garbage input: silent, exit 0" "0" "$(printf 'nope' | hook >/dev/null 2>&1; echo $?)"
+# The guard reads ticket_pattern from both config levels, as the status line does.
+echo '{"ticket_pattern":"ZZ-[0-9]+"}' > "$WF_HOME/config.json"
+mv "$SB/app/.claude/workflow/config.json" "$SB/app/.claude/workflow/config.json.off"
+echo '{"ticket_pattern":"MA-[0-9]+"}' > "$SB/app/.claude/workflow/project.json"
+git -C "$SB/app" worktree add -q -b ma-77-y "$SB/.worktrees/ma-77/app"   # no ticket records it
+edit g5 "$SB/app" "$SB/.worktrees/ma-77/app/z.ts" >/dev/null
+eq  "the guard binds with a ticket_pattern only in project.json" "MA-77" "$(jq -r .ticket "$WF_HOME/session-tickets/g5.json" 2>/dev/null)"
+git -C "$SB/app" worktree remove --force "$SB/.worktrees/ma-77/app"
+rm -f "$WF_HOME/config.json" "$SB/app/.claude/workflow/project.json"
+mv "$SB/app/.claude/workflow/config.json.off" "$SB/app/.claude/workflow/config.json"
 
 echo "═══ session title ═══"
 prompt() { printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"hi"}' "$1" "$SB" | hook; }

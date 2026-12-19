@@ -66,7 +66,9 @@ LIB="$(dirname "$0")/../scripts/wf-lib.sh"
 . "$LIB" || exit 0
 
 WROOT="$(wf_workflow_root)"
-[ -f "$WROOT/state.json" ] || [ -f "$WROOT/config.json" ] || exit 0   # project without a workflow
+[ -f "$WROOT/state.json" ] || [ -f "$WROOT/config.json" ] || [ -f "$WROOT/project.json" ] ||
+  exit 0   # project without a workflow
+wf_config_prime
 
 TICKET="$(wf_ticket 2>/dev/null)" || exit 0
 [ -n "$TICKET" ] || exit 0

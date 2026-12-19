@@ -32,6 +32,10 @@
 # Production hosts: extended regexes matched against the command, from
 #   - "prod_hosts" in the project's .claude/workflow/config.json (the git root
 #     of the hook's cwd),
+#   - "prod_hosts" in every on-disk copy of the project's project.json
+#     (wf-lib.sh project-files: the main checkout's and this checkout's, with no
+#     per-ticket choice, so the union can only be stricter; a broken copy drops
+#     its own hosts, fail-open as an invalid config.json),
 #   - "prod_hosts" in ~/.claude/workflow/config.json, for hosts that must be
 #     guarded from any checkout (worktrees have no project config),
 #   - WF_PROD_HOSTS, one more regex.
@@ -48,13 +52,29 @@ TOOL="$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)" || exit
 
 CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)"
 ROOT="$( [ -n "$CWD" ] && git -C "$CWD" rev-parse --show-toplevel 2>/dev/null )"
+LIB="$(cd "$(dirname "$0")/../scripts" 2>/dev/null && pwd)/wf-lib.sh"
+project_files() {
+  [ -n "$ROOT" ] && [ -f "$LIB" ] && (cd "$ROOT" 2>/dev/null && bash "$LIB" project-files 2>/dev/null)
+}
 prod_hosts() {
-  for f in "${ROOT:+$ROOT/.claude/workflow/config.json}" "$HOME/.claude/workflow/config.json"; do
-    [ -n "$f" ] && [ -f "$f" ] && jq -r '(.prod_hosts // [])[]' "$f" 2>/dev/null
-  done
+  local f h
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -f "$f" ] && jq -r '(.prod_hosts // [])[] | strings' "$f" 2>/dev/null
+  done <<EOF
+${ROOT:+$ROOT/.claude/workflow/config.json}
+$HOME/.claude/workflow/config.json
+$(project_files)
+EOF
   [ -n "${WF_PROD_HOSTS:-}" ] && printf '%s\n' "$WF_PROD_HOSTS"
 }
-PROD_HOSTS="$(prod_hosts | grep -v '^$' | paste -sd'|' -)"
+valid_hosts() {  # one invalid regex would break the joined pattern for every host
+  local h rc
+  while IFS= read -r h; do
+    [ -n "$h" ] || continue
+    printf '' | grep -Eq -- "$h" 2>/dev/null; rc=$?
+    [ "$rc" -le 1 ] && printf '%s\n' "$h"
+  done
+}
 WRITE_METHODS='DELETE|PUT|PATCH|POST'
 
 ask() {
@@ -86,7 +106,6 @@ case "$TOOL" in
   Bash)
     CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)" || exit 0
     [ -z "$CMD" ] && exit 0
-    [ -z "$PROD_HOSTS" ] && exit 0
     # Only an HTTP client in command position counts: at the start of a line or
     # after ; & | ( or $(, optionally behind env assignments or sudo. A curl that
     # only appears inside a string (an echo, a test fixture, a heredoc of JSON)
@@ -94,6 +113,9 @@ case "$TOOL" in
     CALLS="$(printf '%s\n' "$CMD" | tr ';&|(' '\n\n\n\n' \
       | grep -E '^[[:space:]]*\$?[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(sudo[[:space:]]+)?(curl|wget|http|https|xh)([[:space:]]|$)')"
     [ -z "$CALLS" ] && exit 0
+    # Read only now: every other tool call pays nothing for the hosts.
+    PROD_HOSTS="$(prod_hosts | valid_hosts | paste -sd'|' -)"
+    [ -z "$PROD_HOSTS" ] && exit 0
     printf '%s\n' "$CALLS" | while IFS= read -r call; do
       printf '%s' "$call" | grep -Eiq "$PROD_HOSTS" || continue
       if printf '%s' "$call" | grep -Eiq \

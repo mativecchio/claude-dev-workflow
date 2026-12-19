@@ -113,7 +113,8 @@ from the config.
 
 ## Config
 
-In each repo's `.claude/workflow/config.json`, all optional:
+In the project config, `.claude/workflow/project.json` at the project root, all optional; in a
+project without one, in each repo's `.claude/workflow/config.json` (`guides/documentation.md`):
 
 ```json
 "backlog": {
@@ -123,12 +124,15 @@ In each repo's `.claude/workflow/config.json`, all optional:
 ```
 
 - `files`: a path, or a list of paths or `{ "path", "lane" }` (a default lane for the file's items). A path is absolute,
-  `~/…`, or relative to the repo's main checkout, like `workspace.path`, so a worktree reads the
-  same files. `wf-lib.sh backlog-files` prints what a repo resolves.
+  `~/…`, or relative to the project root (to the repo's main checkout when there is no
+  `project.json`), so a worktree reads the same files. `wf-lib.sh backlog-files` prints what a
+  repo resolves.
+- With a `project.json`, `files` and `tech_debt_log` are read from it alone: a repo's copies are
+  ignored, and `wf-lib.sh project-check` says so and where to move them.
 - `tech_debt_log` is read as one more backlog file when it exists, beside the usual places.
   `/wf-init` proposes it for any repo with `docs/`.
 - Unless `files` is set, the board also looks in `docs/backlog/*.md`, `docs/backlog.md`, `docs/BACKLOG.md`
-  and `BACKLOG.md`.
+  and `BACKLOG.md`, under the project root.
 - `lanes`: lane → % of time, read from the project root's config. A sum other than 100 is a
   warning.
 
@@ -175,7 +179,7 @@ entry or file stays where the rule puts it.
 | `unknown_format` | A backlog file with items in neither format | Rewrite it in the common format, or drop it from `backlog.files` |
 | `missing` | A file `backlog.files` lists does not exist | Fix the path |
 | `unreadable` | A backlog file that cannot be read | Fix its permissions |
-| `bad_config` | A repo's `config.json` is not valid JSON | Fix it; the repo is read with defaults |
+| `bad_config` | A repo's `config.json` is not valid JSON, or the project's `project.json` cannot be read | Fix it; the repo is read with defaults, or with its own config alone |
 | `bad_state` | A ticket's `state.json` is not valid JSON | Fix it; the ticket is skipped |
 | `repo_missing` | A registry or `related_projects` path that does not exist | Fix the path |
 | `workspace_missing` | `workspace.path` does not exist | Fix it; the repo is its own board meanwhile |
