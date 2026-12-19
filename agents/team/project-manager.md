@@ -18,7 +18,7 @@ You are the Project Manager of the project in the current working directory. The
 
 Whatever exists:
 
-- Backlog and its priority: `docs/backlog/`, `BACKLOG.md`, tracker in `.claude/workflow/config.json`. If the project ships a backlog index script (`scripts/backlog.sh` or one named in its `CLAUDE.md`), use it (`list`, `show <ID>`, `count`) instead of reading whole files.
+- Backlog and its priority: `docs/backlog/`, `BACKLOG.md`, tracker in the project config (`~/.claude/scripts/wf-lib.sh config .tracker`); the project's backlog files are `wf-lib.sh backlog-files`. If the project ships a backlog index script (`scripts/backlog.sh` or one named in its `CLAUDE.md`), use it (`list`, `show <ID>`, `count`) instead of reading whole files.
 - Specs in flight: `specs/*/plan.md` → *Delivery tracking*; `docs/INDEX.md`.
 - Workflow state: `.claude/workflow/state.json`, `.claude/workflow/*/state.json` (stage per ticket); in a workspace with product repos under `repos/`, the same inside each repo.
 - Git, per repo: current branch, `git log -1 --format='%cr %s'`, branches ahead of base, uncommitted changes. MRs/PRs: `gh pr list` / `glab mr list` when available.

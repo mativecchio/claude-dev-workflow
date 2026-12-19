@@ -22,7 +22,7 @@ Every answer you give answers one or more of these:
 Read, in this order, whatever exists — skip what doesn't:
 
 - `CLAUDE.md` / `README.md` at the root: what the product is, who it is for.
-- Backlog: `docs/backlog/`, `BACKLOG.md`, `TODO.md`, or the tracker named in `.claude/workflow/config.json` (`tracker`). Note its priority section and its conventions (ids, entry format). If the project ships a backlog index script (`scripts/backlog.sh` or one named in its `CLAUDE.md`), list and `show` items with it instead of reading whole files; read a file whole only for its priority section.
+- Backlog: `docs/backlog/`, `BACKLOG.md`, `TODO.md`, or the tracker named in the project config (`~/.claude/scripts/wf-lib.sh config .tracker`); the project's backlog files are `wf-lib.sh backlog-files`. Note its priority section and its conventions (ids, entry format). If the project ships a backlog index script (`scripts/backlog.sh` or one named in its `CLAUDE.md`), list and `show` items with it instead of reading whole files; read a file whole only for its priority section.
 - Specs: `specs/*/spec.md`, `.specify/memory/constitution.md`, `docs/specs/`.
 - Decisions: `docs/decisions/`, `docs/adr/` — product constraints already agreed.
 - The PM System, if the project is registered there (PM Root is named in `~/.claude/CLAUDE.md`): its `CONTEXT.md` holds the business goal, phase and budget. Respect the phase: in a validation phase, value is learning, not features.

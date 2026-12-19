@@ -27,7 +27,7 @@ Read `{workflowDir}/plan.md`. If it doesn't exist, tell the user to run `/wf-ana
 
 Also read:
 - `{workflowDir}/refinement-summary.md` → acceptance criteria and DoD
-- `.claude/workflow/config.json` → stack and project context
+- The project config (`~/.claude/scripts/wf-lib.sh config`, both levels merged) → stack and project context
 
 ## Step 2 — Launch the verification Agent
 
@@ -39,7 +39,7 @@ Use the **Agent tool** with the following prompt:
 Agent(model: "<value from wf-lib>", prompt: ...)
 ```
 
-Without it the agent inherits the session's model, which makes this stage's output depend on an unrelated setting rather than on a decision. The default is `opus`: this stage carries judgment the rest of the cycle rests on. A project can override it with a `models` block in `config.json`.
+Without it the agent inherits the session's model, which makes this stage's output depend on an unrelated setting rather than on a decision. The default is `opus`: this stage carries judgment the rest of the cycle rests on. A project can override it with a `models` block in the project config (`project.json` or the repo's `config.json`).
 
 
 ---

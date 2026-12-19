@@ -33,10 +33,13 @@ facilitate; the product-owner shapes; wf delivers.
 The discovery folder holds proposals that are not decided yet; the backlog only holds what the
 product-owner accepted. Resolve it in this order:
 
-1. `discovery_dir` in `.claude/workflow/config.json`, relative to the project root.
+1. `discovery_dir` from `~/.claude/scripts/wf-lib.sh config .discovery_dir` (both config levels),
+   relative to the project root (`~/.claude/scripts/wf-lib.sh project-root`).
 2. In a repo that belongs to a workspace (`workspace.path` in its config): `<workspace>/docs/discovery/`.
 3. At a workspace root (`.specify/` and `repos/` present): `docs/discovery/`.
 4. Otherwise `docs/discovery/` at the project root.
+
+Discovery is a project document, never a repo's (`~/.claude/workflow/guides/documentation.md`).
 
 Proposal file: `<dir>/YYYY-MM-DD-<area>-<topic-slug>.md`; screenshots under `<dir>/assets/<same name>/`.
 Create the folder if missing. If a proposal on the same topic exists, tell the user and ask whether to

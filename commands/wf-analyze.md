@@ -22,7 +22,7 @@ If `context` fails, neither the branch nor any ticket's state names the ticket: 
 
 Read the following files (they'll be part of the Agent's prompt):
 - `{workflowDir}/refinement-summary.md` → objective and DoD
-- `.claude/workflow/config.json` → stack, related projects, DoD
+- The project config (`~/.claude/scripts/wf-lib.sh config`, both levels merged) → stack, related projects, DoD
 - `CLAUDE.md` or `README.md` → project summary
 - The project's top-level structure (a quick `ls`)
 - `~/.claude/workflow/guides/responsibilities.md` → the design checks `R1`–`R7` the plan is built
@@ -45,7 +45,7 @@ Use the **Agent tool** with the following prompt (interpolating the context you 
 Agent(model: "<value from wf-lib>", prompt: ...)
 ```
 
-Without it the agent inherits the session's model, which makes this stage's output depend on an unrelated setting rather than on a decision. The default is `opus`: this stage carries judgment the rest of the cycle rests on. A project can override it with a `models` block in `config.json`.
+Without it the agent inherits the session's model, which makes this stage's output depend on an unrelated setting rather than on a decision. The default is `opus`: this stage carries judgment the rest of the cycle rests on. A project can override it with a `models` block in the project config (`project.json` or the repo's `config.json`).
 
 
 ---

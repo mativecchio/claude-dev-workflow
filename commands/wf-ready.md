@@ -22,7 +22,8 @@ of the config; if `style` is set, follow it.
 Two places, merged key by key, the project's winning:
 
 1. `~/.claude/workflow/ready.json` — personal, every project.
-2. `ready` in the project's `.claude/workflow/config.json` — when one team works differently.
+2. `ready` in the project config (`~/.claude/scripts/wf-lib.sh config .ready`: `project.json` and
+   the repo's `config.json` merged) — when one team works differently.
 
 ```json
 {

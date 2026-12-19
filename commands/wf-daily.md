@@ -32,7 +32,9 @@ When `$ARGUMENTS` has text, record it and stop.
    A decision says what was chosen, over what and why in a few words, and ends with
    `needs the team` when the user wants the team to weigh in:
    `BC-1903: the voucher recipients come from the payment methods, not a new endpoint, needs the team`.
-3. `~/.claude/scripts/wf-daily.sh note <kind> "<line>"` and confirm in one line.
+3. `~/.claude/scripts/wf-daily.sh note <kind> "<line>"` and confirm in one line. A `decision` that
+   binds the project beyond the stand-up is also written where `~/.claude/workflow/guides/documentation.md`
+   says (the project's decisions, in its workspace); the note only tells the team.
 4. For `show`, the capture is a file: `~/.claude/scripts/wf-daily.sh show <file> "<line>"`, where the
    line says, for someone who does not follow the ticket, where in the product it is, what is on
    screen and what changed from before:

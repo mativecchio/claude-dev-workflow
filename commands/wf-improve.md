@@ -32,7 +32,9 @@ Determine which category the reported problem belongs to:
 
 ### Step 3 — Append to the log
 
-Create or append to `.claude/workflow/improvement-log.md`:
+Create or append to `.claude/workflow/improvement-log.md`. Until the project has a findings inbox
+(WF-3) this log is it; an observation that becomes a task leaves it for the project's backlog,
+as `~/.claude/workflow/guides/documentation.md` says.
 
 ```markdown
 ---

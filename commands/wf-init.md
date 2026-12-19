@@ -89,6 +89,42 @@ feature branch `NNN-name` resolves to the slice ticket `NNN-<key>`, and `/wf-ref
 slice instead of from scratch. The sibling repos of the registry also go into `related_projects`.
 After writing, `wf-lib.sh workspace-check` must print `workspace=… key=…`.
 
+A workspace that is not Spec Kit (no `specs/`, no `.specify/`) is still a project root: propose
+`"workspace": {"path": …}` with no `key`, and `workspace-check` prints `(project only: no Spec Kit,
+no slices)`.
+
+### Step 3c — The project config
+
+Documents and the shared config live per project, never per repo
+(`~/.claude/workflow/guides/documentation.md`). Find where this repo's project config goes:
+
+```bash
+~/.claude/scripts/wf-lib.sh project-root
+~/.claude/scripts/wf-lib.sh project-check
+```
+
+When `project-check` reports `project_status=none`, offer to create
+`<project root>/.claude/workflow/project.json` with the **shared keys** that Step 5 would otherwise
+put in this repo's `config.json`: `tracker`, `ticket_pattern`, `branch_pattern`,
+`branch_pattern_no_key`, `language`, `models`, `ready`, `review_criteria`, `quick`, `mr_size`,
+`backlog`, `tech_debt_log`, `discovery_dir`, `prod_hosts` (the guide's table). Only keys with a
+value. In a single-repo project (the project root is this repo) the repo keys may go there too, and
+`config.json` is then only for local overrides; ask which the user prefers.
+
+- `backlog.files` and `tech_debt_log` are written relative to the project root, and are never
+  written to `config.json` once a `project.json` exists: the repo's copies would be ignored.
+- Before writing, `git -C <project root> check-ignore .claude/workflow/project.json`: when it is
+  ignored, offer the negation for that repo's `.gitignore` (`!/.claude/workflow/project.json`,
+  after a `/.claude/workflow/*` line; a bare `.claude/` must become `/.claude/*` plus
+  `!/.claude/workflow/` first, since git cannot re-include a file inside an ignored folder).
+- Write it to a temporary file in the same folder and move it into place, so a reader never sees
+  half a file.
+- In a workspace that is another repo, write the file there and tell the user to commit it from a
+  session in the workspace: committing another repo's file from this session crosses the
+  one-session-per-ticket guard.
+- When `project-check` reports `ok` or `differs`, show the shared keys this repo's config still sets
+  that the project already has, and offer to remove them from `config.json`.
+
 ## Step 4 — Detect structure and patterns
 
 Scan the top-level structure to see whether there's:
@@ -204,7 +240,9 @@ If the user confirms (or adjusts):
    `~/.claude/workflow/templates/backlog.md`, so `/wf-board` has somewhere to read from. On yes, copy
    it and replace its title with the project's name. Both are usual places, so the config needs no
    `backlog` key for it. Never overwrite an existing file.
-3. Write `.claude/workflow/config.json`
+3. Write `.claude/workflow/config.json` (without the keys that went to `project.json` in Step 3c),
+   and `project.json` if the user accepted it there. Then run
+   `~/.claude/scripts/wf-lib.sh project-check`: it must not warn.
 4. Create an empty `.claude/workflow/improvement-log.md`:
 ```markdown
 # Improvement Log
@@ -253,5 +291,6 @@ Ready to use. Start with /wf when you have a task.
 
 ## Note if a config already exists
 
-If `.claude/workflow/config.json` already exists, show the current contents and ask:
+If `.claude/workflow/config.json` or the project's `project.json` already exists, show the current
+contents of each (`wf-lib.sh config` shows both merged) and ask:
 **"A config already exists. Update it with what I detected, or leave it as-is?"**

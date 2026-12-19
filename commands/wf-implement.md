@@ -81,7 +81,7 @@ This is what makes the whole approach checkable rather than believed. The claim 
 Read:
 - `{workflowDir}/plan.md` → what to change and in what order
 - `{workflowDir}/review-findings.md` → required adjustments to the plan
-- `.claude/workflow/config.json` → DoD and stack
+- The project config (`~/.claude/scripts/wf-lib.sh config`, both levels merged) → DoD and stack
 - `~/.claude/workflow/guides/responsibilities.md` → the checks `R1`–`R7` the plan's
   *Responsibilities* section was built with
 
@@ -137,7 +137,7 @@ Ask: "Shall I continue?" — only if the user configured detailed checkpoints or
   (`flock`, a pid plus its start time, an atomic rename); the user decides.
 
 **After each group, measure the MR:** `~/.claude/scripts/wf-diff.sh --size`. Exit `3` means the
-branch is already over the size a reviewer can hold (`mr_size` in `config.json`, 400 production
+branch is already over the size a reviewer can hold (`mr_size` in the project config, 400 production
 lines and 10 production files by default; tests, fixtures and translations do not count). It is
 a warning, not a stop: before the next group, tell the user the `weight_prod` and `files_prod`
 lines, the groups still pending, and where the MR could be cut (a group that can ship on its own,

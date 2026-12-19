@@ -17,7 +17,8 @@ If `context` fails, ask for the ticket and write `.claude/workflow/state.json` b
 **Exception — reviewing someone else's MR.** When the MR's ticket has no workflow directory in this
 repo (a teammate's MR, a ticket this machine never worked on), do not write `state.json`: it would
 replace the active ticket of whoever is working in this checkout. Take the ticket from the MR title,
-skip `enter-stage` and Step 5, and carry on. `lang` then comes from `.claude/workflow/config.json`.
+skip `enter-stage` and Step 5, and carry on. `lang` then comes from `~/.claude/scripts/wf-lib.sh language` (both config levels), and
+`~/.claude/scripts/wf-lib.sh project-check` is run for its warnings, since `context` was not.
 
 **Language:** address the user in the language reported as `lang` by `context` (`en` by default). Everything written to a file — the review, plan.md, code — is always in English.
 
@@ -239,7 +240,7 @@ Read:
   and work that belongs to another repo's slice is a finding
 - `{workflowDir}/quick.md`, for a `/wf-quick` ticket → its *Root cause*, *Fix* and *Expected behaviour* stand in for the plan and the acceptance criteria
 - `CLAUDE.md` or `README.md` → stack and conventions
-- `.claude/workflow/config.json` → the project's stack
+- The project config (`~/.claude/scripts/wf-lib.sh config`, both levels merged) → the project's stack
 - `~/.claude/workflow/guides/responsibilities.md` → the design checks `R1`–`R7` the Agent applies to
   every new or grown file (Step 3, section 2a), whether or not the repo writes them down
 - `~/.claude/workflow/guides/checks.md` → the catalogue of checks picked by the surfaces the diff
@@ -421,7 +422,7 @@ Use the **Agent tool** with the following prompt:
 Agent(model: "<value from wf-lib>", prompt: ...)
 ```
 
-Without it the agent inherits the session's model, which makes this stage's output depend on an unrelated setting rather than on a decision. The default is `opus`: this stage carries judgment the rest of the cycle rests on. A project can override it with a `models` block in `config.json`.
+Without it the agent inherits the session's model, which makes this stage's output depend on an unrelated setting rather than on a decision. The default is `opus`: this stage carries judgment the rest of the cycle rests on. A project can override it with a `models` block in the project config (`project.json` or the repo's `config.json`).
 
 
 ---
