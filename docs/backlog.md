@@ -10,22 +10,6 @@ the wf ticket that works the item, when there is one.
 
 ## Open
 
-### WF-2 — Documentation per project, and a two-level config
-
-**Status:** in progress · **Horizon:** now · **Lane:** product
-**Depends on:** WF-1 · **Needs you:** which folder is Prosite's workspace and whether its backlog is Jira, a file or both; whether match-analyzer's ML decisions stay in its repo; whether `/pm`'s todos.json stays the cross-project list
-**Ticket:** QUICK-20261217-project-docs · **Area:** docs, config · **Opened:** 2026-12-17
-
-Decided with the user on 2026-12-17: documents are organized per project, never per repo. Every
-project has a workspace (claude-workflow's is this repo); it holds the backlog, specs, decisions,
-discovery, product vision, the shared config and the single findings inbox. A repo holds only what
-changes in the same commit as its code. Work: a guide with the rule and a "where does this go" test
-that every command creating a document points to; a project-level config inherited by each repo's
-config, which can override a key, so the backlog path is read from the project, never from the
-checked-out branch (log entry of 2026-12-07: padelvision's repos already drift); `docs/architecture.md`
-*Workspaces* and *related_projects* updated. Full track. Moving PadelVision's and Prosite's
-documents is done from their own sessions, once this merges.
-
 ### WF-3 — Findings inbox: no finding lost
 
 **Status:** blocked · **Horizon:** next · **Lane:** product
@@ -356,3 +340,4 @@ Log entries and tech debt with no id, and why:
 | Item | Closed | Commit |
 |---|---|---|
 | WF-1 — A versioned backlog and a written goal for this repo | 2026-12-17 | PR #13 |
+| WF-2 — Documentation per project, and a two-level config | 2026-12-19 | PRs #14, #15 |
