@@ -57,7 +57,7 @@ wr_fold() {  # <repo> <branch>
     def items: map(select(type == "object" and (.severity | type) == "string"
                           and (.summary | type) == "string"));
     # A line of the wrong shape (written by hand, or by another version) is skipped.
-    def valid: (.kind | IN("start", "round", "close")) and (.commit | type) == "string"
+    def valid: (.kind == "start" or .kind == "round" or .kind == "close") and (.commit | type) == "string"
       and (.content | type) == "string"
       and all(.findings, .races, .left; . == null or type == "array");
     def add_races($l): reduce ([($l.races // [])[] | strings | norm | select(. != "")] | unique[]) as $r (.;

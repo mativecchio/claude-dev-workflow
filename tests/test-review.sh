@@ -165,6 +165,9 @@ new_repo names
 OUT="$(rv start code-review --race "lock" --race " LOCK " --race "$(printf 'the\nqueue')")"
 eq "one race named twice in a line is not repeated" "fix" "$(get state "$OUT")"
 eq "a newline in a name keeps next readable" "lock, the queue" "$(get known_races "$OUT")"
+new_repo names2
+rv start code-review >/dev/null; edit a.txt fix
+eq "nor in a round" "fix" "$(get state "$(rv round "$(sha)" --important y --race lock --race Lock)")"
 }
 
 t_same_race() {
