@@ -455,7 +455,7 @@ claude-workflow/
 ├── tests/
 │   ├── test-install.sh ← validates install.sh against a sandbox HOME
 │   ├── test-scripts.sh ← validates the scripts and the gate against a temp repo
-│   ├── test-review.sh  ← validates wf-review; runs inside test-scripts.sh, or one section on its own
+│   ├── test-review.sh  ← validates wf-review (`test-review.sh <section>` runs one)
 │   ├── test-events.sh  ← validates wf-event and the 7 wf-stats queries
 │   ├── test-deps.sh    ← validates wf-deps against temp projects and fake package managers
 │   ├── test-board.sh   ← validates wf-board against temp workspaces (runs board_rules_test.py)

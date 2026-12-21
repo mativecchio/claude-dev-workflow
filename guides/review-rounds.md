@@ -12,6 +12,8 @@ After fixing findings of `/wf-mr-review`, `/code-review` (typed or run, with or 
 
 Not for someone else's MR, and not for a review this cycle itself ran. With no ticket there is no
 record: say so and do not start. When `start` refuses (exit 4), show its message and do not start.
+On a branch that names no ticket, `start` needs `WF_TICKET=<ticket>`, and so does every later call
+of the cycle.
 
 ## Before the first fix
 
@@ -43,6 +45,7 @@ race among them. Compare with the `known_races` it prints: the same mechanism ke
    - Minor findings never add a round. Fix the trivial ones in the same commit; the others go to
      `--left` at the end, as does a valid finding the user declines, with the reason.
    - Nothing to fix after all → `close done --left "..."`.
+   - `fix` prints no range: there is nothing to review until a fix is committed.
 2. **Verify** — run the tests of what changed, and the full `wf-checks.sh` before the review of round
    2 and later, since it may be the last. Red → no commit and no review until they pass. If they
    cannot be made to pass, show the error and ask.
@@ -63,7 +66,7 @@ race among them. Compare with the `known_races` it prints: the same mechanism ke
    ~/.claude/scripts/wf-review.sh round <to> --important "..." --minor "..." --race "..."
    ```
    Only findings that hold against the current code; `nit` and `pre_existing` count as minor. None
-   → no option. Use `to` as `next` printed it, not `HEAD`: the user may have committed meanwhile, and
+   → no option. Use `to` as `next` printed it (only `review` prints one), not `HEAD`: the user may have committed meanwhile, and
    those commits belong to the next round. It prints the next `state`.
 
 Two rounds are the default. A third or fourth runs only when the previous one found something
@@ -87,7 +90,8 @@ fix. A redesigned mechanism gets a new `--race` name; a patch the user insists o
 ## The end
 
 On `end`, run the full `wf-checks.sh` if something was committed since its last run, then
-`close done`, with one `--left` per finding not fixed. Show, in this order: the rounds and what each
+`close done`, with one `--left` per finding not fixed: `next` lists every minor finding of the cycle
+as `minor=` lines, so a resumed session knows them too. Show, in this order: the rounds and what each
 fixed, what is left, any round reviewed inline, and any commit not reviewed (`unreviewed`: trivial
 fixes of the last round, or commits the user made during it; they add no round).
 
