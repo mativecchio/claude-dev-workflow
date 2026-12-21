@@ -455,6 +455,9 @@ You are a senior engineer doing a code review of an MR. Your goal is to find rea
     "I'd do it differently" is not a disagreement. Each one goes to *Existing threads* as `disagree`.
   - Agreeing with a comment adds nothing: do not echo it ("+1").
 
+**Locks and races already fixed on this branch** (`known_races`; the user's own ticket only): [`races=` of
+`~/.claude/scripts/wf-review.sh status` with the ticket's branch checked out, or "none on record"]
+
 **Design reference** (from Step 2.2; omit this block if the diff does not change the UI):
 - Source: Design Study / Figma URL(s) with `node-id` / `None` / `[NEEDS DESIGN]` / `Agent-proposed` / Figma not reachable
 - [the Design Study table, or the values extracted from each frame: layout, spacing, typography,
@@ -515,7 +518,10 @@ responsibilities guide:
    ones that take another unit's callbacks. Say which unit they are driving from outside.
 5. **Look for programmatic paths through UI handlers (`R5`)** and copies of an existing piece (`R6`).
 6. **Judge the approach (`R7`).** Name the simpler alternative when there is one, and say which of the
-   other findings, yours or `/code-review`'s, it would remove.
+   other findings, yours or `/code-review`'s, it would remove. A finding in a lock or a race whose
+   earlier fix is in the branch's log, the ledger or `known_races` is never written as another patch:
+   report the mechanism as the root finding and propose a redesign on a standard primitive (`flock`,
+   a pid plus its start time, an atomic rename).
 
 Report each result as a finding with its weight (the guide's *Weight and grouping*). When several
 findings, including `/code-review`'s, come from one design cause, report the cause once and list the
@@ -692,7 +698,13 @@ at all, because no written rule named them. Most of `/code-review`'s findings on
 one design choice, and were listed as unrelated bugs. The user's question was whether the review
 looks at where each function lives at all.
 
+Apply `R7` to `/code-review`'s findings too, since the Agent does not write them: one about a lock or
+a race that was already fixed once is shown as the root finding with a redesign, not as a patch.
+
 If there are 🔴 Critical findings, ask: **"Do you want me to tackle any of these items now with `/wf-implement`?"**
+
+On the user's own MR, whatever gets fixed from this review is then reviewed without being asked:
+follow `~/.claude/workflow/guides/review-rounds.md` (source `mr-review`).
 
 ## Step 5 — Record findings and the MR's weight
 

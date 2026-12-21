@@ -8,6 +8,10 @@
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 S="$REPO/scripts"
 SB="$(mktemp -d)"
+# wf-review.sh has a suite of its own. It shares nothing with this one, so it
+# runs beside it, one section at a time, and is reported at the end.
+RV_LOG="$(mktemp)"
+WF_MAX_WORKERS=1 "$BASH" "$REPO/tests/test-review.sh" > "$RV_LOG" 2>&1 & RV_PID=$!
 PASS=0; FAIL=0
 ok()   { echo "  ✅ $1"; PASS=$((PASS+1)); }
 bad()  { echo "  ❌ $1 — got: '$3', expected: '$2'"; FAIL=$((FAIL+1)); }
@@ -1471,6 +1475,11 @@ EOF2
 )"
 eq  "_wf_project_pick: all 36 cases" "" "$OUT"
 cd /; rm -rf "$PJ"
+
+echo "═══ wf-review (tests/test-review.sh) ═══"
+if wait "$RV_PID"; then ok "$(tail -1 "$RV_LOG" | tr -s ' ' | sed 's/^ //')"
+else grep -E '❌' "$RV_LOG"; bad "tests/test-review.sh" "exit 0" "failures above"; fi
+rm -f "$RV_LOG"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"

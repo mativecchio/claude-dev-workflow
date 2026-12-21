@@ -124,6 +124,10 @@ It's for what a diff can't show: an ordering between effects, state left inconsi
 
 `/wf-mr-review` delegates the generic pass to `/code-review high` (bugs, simplification, reuse, efficiency) and keeps what no generic reviewer can do: contrasting against `plan.md` and the acceptance criteria, contracts with `related_projects` verified against the other repo's actual code, and the repo's written architecture and scaffolding rules (layers, folders, naming, reuse first, ADRs), each finding citing the rule it breaks. In a Spec Kit repo, an MR that only changes specs is reviewed with a spec checklist instead: the Constitution Check against what the plan actually does, agreement between every artefact (the untouched ones too), the plan's claims checked against the real code, one owner per contract, and the other open MRs that touch the same spec or contract.
 
+### Review rounds
+
+What gets fixed after a review is reviewed too, without asking: each round fixes, commits and runs `/code-review` on only what changed since the last reviewed commit. Two rounds by default, up to four while something important keeps turning up. It stops to ask when the same lock or race needs a second fix, when a fix would change what was agreed, or at the fourth round, and asks once at the end for the push and the merge. `wf-review.sh status` shows the record; the rule is in `guides/review-rounds.md`.
+
 ### Debug mode
 
 `/wf-implement` automatically detects when there's a bug or error:
@@ -328,7 +332,8 @@ It supports multiple tickets in parallel. The root state only records which one 
 │   ├── state.json                ← current stage, progress, saved branch
 │   ├── refinement-summary.md     ← output of /wf-refine
 │   ├── plan.md                   ← output of /wf-analyze
-│   └── review-findings.md        ← output of /wf-review-plan
+│   ├── review-findings.md        ← output of /wf-review-plan
+│   └── reviews.jsonl             ← review rounds: what was reviewed (wf-review.sh)
 └── BC-YYYY/
     └── state.json
 ```
@@ -444,12 +449,13 @@ claude-workflow/
 │   ├── laravel/        ← laravel-architect
 │   ├── shared/         ← typescript-architect, backend-api
 │   └── ml/             ← ml-architect, ml-evaluator, ml-testing, cv-engineer
-├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip,
+├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip, wf-review,
 │                          wf-board (+ wf_board_*.py: the board's pure rules), wf-deps (+ wf_deps_*.py)
 ├── templates/          ← installed to ~/.claude/workflow/templates: backlog.md, wf-board.html
 ├── tests/
 │   ├── test-install.sh ← validates install.sh against a sandbox HOME
 │   ├── test-scripts.sh ← validates the scripts and the gate against a temp repo
+│   ├── test-review.sh  ← validates wf-review; runs inside test-scripts.sh, or one section on its own
 │   ├── test-events.sh  ← validates wf-event and the 7 wf-stats queries
 │   ├── test-deps.sh    ← validates wf-deps against temp projects and fake package managers
 │   ├── test-board.sh   ← validates wf-board against temp workspaces (runs board_rules_test.py)

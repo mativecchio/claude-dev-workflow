@@ -161,6 +161,8 @@ the expected behaviour that triage did not see:
    surface or question found).
 3. ```bash
    ~/.claude/scripts/wf-event.sh quick_escalated --reason size --weight_prod N --files_prod M
+   # or, when it is a surface, a lock or a race:
+   ~/.claude/scripts/wf-event.sh quick_escalated --reason risk-surface
    ```
 4. Add an *Escalated* section to `quick.md` with that reason, and offer `/wf-refine`, which reads
    `quick.md` as its starting material. Do not continue on the quick track unless the user says so
@@ -205,5 +207,8 @@ Then:
 
 Next: /wf-commit → /wf-deploy (or /wf-mr-desc for the MR)
 ```
+
+If this change gets a review (`/code-review`, `/wf-mr-review`, `/wf-validate`), its fixes are reviewed
+too, without being asked: `~/.claude/workflow/guides/review-rounds.md`.
 
 `/wf-commit`, `/wf-mr-desc` and `/wf-mr-review` read `quick.md` when the ticket has no `plan.md`.

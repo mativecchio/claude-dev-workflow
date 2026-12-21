@@ -56,7 +56,8 @@ has its own requirements. Evidence: a merge of worktree-new was started without 
 the worktree-new plan still describes a `mkdir` lock while the code uses a symlink; requiring
 validate and test always would have stopped 7 of the 10 merged PRs; `wf-gate.sh` sees only edits,
 not `gh pr merge`, and recorded no gate event in 216. Untried here: hooks receive `agent_type`, and
-a hook's "ask" still prompts in auto mode. Full track.
+a hook's "ask" still prompts in auto mode. What was reviewed is read with `wf-review.sh status`
+(`cycle`, `rounds`, `unreviewed`, `important`, `left`). Full track.
 
 ### WF-6 — Record code written with no spec or an unapproved plan
 

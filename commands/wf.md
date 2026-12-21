@@ -73,6 +73,8 @@ If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
    on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
 4. Confirm: "🎯 Now active: BC-1522"
 5. Read `{workflowDir}/state.json` and show the current stage
+6. `~/.claude/scripts/wf-review.sh next`: a `state` other than `none` or `closed` is a review cycle
+   left open. Say so in one line and offer to resume it (`~/.claude/workflow/guides/review-rounds.md`)
 
 In the dashboard, a ticket whose `wf-lib.sh worktree` prints "install pending" or "install running"
 shows it after its stage (`⏳ install pending`, `⏳ installing`).

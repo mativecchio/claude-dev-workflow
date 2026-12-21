@@ -505,6 +505,12 @@ hand, `--before` adds it, never one taken only for this:
 ~/.claude/scripts/wf-daily.sh show [--before <old screen>] <file> "BC-1234: where, what is on screen, what changed"
 ```
 
+### Reviewing your own fixes
+After fixing findings of `/code-review`, `/wf-mr-review` or `/wf-validate` on the user's own ticket,
+review the fixes without being asked: follow `~/.claude/workflow/guides/review-rounds.md` from
+before the first fix. It commits each round by itself and asks once, at the end, before any push or
+merge. `~/.claude/scripts/wf-review.sh next` says where an open cycle was left.
+
 ### One session per ticket
 Each Claude Code session works on one ticket. `wf-session-guard.sh` ties the session to the
 ticket of the first checkout it changes, names the session after it, and asks before a change

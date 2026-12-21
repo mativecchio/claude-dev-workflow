@@ -82,6 +82,7 @@ Multi-ticket: the root state only tracks which ticket is active, everything else
 | Active-ticket pointer | `.claude/workflow/state.json` → `{ "activeTicket": "BC-XXXX" }` | Persists across commands within a project |
 | Per-ticket state | `.claude/workflow/{ticketId}/state.json` | Stage, progress, saved branch, optional `notes` (retroactive tickets) |
 | Cross-session artifacts | `.claude/workflow/{ticketId}/plan.md`, `refinement-summary.md`, `review-findings.md` | Handoff between stages, scoped to one ticket |
+| Review rounds | `.claude/workflow/{ticketId}/reviews.jsonl` | Append-only, one ticket: what `wf-review.sh` recorded as reviewed, per repo and branch. Not in `state.json`, which loses concurrent writes |
 | Historical log | `~/.claude/workflow/flow-history.json` | Cross-project, used by retrospective and by contract-risk checks in `wf-analyze` |
 | Telemetry | `~/.claude/workflow/events.jsonl` | Append-only, cross-project, never pruned |
 | Workflow changelog | `~/.claude/workflow/improvements.md` | Every change applied to the workflow, with its evidence (brainstorm §0) |
@@ -117,6 +118,8 @@ All stage handoffs happen through files in `.claude/workflow/{ticketId}/`:
                 related_project risk exists (no in-repo test can confirm external-system behavior)
 /wf-mr-review → reads → plan.md + refinement-summary.md (injects into agent prompt)
               → diffs against merge-base(HEAD, base); same related_project verification gate
+fixes of a review → guides/review-rounds.md: commit, /code-review of the increment, repeat
+              → writes → reviews.jsonl (through wf-review.sh)
 /wf-mr-desc   → reads → plan.md + refinement-summary.md
               → diffs against merge-base(HEAD, base)
 ```
@@ -131,7 +134,7 @@ Each stage has checkpoints at different risk levels:
 |---|---|
 | `wf-analyze` | Soft — shows analysis, asks if correct before proceeding |
 | `wf-review-plan` | **Hard block** — explicit "sí" required before implementation; also blocks on unverified shared-state risk |
-| `wf-implement` | Before each file group (high-risk changes) — skipped on explicit invocation or when arriving with a pre-decided finding list from `wf-validate` |
+| `wf-implement` | Before each file group (high-risk changes) — skipped on explicit invocation or when arriving with a pre-decided finding list from `wf-validate`, never for a redesign of a lock or race |
 | `wf-validate` | After each iteration — per-finding picker (implement/ignore/tech-debt) instead of all-or-nothing; also blocks on unverified shared-state risk |
 | `wf-test` | After gap analysis — confirms before writing tests; adds manual-verification item for unverified external-project risk |
 
@@ -213,6 +216,7 @@ Installed to `~/.claude/scripts/`; commands invoke them by fixed path. Each repl
 | `wf-lib.sh` | The "Paso 0 — Identificar ticket activo" block, copied verbatim in 8 commands | `context`, `enter-stage`, `set-state`, `base`, `model`, `commits`, `related-check`, `repo-check`, `relocate`, `config` (both config levels merged), `config-main`, `project-root`, `project-check`, `project-files`. `enter-stage` **and** `set-state stage` validate against the single stage vocabulary — a name that reaches state.json by either door fails loudly instead of silently breaking the iteration count (H12) |
 | `wf-diff.sh` | The merge-base explanation, duplicated in 4 commands | Resolves the fork point against the *tightest* of `<base>` and `origin/<base>`; `--fetch` refreshes the remote-tracking ref first. Also handles the uncommitted-working-tree case, and `--weight` for review load (prod vs tests counted separately; commits, uncommitted edits and untracked files, through a throwaway copy of the index; `--committed` for what an MR will hold) |
 | `wf-checks.sh` | DoD items that a command can answer exactly | Runs `checks` from the project config (either level). `/wf-validate` runs it *before* spawning an agent — a linter answers "any console.log?" exactly and for free |
+| `wf-review.sh` | Asking the user whether the fixes of a review were reviewed | The record of the review rounds: range of the next review, rounds done, go on or stop, and the last reviewed commit after a rebase. The rule is `guides/review-rounds.md` |
 | `wf-event.sh` | "Append this JSON object to `events.jsonl`" as a prompt instruction | Builds the line with `jq` from named flags, filling `ts`/`project`/`ticket`/`stage`/`source` from state. Rejects unknown events and missing required fields |
 | `wf-stats.sh` | Reasoning over the raw log by hand | One subcommand per §10 question, so a proposal can cite the query that produced it |
 | `wf-board.sh` (+ `wf-board.py`, `wf_board_*.py`) | Reading every backlog and ticket by hand to see what is blocked | Bash gathers the files, git facts and config into a manifest; `wf-board.py` turns it into the board model with the pure `wf_board_*` modules, and renders it into `~/.claude/workflow/templates/wf-board.html`. The page is written to `~/.claude/workflow/boards/`, never into a repo |

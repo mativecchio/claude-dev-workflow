@@ -92,12 +92,18 @@ Wait for the answer. If the user approves or adjusts → return the final messag
 
 **Do not make the commit** — only generate the message. The caller (wf-deploy or another) runs the commit.
 
+**Exception: the commits of the review rounds** (`~/.claude/workflow/guides/review-rounds.md`). The user
+agreed to them once for all: write the message with these rules, without the Agent and without
+asking, and commit only the fix's files.
+
 ## Step 6 — Never store the resulting hash
 
 Once the commit exists, **do not write its hash into `state.json`, `plan.md`, `mr-review.md` or any
 other workflow artifact.** A rebase, an amend, or a background agent's `git pull` rewrites it, and
 the stored value becomes a pointer to nothing while the content ships unchanged under a new hash.
 One ticket left four such dead pointers across three different files.
+The one exception is `reviews.jsonl`, written by `wf-review.sh`: next to the hash it keeps an id of the
+content, which finds the commit again after a rebase.
 
 Refer to commits by their subject, and resolve hashes at read time:
 

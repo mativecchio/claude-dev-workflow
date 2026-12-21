@@ -1,0 +1,265 @@
+#!/bin/bash
+#
+# Validates wf-review.sh: its rules on their own, then the whole cycle against
+# temporary git repositories. It touches no real project.
+# Run on its own or from test-scripts.sh.
+#
+# Usage:  ./tests/test-review.sh [section]...
+#
+# The sections share nothing and run WF_MAX_WORKERS at a time (2 by default).
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+R="$REPO/scripts/wf-review.sh"
+unset WF_TICKET WF_TICKET_PATTERN
+PASS=0; FAIL=0
+ok()  { echo "  ✅ $1"; PASS=$((PASS+1)); }
+bad() { echo "  ❌ $1 — got: '$3', expected: '$2'"; FAIL=$((FAIL+1)); }
+eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "$2" "$3"; fi; }
+has() { if printf '%s' "$3" | grep -qF -- "$2"; then ok "$1"; else bad "$1" "contains $2" "$3"; fi; }
+rv()  { bash "$R" "$@" 2>/dev/null; }
+get() { printf '%s\n' "$2" | sed -n "s/^$1=//p"; }
+state() { get state "$(rv next)"; }
+rounds() { get rounds "$(rv status)"; }
+sha() { git rev-parse "${1:-HEAD}"; }
+commit() { git add -A . && git commit -qm "$1"; }          # everything changed so far
+edit()   { echo "$2" >> "$1"; commit "${3:-$2}"; }          # <file> <line> [message]
+round()  { rv round "$(get to "$(rv next)")" "$@" >/dev/null; }
+
+# A repo on ticket MA-1's branch with one commit of its own.
+new_repo() {
+  D="$SB/$1"; git init -q -b main "$D"; cd "$D" || exit 1
+  git config user.email t@t.t; git config user.name t
+  echo '.claude/' > .gitignore; seq 1 40 > a.txt; echo base > other.txt; commit base
+  git checkout -q -b feat/MA-1-x
+  mkdir -p .claude/workflow; echo '{"base_branch":"main"}' > .claude/workflow/config.json
+  edit a.txt feature
+}
+
+t_rules() {
+echo "═══ rules ═══"
+OUT="$(bash -c '. "$1"
+  while read -r r i m n p s; do
+    [ "$(wr_decide "$r" "$i" "$m" "$n" "$p")" = "${s/_/ }" ] || echo "$r $i $m $n $p: $(wr_decide "$r" "$i" "$m" "$n" "$p"), not $s"
+  done' _ "$R" <<'ROWS'
+0 0 0 0 0 fix_findings
+0 2 0 0 0 fix_findings
+0 0 0 1 0 review_unreviewed
+1 0 0 0 0 end_empty
+1 0 2 0 0 fix_findings
+1 1 0 0 0 fix_findings
+1 0 0 1 0 review_unreviewed
+1 1 0 1 0 review_unreviewed
+2 0 0 0 0 end_clean
+2 0 3 1 0 end_clean
+2 1 0 0 0 fix_findings
+2 1 0 1 0 review_unreviewed
+3 0 0 1 0 end_clean
+3 1 0 0 0 fix_findings
+3 1 0 1 0 review_unreviewed
+4 1 0 0 0 stop_round-limit
+4 1 0 1 0 stop_round-limit
+4 0 1 0 0 end_clean
+5 1 0 1 0 stop_round-limit
+0 0 0 1 1 stop_same-race
+2 0 0 0 1 stop_same-race
+4 1 0 0 1 stop_same-race
+ROWS
+)"
+eq "wr_decide: every row" "" "$OUT"
+}
+
+t_cycle() {
+echo "═══ the cycle ═══"
+new_repo cycle
+OUT="$(rv next)"; RC=$?
+eq "no record: none" "none" "$(get state "$OUT")"
+eq "no record: exit 0" "0" "$RC"
+eq "reading creates no ticket folder" "no" "$([ -d .claude/workflow/MA-1 ] && echo yes || echo no)"
+rv round HEAD >/dev/null; eq "round with no cycle: exit 3" "3" "$?"
+rv close done >/dev/null;  eq "close with no cycle: exit 3" "3" "$?"
+rv start nonsense >/dev/null; eq "an unknown source: exit 1" "1" "$?"
+C0="$(sha)"
+OUT="$(rv start validate --important "a.txt:41 off by one" --minor "a.txt:1 naming")"
+eq "straight after start: fix, not end" "fix" "$(get state "$OUT")"
+has "a cut session sees what to fix" "finding=important: a.txt:41 off by one" "$(rv next)"
+eq "a start commit is not shown as reviewed" "" "$(get reviewed "$(rv status)")"
+edit a.txt fix1; C1="$(sha)"
+OUT="$(rv next)"
+eq "a fix committed: review"    "review"     "$(get state "$OUT")"
+eq "only the increment"         "$C0..$C1"   "$(get range "$OUT")"
+edit a.txt mine; C2="$(sha)"     # the user commits while the review of C1 runs
+OUT="$(rv round "$C1" --important "a.txt:42 wrong")"
+eq "a commit made during the review goes to the next range" "$C1..$C2" "$(get range "$OUT")"
+round; eq "two rounds, clean: end" "end" "$(state)"
+edit a.txt trivial
+eq "a trivial fix after the last round adds none" "end" "$(state)"
+OUT="$(rv close done --left "minor: a.txt:1 naming")"
+eq "and is counted as unreviewed" "1" "$(get unreviewed "$OUT")"
+has "what is left is on record" "left=minor: a.txt:1 naming" "$OUT"
+eq "closed" "closed" "$(state)"
+rv start user >/dev/null; edit a.txt again
+eq "a commit made between two cycles is in the next range" "$C2..$(sha)" "$(get range "$(rv next)")"
+eq "a new cycle counts from zero" "0" "$(rounds)"
+
+}
+
+t_ends() {
+echo "═══ how it ends ═══"
+new_repo limits
+rv start code-review >/dev/null
+for i in 1 2 3 4; do edit a.txt "fix$i"; [ "$(state)" = review ] || bad "round $i starts" review "$(state)"; round --important "still wrong"; done
+eq "four rounds, still important: stop" "stop round-limit" "$(get state "$(rv next)") $(get reason "$(rv next)")"
+has "and shows what is left" "finding=important: still wrong" "$(rv next)"
+
+new_repo clean
+rv start code-review >/dev/null; edit a.txt fix; round
+eq "a first round with nothing to fix ends it" "end" "$(state)"
+new_repo minors
+rv start code-review >/dev/null; edit a.txt fix; round --minor "naming"
+eq "minor findings of round 1: fix"            "fix"    "$(state)"
+edit a.txt naming; eq "then reviewed"          "review" "$(state)"
+rv close done >/dev/null; eq "declining everything has an exit" "closed" "$(state)"
+rv start user >/dev/null; edit a.txt x; round --inline
+eq "an inline round is told apart" "1" "$(get inline "$(rv status)")"
+}
+
+t_nothing_new() {
+echo "═══ nothing new to review ═══"
+new_repo loops
+rv start code-review --important x >/dev/null; edit a.txt fix; round --important y
+git checkout -q main; edit other.txt "from main"; git checkout -q -
+git merge -q --no-edit main
+eq "a clean merge of the base is not a review" "fix" "$(state)"
+git commit -q --allow-empty -m empty
+eq "nor an empty commit" "fix" "$(state)"
+edit a.txt oops; git revert --no-edit HEAD >/dev/null
+eq "nor a fix and its revert" "fix" "$(state)"
+round; eq "reviewing it again adds no round" "1" "$(rounds)"
+new_repo back
+rv start code-review >/dev/null; edit a.txt one; round --important a
+edit a.txt two; round --important b
+git revert --no-edit HEAD >/dev/null
+eq "back to an older reviewed state: reviewed" "review" "$(state)"
+round --important c; eq "and counted" "3" "$(rounds)"
+}
+
+t_second_start() {
+echo "═══ a second start ═══"
+new_repo second
+rv start validate --important a >/dev/null; edit a.txt fix1; round --important b; edit a.txt fix2
+OUT="$(rv start mr-review --important c --race "Install lock")"
+eq "hides no unreviewed commit" "review" "$(get state "$OUT")"
+eq "keeps the rounds"           "1"      "$(get rounds "$OUT")"
+eq "adds its races"             "install lock" "$(get known_races "$OUT")"
+eq "the same start twice is not a repeated race" "review" "$(get state "$(rv start mr-review --race "Install lock")")"
+}
+
+t_same_race() {
+echo "═══ the same race ═══"
+new_repo race
+rv start code-review --race "Install lock" >/dev/null; edit a.txt fix
+T="$(sha)"
+OUT="$(rv round "$T" --important "lock again" --race " install LOCK ")"
+eq "a second fix of a race: stop" "stop same-race" "$(get state "$OUT") $(get reason "$OUT")"
+rv start validate --minor z >/dev/null; eq "a later start does not cancel it" "stop" "$(state)"
+rv close same-race >/dev/null
+eq "a redesign under a new name goes on" "fix" "$(get state "$(rv start user)")"
+rv close done >/dev/null; edit a.txt more
+eq "remembered across cycles" "stop" "$(get state "$(rv start validate --race "install lock")")"
+new_repo race2
+rv start code-review >/dev/null; edit a.txt fix; T="$(sha)"
+rv round "$T" --important l --race lock >/dev/null; rv round "$T" --important l --race lock >/dev/null
+eq "a duplicate round is not a repeated race" "fix 1" "$(state) $(rounds)"
+}
+
+t_rewritten() {
+echo "═══ rewritten history ═══"
+new_repo rebase
+rv start code-review >/dev/null; edit a.txt fix; round --important x; OLD="$(sha)"
+git checkout -q main; edit other.txt "from main"; git checkout -q -
+git rebase -q main >/dev/null 2>&1
+eq "a rebase: found by content" "equivalent" "$(get basis "$(rv next)")"
+eq "and not reviewed again"     "fix"        "$(state)"
+eq "the hash did change"        "no"         "$([ "$OLD" = "$(sha)" ] && echo yes || echo no)"
+edit a.txt fix2; REB="$(sha HEAD~1)"
+eq "a new fix: only it is reviewed" "$REB..$(sha)" "$(get range "$(rv next)")"
+git commit -q --amend -m "other words"
+eq "an amended message is still one commit" "1" "$(get commits "$(rv next)")"
+new_repo squash
+rv start code-review >/dev/null; edit a.txt fix; round --important x
+git reset -q --soft main; git commit -qm squashed
+eq "a squash: found by content" "equivalent" "$(get basis "$(rv next)")"
+new_repo reorder
+rv start code-review >/dev/null; edit a.txt fix; round --important x
+B="$(sha)"; git reset -q --hard HEAD~1; echo new > new.txt; commit unreviewed; git cherry-pick "$B" >/dev/null
+eq "an unreviewed commit under the reviewed one: whole branch" "branch $(git merge-base main HEAD)" \
+  "$(get basis "$(rv next)") $(get from "$(rv next)")"
+eq "and it is reviewed" "review" "$(state)"
+new_repo binary
+printf 'a\0b' > b.bin; commit bin
+rv start code-review >/dev/null; edit a.txt fix; round --important x
+printf 'a\0c' > b.bin; git add -A; git commit -q --amend --no-edit
+eq "a changed binary is not taken as reviewed" "branch" "$(get basis "$(rv next)")"
+new_repo space
+rv start code-review >/dev/null; edit a.txt fix; round --important x
+sed 's/^fix$/  fix/' a.txt > t && cat t > a.txt && rm t; commit indent
+eq "a whitespace-only change is reviewed" "review" "$(state)"
+}
+
+t_place() {
+echo "═══ where it runs, and the record ═══"
+new_repo place
+rv start code-review >/dev/null; J="$PWD/.claude/workflow/MA-1/reviews.jsonl"
+echo 'not json' >> "$J"; echo '5' >> "$J"; edit a.txt fix
+eq "a broken line is skipped" "review" "$(state)"
+T="$(sha)"; rv round "$T" >/dev/null & rv round "$T" >/dev/null & wait
+eq "two sessions, one commit: one round" "1" "$(rounds)"
+eq "and both lines landed whole" "3" "$(jq -cR 'fromjson? | objects' "$J" | wc -l | tr -d ' ')"
+rv round deadbeef >/dev/null; eq "a commit that does not exist: exit 1" "1" "$?"
+git checkout -q -b fix/MA-1-other
+eq "another branch of the ticket has its own cycle" "none" "$(state)"
+git checkout -q main
+WF_TICKET=MA-1 rv start user >/dev/null; eq "refused on the base branch: exit 4" "4" "$?"
+git checkout -q --detach
+WF_TICKET=MA-1 rv start user >/dev/null; eq "refused on a detached HEAD: exit 4" "4" "$?"
+git checkout -q -b feat/no-key; echo '{"activeTicket":"MA-1"}' > .claude/workflow/state.json
+rv start user >/dev/null; eq "refused for a guessed ticket: exit 4" "4" "$?"
+rm .claude/workflow/state.json; rv status >/dev/null; eq "no ticket: exit 2" "2" "$?"
+git worktree add -q -b feat/MA-2-y "$SB/wt" main; cd "$SB/wt" || exit 1
+edit a.txt wt; rv start user >/dev/null
+eq "from a worktree, the main checkout holds the record" "yes" "$([ -s "$SB/place/.claude/workflow/MA-2/reviews.jsonl" ] && echo yes || echo no)"
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 000 "$SB/place/.claude/workflow/MA-2/reviews.jsonl"
+  rv next >/dev/null; eq "an unreadable record is an error, never 'reviewed'" "1" "$?"
+fi
+cd "$SB" || exit 1; rv next >/dev/null; eq "outside git: exit 2" "2" "$?"
+}
+
+SECTIONS="rules cycle ends nothing_new second_start same_race rewritten place"
+
+# One section, in a directory of its own.
+if [ "${1:-}" = "--one" ]; then
+  SB="$(mktemp -d)"; SB="$(cd "$SB" && pwd -P)"
+  export HOME="$SB/home"; mkdir -p "$HOME"
+  "t_$2"
+  cd /; chmod -R u+rw "$SB"; rm -rf "$SB"
+  echo "@ $PASS $FAIL"
+  exit 0
+fi
+
+[ $# -gt 0 ] && SECTIONS="$*"
+LOGS="$(mktemp -d)"
+# shellcheck disable=SC2086
+printf '%s\n' $SECTIONS | xargs -P "${WF_MAX_WORKERS:-2}" -I{} \
+  sh -c '"$1" "$2" --one "$3" > "$4/$3" 2>&1' _ "$BASH" "$REPO/tests/test-review.sh" {} "$LOGS"
+for s in $SECTIONS; do
+  grep -v '^@ ' "$LOGS/$s"
+  # A section that died reports no totals: that is a failure, not a silence.
+  if n="$(grep '^@ ' "$LOGS/$s")"; then
+    read -r _ p f <<< "$n"; PASS=$((PASS + p)); FAIL=$((FAIL + f))
+  else bad "section $s finished" "totals" "none"; fi
+done
+rm -rf "$LOGS"
+echo "═══════════════════════════"
+echo "  ✅ $PASS   ❌ $FAIL"
+[ "$FAIL" -eq 0 ]
