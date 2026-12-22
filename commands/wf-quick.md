@@ -156,7 +156,12 @@ After the edits, measure:
 ~/.claude/scripts/wf-diff.sh --quick
 ```
 
-**Escalate** when it exits `3`, or when the work reveals a risk surface or an open question about
+An exit `3` is not an escalation in two cases, both recorded under *Triage override* with the numbers:
+- the user already accepted this size, and the code has not grown past the numbers recorded there
+  (an estimate accepted at triage is replaced by the first real measure, unless that is clearly larger);
+- only the documents took it over the limit: tell the user.
+
+**Escalate** on any other exit `3`, or when the work reveals a risk surface or an open question about
 the expected behaviour that triage did not see:
 
 1. Stop editing. Do not revert what is there.
@@ -194,17 +199,13 @@ Then run the project's checks, capping workers to the machine budget
 ~/.claude/scripts/wf-checks.sh
 ```
 
-A failure caused by the change is fixed here; if the fix changed code, settle the docs line again for
-it and run the checks again. A failure that already existed on the base branch is
+A failure caused by the change is fixed here; after any fix, tests and fixtures included,
+run the checks again, and if it changed code settle the docs line again first. A failure that already existed on the base branch is
 reported as such (verify it on the base before saying so) and recorded in `quick.md`, not hidden.
 
 Once no failure caused by the change is left, measure once more with
-`~/.claude/scripts/wf-diff.sh --quick`: documents and fixes came after the first measure. On exit `3`:
-- **The user already kept it on the quick track for its size** → update the numbers under *Triage
-  override*, and say so if code grew since; don't ask again.
-- **Only the documents took it over the limit** → not an escalation: tell the user, and record the
-  numbers and that reason under *Triage override*.
-- **Code did** → escalate as in Step 4.
+`~/.claude/scripts/wf-diff.sh --quick`: documents and fixes came after the first measure. An exit `3`
+follows the same rule as in Step 4.
 
 ## Step 6 — Close the record
 
