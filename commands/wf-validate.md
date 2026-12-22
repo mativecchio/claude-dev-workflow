@@ -134,6 +134,17 @@ and go on: the CI review will still run, this only moves it earlier.
 Pass the contents of `mr-review.md` into the prompt under `**Already reported:**` so the Agent cannot
 rediscover what is in it.
 
+**Locks and races already fixed on this ticket.** When the diff touches a lock or state several
+writers share, collect the earlier fixes, since no report of a past iteration is kept in a file:
+
+```bash
+~/.claude/scripts/wf-review.sh status | sed -n 's/^races=//p'      # recorded by the review rounds
+jq -c 'select(.event == "finding" and .ticket == "<ticket>") | .data' ~/.claude/workflow/events.jsonl
+git log --oneline "$(~/.claude/scripts/wf-lib.sh base)"..HEAD -- <the files that hold it>
+```
+
+Pass what they show about locks and races under `**Earlier lock and race fixes:**`, or "none".
+
 **Working tree ownership:** the Agent reviews, it does not write. It must not run `git pull`, `git
 fetch` with merge, `git checkout`, `git stash`, or create/delete scratch files in the repo — the main
 session owns the working tree and the user may be editing it. A background agent has already
@@ -173,6 +184,9 @@ You are a senior engineer doing a quality review on freshly implemented code. It
 **Responsibilities guide** (only when `responsibilities` is active): [contents of ~/.claude/workflow/guides/responsibilities.md]
 
 **MR review criteria** (only when `review_criteria` is configured and was read): [the sections, verbatim]
+
+**Earlier lock and race fixes:** [mechanism and what was fixed, or "none"] — a finding in one of these
+says so: it is a repeated fix, not a new finding.
 
 ## How to run the checks
 
@@ -281,7 +295,8 @@ The checks reason about the diff. Runtime observes the app running, which is the
 Show the result and suggest: "Next: `/wf-test`"
 
 **If CHANGES REQUIRED:**
-A failed finding in a lock or a race that an earlier iteration or review round already fixed is not
+A failed finding in a lock or a race that an earlier iteration or review round already fixed (the
+*Earlier lock and race fixes* of Step 3) is not
 offered as another patch: report it as the root finding, and make the fix offered under a) a
 redesign on a standard primitive (`flock`, a pid plus its start time, an atomic rename), as `R7` of
 `~/.claude/workflow/guides/responsibilities.md` says. The user decides; `/wf-implement` records the
@@ -315,7 +330,9 @@ Wait for the decision on each item (they can be answered all at once, e.g. "1a, 
 
 `finding_decision` is what later lets you tell a real finding from a noisy one: a category that's systematically ignored is a check shouting too much, and that's only visible if the decisions are recorded.
 
-Move to `/wf-implement` **only with the list already decided** (the items marked "a"), so that command skips its starting checkpoint (see `wf-implement` Step 2) — the decision about what to implement was already made here, no need to ask "Shall we start?" again.
+Move to `/wf-implement` **only with the list already decided** (the items marked "a"), so that command skips its starting checkpoint (see `wf-implement` Step 2) — the decision about what to implement was already made here, no need to ask "Shall we start?" again. A redesign is the exception: the user chose to redesign, not yet how, so that checkpoint stays.
+
+The fixes are then reviewed without being asked: follow `~/.claude/workflow/guides/review-rounds.md` (source `validate`), and run this command again on the checks that failed once its rounds end. Rounds and iterations are separate counts: a round is one `/code-review` of the fixes and never uses up an iteration.
 
 Keep track of iterations. If 3 are reached without approval, escalate:
 **"⚠️ 3 iterations reached without approval. Manual review required before continuing."**

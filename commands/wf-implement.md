@@ -102,6 +102,13 @@ Show the user a summary of the plan:
 - The user invoked `/wf-implement` directly (they typed the command) — that is the confirmation to start.
 - You arrived from `wf-validate` with a list of findings already decided item by item (see the picker in `wf-validate` Step 4) — the decision on what to implement was already made there.
 
+**Never skip it for a redesign** (`R7`: a lock or a race that needed a second fix), wherever you arrive
+from: show its approach and the files it touches, and wait. Choosing "redesign" did not approve one.
+
+**Fixing findings of a review** (`/wf-validate`, `/wf-mr-review`, `/code-review`): before the first edit,
+follow `~/.claude/workflow/guides/review-rounds.md`, which records what was reviewed and says how each
+round is fixed, committed and reviewed.
+
 **Ask "Shall we start?" only when arriving indirectly** (routed from `/wf` or another command) and there hasn't been any explicit user action asking to implement. Wait for confirmation before touching any file in that case.
 
 ## Step 3 — Implement group by group
@@ -226,4 +233,5 @@ Once all groups are complete:
 🔧 Tech debt recorded: [list or "none"]
 ```
 
-Suggest: "Next: `/wf-validate` (optional, recommended) or `/wf-test`"
+Suggest: "Next: `/wf-validate` (optional, recommended) or `/wf-test`". When these were fixes of a
+review, go on with `~/.claude/workflow/guides/review-rounds.md` instead, without asking.

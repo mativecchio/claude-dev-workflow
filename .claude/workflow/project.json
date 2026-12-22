@@ -9,6 +9,7 @@
     "session": "bash tests/test-session.sh",
     "events": "bash tests/test-events.sh",
     "deps": "bash tests/test-deps.sh",
-    "install": "bash tests/test-install.sh"
+    "install": "bash tests/test-install.sh",
+    "review": "bash tests/test-review.sh"
   }
 }
