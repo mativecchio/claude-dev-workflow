@@ -352,15 +352,23 @@ weight_prod=361 and escalated the quick track; the user kept it on quick by over
 measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
 in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
 
-### WF-30 — `wf-sessions` in iTerm2
+### WF-37 — `wf-sessions restore` misses some sessions that did not start
 
-**Status:** ready · **Horizon:** next · **Lane:** product
+**Status:** ready · **Horizon:** later · **Lane:** product
 **Depends on:** — · **Needs you:** —
 **Area:** sessions · **Opened:** 2026-12-22
 
-One window per project, one tab per session. Today it opens Apple Terminal windows only, one per
-session, not grouped. Grouping by project was part of the original request; it was left out while
-iTerm2 was not installed, and it is now (3.7.10, not configured yet).
+Left by the fourth review round of WF-30. `restore` stops when a session is stuck before Claude starts,
+and knows it by the process running the command it typed. Three cases escape it:
+
+- A `claude` alias whose flag has a separate value (`--model opus`): the stuck session is not recognised,
+  the rest are opened, and running it again may open it twice.
+- A `claude` launched by `node` with options: the same.
+- Claude starts in no tab (a shell that takes over a minute, or no `claude` in its PATH): it goes on, a
+  batch at a time. Stopping after two in a row was tried and removed: two broken sessions blocked the rest.
+
+Each round found gaps in the previous one's rule, so do not widen the pattern again: look for a direct
+signal, such as the tty of the tab, which iTerm2 and Terminal both give.
 
 ### WF-29 — Restore sessions after a hard power-off
 
@@ -431,3 +439,4 @@ Log entries and tech debt with no id, and why:
 | WF-2 — Documentation per project, and a two-level config | 2026-12-19 | PRs #14, #15 |
 | WF-4 — Review the fix increment without being asked | 2026-12-22 | PR #17 |
 | WF-19 — Base branch on any remote, and a stale local base | 2026-12-22 | PR #21 |
+| WF-30 — `wf-sessions` in iTerm2 | 2026-12-22 | PR #22 |
