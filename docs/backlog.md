@@ -27,26 +27,10 @@ covers `/wf-quick`, which appends pending E2E specs to `tech_debt_log` in free f
 command points to `guides/documentation.md` (where documents go), as every command that creates a
 document does after WF-2.
 
-### WF-4 — Review the fix increment without being asked
-
-**Status:** ready · **Horizon:** now · **Lane:** product
-**Depends on:** — · **Needs you:** —
-**Ticket:** QUICK-20261217-review-rounds · **Area:** review · **Opened:** 2026-12-15
-
-After a fix round driven by a review (`/wf-mr-review`, `/code-review`, a validate), run
-`/code-review` on the increment by itself: two rounds by default, more while a round still finds
-important problems; record what was reviewed; ask only before the merge. Evidence: in worktree-new
-each fix round introduced new defects and the user had to ask "lo revisaste?" each time; PR #12
-merged with its second fix round unreviewed (its description says so). Also the four minor findings
-left from PR #11: `/wf-mr-review` does not repeat R7 where it drafts findings; `/wf-validate`
-cannot tell a lock or race finding that repeats an earlier fix; choosing the redesign in the
-validate picker skips `/wf-implement`'s starting checkpoint; `/wf-quick`'s *Escalate* block shows
-only a `--reason size` example. Full track.
-
 ### WF-5 — Ask before a merge or a close that is missing something
 
 **Status:** blocked · **Horizon:** next · **Lane:** product
-**Depends on:** WF-4 · **Needs you:** —
+**Depends on:** — (WF-4 done) · **Needs you:** —
 **Ticket:** QUICK-20261217-merge-check · **Area:** gates · **Opened:** 2026-12-16
 
 Merge: ask (not block) when the review rounds are not done or left important findings, and get the
@@ -342,3 +326,4 @@ Log entries and tech debt with no id, and why:
 |---|---|---|
 | WF-1 — A versioned backlog and a written goal for this repo | 2026-12-17 | PR #13 |
 | WF-2 — Documentation per project, and a two-level config | 2026-12-19 | PRs #14, #15 |
+| WF-4 — Review the fix increment without being asked | 2026-12-22 | PR #17 |
