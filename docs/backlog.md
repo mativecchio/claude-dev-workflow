@@ -73,6 +73,23 @@ folder (dimmed) and, when the bound ticket has a worktree elsewhere (`wf-lib.sh 
 worktree and its branch (`→ .worktrees/<ticket> <branch>`), without the ⚠ in that case. Also
 matters for WF-9.
 
+### WF-35 — Keep the main checkout on its base branch
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** WF-7 (soft) · **Needs you:** —
+**Area:** worktrees · **Opened:** 2026-12-22
+
+`guides/ticket-resolution.md` creates a ticket's branch in the main checkout when `checkout-busy` says
+it is free, so the first session to find it free takes it. With several sessions open, the others then
+show a branch that is not theirs, `install.sh` is no longer on `main`, and the shared `project.json`
+is read from a ticket's branch. On 2026-12-22 a session working WF-19 in its worktree saw its status
+line change to `feat/sessions-iterm2`, which another session had checked out there.
+
+An opt-in config key, per project: every ticket goes to its own worktree (`worktree-new`) even when
+the main checkout is free, and `/wf`, `/wf-quick` and `/wf-refine` never switch its branch. Off by
+default, since a worktree costs an install in repos such as React Native ones; on in this repo.
+Without WF-7 each ticket would need a new session, so WF-7 goes first or with it.
+
 ### WF-8 — Product agents read only their own project
 
 **Status:** to decide · **Horizon:** next · **Lane:** product
@@ -209,18 +226,6 @@ session by its ticket name is case-sensitive. A tracker project keyed QUICK (`QU
 (`_wf_key_normalise`). `ws_ticket_of` (wf-session.sh) reads path segments before the branch, which
 `wf_ticket_resolve` never does, and its comment says they follow the same order.
 
-### WF-19 — Base branch on any remote, and a stale local base
-
-**Status:** ready · **Horizon:** later · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
-**Area:** git · **Opened:** 2026-12-14
-
-`wf_base` finds the base on any remote, but `wf-diff.sh` and `wf_commits` assume `origin/<base>` or
-a local base, so a repo whose only remote is `upstream` gets a ref that does not exist.
-`wf_checkout_busy` counts commits ahead against the local base first (`_wf_ref`), so a clean branch
-cut from a newer `origin/<base>` reads as busy. On 2026-12-17 local `main` here was 7 commits
-behind `origin/main`.
-
 ### WF-20 — Architecture doc and ticket-resolution guide out of date
 
 **Status:** ready · **Horizon:** later · **Lane:** foundation
@@ -230,6 +235,48 @@ behind `origin/main`.
 `docs/architecture.md` does not list `<worktree gitdir>/wf-setup`, the install lock, nor
 `worktree-new`, `branch-name` and `checkout-busy`. `guides/ticket-resolution.md` does not say that
 a pointer (`activeTicket`) written on a clean branch of another ticket has no effect.
+
+Also, checked on 2026-12-22: `docs/architecture.md` names none of about 20 scripts and hooks (among
+them `wf-session.sh`, `wf-daily.sh`, `wf-resources.sh`, `wf-session-guard.sh`, `wf-prod-guard.sh`).
+The README's *Repo structure* leaves out `guides/`, the team agents, several hooks and `wf-session`,
+`wf-daily` and `wf-voice`, and the README never mentions the `mr_size` config key.
+
+### WF-34 — A final step that updates the documentation when the change needs it
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** —
+**Area:** docs · **Opened:** 2026-12-22
+
+No closing stage looks at the documentation: the pre-MR checklist of `/wf-test` asks only for breaking
+changes, and `/wf-quick` for nothing, so the README and the architecture doc fall behind (WF-20). Add
+one conditional line to both: when the change adds, removes or renames a command, script, hook, agent
+or config key, or changes behaviour a document describes, search the project's docs for it and update
+them in the same MR; otherwise the line says "docs: not needed" with the reason. It never asks for
+documentation the project does not have. Where documents go is `guides/documentation.md`.
+
+### WF-33 — `wf-board.sh` finds branches only on `origin`
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** git · **Opened:** 2026-12-22
+
+`ref_sha` and `ticket_facts` read `refs/remotes/origin` only, so in a repo whose remote has another
+name the board cannot see merged or remote ticket branches. Use `_wf_remote`, as `wf-diff.sh` does
+since WF-19.
+
+### WF-36 — `base_branch` written as `<remote>/<name>`
+
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** whether to support `origin/main` everywhere, or refuse it with a message
+**Area:** git · **Opened:** 2026-12-22
+
+`wf-diff.sh`, `checkout-busy`, `commits` and `base-start` read `origin/main` as the branch `main` of
+`origin` since WF-19; the rest does not, and never did (checked against `main` on 2026-12-22):
+`_wf_project_sources` cannot compare `project.json` with the base, the board cannot tell merged
+tickets, and `wf-review.sh start` does not refuse the base branch. Refusing the form in
+`project-check` and `/wf-init` may be enough, since a plain name now finds its remote. Also, with any
+base: `worktree-new` skips the base's fetch when a different remote is down, and `wf-diff.sh` shows an
+empty change, with no message, when the branch and its base share no history.
 
 ### WF-21 — wf-lib functions tested under zsh
 
@@ -383,3 +430,4 @@ Log entries and tech debt with no id, and why:
 | WF-1 — A versioned backlog and a written goal for this repo | 2026-12-17 | PR #13 |
 | WF-2 — Documentation per project, and a two-level config | 2026-12-19 | PRs #14, #15 |
 | WF-4 — Review the fix increment without being asked | 2026-12-22 | PR #17 |
+| WF-19 — Base branch on any remote, and a stale local base | 2026-12-22 | PR #21 |
