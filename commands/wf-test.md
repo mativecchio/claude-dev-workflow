@@ -93,13 +93,16 @@ Report the assessment to the user and ask whether they want the E2E written if i
 
 While writing, run only what you're touching (adapt to the stack: `npm test -- --testPathPattern=X`, `pytest tests/X -v`, `php artisan test --filter=X`).
 
-When finished, the full run comes from the project's config:
+When finished, settle the documentation: follow `~/.claude/workflow/guides/documentation.md` → *Before the MR: the docs line*, and
+update the documents it finds. It goes before the full run, so the checks see those edits too.
+
+Then the full run, from the project's config:
 
 ```bash
 ~/.claude/scripts/wf-checks.sh
 ```
 
-If any test fails, diagnose and fix it before continuing. This is the same gate `/wf-validate` runs: if it passes here, it won't be a problem there.
+If any test fails, diagnose and fix it before continuing; after any fix, tests and fixtures included, repeat the full run, and if it changed code settle the docs line again first. This is the same gate `/wf-validate` runs: if it passes here, it won't be a problem there.
 
 ## Step 6 — Pre-MR checklist
 
@@ -122,6 +125,7 @@ Code:
 Other:
 - [ ] Tech debt recorded in plan.md
 - [ ] Breaking changes documented
+- [ ] Docs: [updated — files | pending — files in another repo | not needed — reason]
 ```
 
 If the ticket touches state/storage/a contract shared with some `related_project` (config.json) — check `plan.md`/`review-findings.md`/`validation-*.md` to confirm it — add to the checklist:

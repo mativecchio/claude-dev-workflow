@@ -443,6 +443,23 @@ for c in wf wf-refine wf-analyze wf-review-plan wf-implement wf-validate wf-test
 done
 
 echo ""
+echo "═══ docs line before the MR ═══"
+# The rule lives once, in the guide; both closing stages have to point at it.
+DOCS_RULE="Before the MR: the docs line"
+if grep -qxF "## $DOCS_RULE" "$REPO/guides/documentation.md"; then
+  ok "the guide has the docs line rule"
+else
+  bad "the guide has the docs line rule" "## $DOCS_RULE" "no such section"
+fi
+for c in wf-test wf-quick; do
+  if tr '\n' ' ' < "$REPO/commands/$c.md" | grep -qF "guides/documentation.md\` → *$DOCS_RULE*"; then
+    ok "/$c applies the docs line rule"
+  else
+    bad "/$c applies the docs line rule" "a pointer to *$DOCS_RULE*" "none"
+  fi
+done
+
+echo ""
 echo "═══ stage vocabulary ═══"
 # `commit` carries a model default without being a pipeline stage; validating
 # model lookups against WF_STAGES alone used to reject it.
