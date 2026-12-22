@@ -276,6 +276,20 @@ documentation the project does not have. Where documents go is `guides/documenta
 name the board cannot see merged or remote ticket branches. Use `_wf_remote`, as `wf-diff.sh` does
 since WF-19.
 
+### WF-36 — `base_branch` written as `<remote>/<name>`
+
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** whether to support `origin/main` everywhere, or refuse it with a message
+**Area:** git · **Opened:** 2026-12-22
+
+`wf-diff.sh`, `checkout-busy`, `commits` and `base-start` read `origin/main` as the branch `main` of
+`origin` since WF-19; the rest does not, and never did (checked against `main` on 2026-12-22):
+`_wf_project_sources` cannot compare `project.json` with the base, the board cannot tell merged
+tickets, and `wf-review.sh start` does not refuse the base branch. Refusing the form in
+`project-check` and `/wf-init` may be enough, since a plain name now finds its remote. Also, with any
+base: `worktree-new` skips the base's fetch when a different remote is down, and `wf-diff.sh` shows an
+empty change, with no message, when the branch and its base share no history.
+
 ### WF-21 — wf-lib functions tested under zsh
 
 **Status:** ready · **Horizon:** later · **Lane:** foundation
