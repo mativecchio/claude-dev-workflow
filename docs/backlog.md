@@ -305,6 +305,16 @@ weight_prod=361 and escalated the quick track; the user kept it on quick by over
 measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
 in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
 
+### WF-30 — `wf-sessions` in iTerm2
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-22
+
+One window per project, one tab per session. Today it opens Apple Terminal windows only, one per
+session, not grouped. Grouping by project was part of the original request; it was left out while
+iTerm2 was not installed, and it is now (3.7.10, not configured yet).
+
 ### WF-29 — Restore sessions after a hard power-off
 
 **Status:** to decide · **Horizon:** later · **Lane:** product
@@ -313,15 +323,6 @@ in this repo `commands/`, `guides/` and `agents/` are the product, so they would
 
 `wf-sessions.sh` finds the sessions closed together by their exit writes. A power cut leaves none, so
 nothing is marked. A hook recording open and close would tell which were open.
-
-### WF-30 — `wf-sessions` in iTerm2
-
-**Status:** parked · **Horizon:** later · **Lane:** product
-**Depends on:** — · **Needs you:** —
-**Area:** sessions · **Opened:** 2026-12-22
-
-One window per project, one tab per session. Today it opens Apple Terminal windows only; iTerm2 is
-not installed here, so it could not be tested.
 
 ## Dropped
 
