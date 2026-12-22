@@ -226,18 +226,6 @@ session by its ticket name is case-sensitive. A tracker project keyed QUICK (`QU
 (`_wf_key_normalise`). `ws_ticket_of` (wf-session.sh) reads path segments before the branch, which
 `wf_ticket_resolve` never does, and its comment says they follow the same order.
 
-### WF-19 — Base branch on any remote, and a stale local base
-
-**Status:** ready · **Horizon:** later · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
-**Area:** git · **Opened:** 2026-12-14
-
-`wf_base` finds the base on any remote, but `wf-diff.sh` and `wf_commits` assume `origin/<base>` or
-a local base, so a repo whose only remote is `upstream` gets a ref that does not exist.
-`wf_checkout_busy` counts commits ahead against the local base first (`_wf_ref`), so a clean branch
-cut from a newer `origin/<base>` reads as busy. On 2026-12-17 local `main` here was 7 commits
-behind `origin/main`.
-
 ### WF-20 — Architecture doc and ticket-resolution guide out of date
 
 **Status:** ready · **Horizon:** later · **Lane:** foundation
@@ -442,3 +430,4 @@ Log entries and tech debt with no id, and why:
 | WF-1 — A versioned backlog and a written goal for this repo | 2026-12-17 | PR #13 |
 | WF-2 — Documentation per project, and a two-level config | 2026-12-19 | PRs #14, #15 |
 | WF-4 — Review the fix increment without being asked | 2026-12-22 | PR #17 |
+| WF-19 — Base branch on any remote, and a stale local base | 2026-12-22 | PR #21 |
