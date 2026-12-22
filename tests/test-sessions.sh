@@ -19,12 +19,13 @@ if [ -n "${PYTHON:-}" ]; then mkdir -p "$SB/bin"; ln -s "$PYTHON" "$SB/bin/pytho
 export HOME="$SB/home"; mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions"
 export WF_SESSIONS_PAUSE=0 WF_SESSIONS_WAIT=0 WF_SESSIONS_OSASCRIPT="$SB/osascript" WF_SESSIONS_ITERM="$SB/iTerm.app"
 # Fake openers record what they open and, as a claude that starts, register it as running (a real
-# process named claude). With "$SB/hang" the claude process exists but never registers.
+# process named claude). With "$SB/hang" the claude process is there but never registers.
 bash -c 'exec -a claude sleep 600' > /dev/null 2>&1 & STARTED=$!
 cat > "$SB/start" << EOF
 #!/bin/bash
 id="\${1##*resume }"; id="\${id%%;*}"
-[ -e "$SB/hang" ] || printf '{"pid": $STARTED, "sessionId": "%s"}' "\$id" > "$HOME/.claude/sessions/s-\$id.json"
+if [ -e "$SB/hang" ]; then bash -c 'exec -a "\$1" sleep 60' _ "claude --resume \$id" > /dev/null 2>&1 & echo \$! >> "$SB/hang"; sleep 0.2; exit; fi
+printf '{"pid": $STARTED, "sessionId": "%s"}' "\$id" > "$HOME/.claude/sessions/s-\$id.json"
 EOF
 printf '#!/bin/bash\nshift 2\nprintf "%%s\\n" "$1" >> "%s/opened"\nbash "%s/start" "$1"\n' "$SB" "$SB" > "$SB/osascript"; chmod +x "$SB/osascript"
 forget() { rm -f "$HOME"/.claude/sessions/s-*.json; }
@@ -223,9 +224,23 @@ R="$(bash "$SB/one/wf-sessions.sh" restore 2>&1)"; RC=$?
 eq  "claude does not start: no batch after the first" "2" "$(wc -l < "$SB/opened" | tr -d ' ')"
 has "each one is named" "HUNG-2: opened, but Claude has not started" "$R"
 eq  "and the run fails" "1" "$RC"
-bash -c 'exec -a "claude --resume $1" sleep 60' _ "hung-$$-1" > /dev/null 2>&1 & HUNG=$!; sleep 0.3; rm "$SB/hang"
-eq  "one still starting is not opened twice; the rest are" "terminal hung-$$-2 terminal hung-$$-3 " "$(opened)"
-kill "$HUNG"; wait "$HUNG" 2>/dev/null
+kill $(cat "$SB/hang"); rm "$SB/hang"
+hung() { bash -c 'exec -a "$1" sleep 60' _ "$1" > /dev/null 2>&1 & HUNG=$!; sleep 0.3; }
+unhang() { kill "$HUNG"; wait "$HUNG" 2>/dev/null; rm -f "$HOME/.claude/sessions/$HUNG.json"; }
+again() { forget; : > "$SB/opened"; R="$(bash "$SB/one/wf-sessions.sh" restore 2>&1)"; RC=$?; }
+hung "claude --resume hung-$$-1"; again
+eq  "with one still stuck, running it again opens nothing" "1/" "$RC/$(cat "$SB/opened")"
+has "and names it" "HUNG-1: opened, but Claude has not started" "$R"
+echo '{"other": "format"}' > "$HOME/.claude/sessions/$HUNG.json"; again
+eq  "one with a session file of its own has started, even if unreadable" "0/2" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
+unhang; hung "node /x/bin/claude --resume hung-$$-1"; again
+has "a claude run by node counts too" "HUNG-1: opened, but" "$R"
+unhang
+# One that ends at once: its tab opens, no process is left.
+sed "s/^printf.*/[[ \$id == hung-$$-1 ]] || &/" "$SB/start" > "$SB/start2"; mv "$SB/start" "$SB/start1"; mv "$SB/start2" "$SB/start"
+again; mv "$SB/start1" "$SB/start"
+eq  "one that cannot start does not hold the rest" "1/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
+has "and is named" "HUNG-1: opened, but" "$R"; hasnt "alone" "HUNG-2: opened, but" "$R"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"

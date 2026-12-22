@@ -82,20 +82,25 @@ def running():
     return ids
 
 
-def starting():
-    """Ids some claude process was told to resume: it may be there and not in running() yet, stopped
-    before it could register, by macOS asking for access to its folder for example."""
-    return set(re.findall(r"^(?:\S*/)?claude --resume (\S+)", out("ps", "-Axo", "command="), re.M))
+def resumed():
+    """{id: whether it started} of the claude processes told to resume one. One that has not is
+    stopped before it wrote its <pid>.json, by macOS asking for access to its folder for example.
+    Only the file's name counts, and with no such folder at all, everything has started."""
+    folder = CLAUDE / "sessions"
+    found = re.findall(r"^\s*(\d+)\s+(?:\S*node\s+)?(?:\S*/)?claude --resume (\S+)", out("ps", "-Axo", "pid=,command="), re.M)
+    return {sid: not folder.is_dir() or (folder / f"{pid}.json").exists() for pid, sid in found}
 
 
 def not_started(batch):
-    """Of the {id: label} just opened, those Claude has not started after the wait."""
+    """({id: label} of the batch not started after the wait, whether one of them is stuck)."""
     end = time.time() + float(os.environ.get("WF_SESSIONS_WAIT", 45))
-    while True:
-        left = {i: label for i, label in batch.items() if i not in running()} if batch else {}
-        if not left or time.time() >= end:
-            return left
+    while batch:
+        live, procs = running(), resumed()
+        batch = {i: label for i, label in batch.items() if i not in live and not procs.get(i)}
+        if time.time() >= end:
+            return batch, any(i in procs for i in batch)
         time.sleep(1)
+    return {}, False
 
 
 def project_of(cwd, cache={}):
@@ -243,7 +248,8 @@ def restore(project, dry, at, app):
     closed = "..".join(time.strftime(STAMP, time.localtime(t)) for t in ends)
     print(f'Closed together: {len(group)} sessions, {len(chosen)} to reopen in {where} (--at "{closed}")')
     failed = room = 0
-    batch, late = {}, {}
+    procs = {} if dry else resumed()  # what an earlier run left stuck goes first
+    batch, late, stuck = {s["id"]: f"{s['project']} · {s['title']}" for s in chosen if procs.get(s["id"]) is False}, {}, False
     for s in chosen:
         label = f"{s['project']} · {s['title']}"
         if not os.path.isdir(s["launch"]):
@@ -260,12 +266,18 @@ def restore(project, dry, at, app):
         if room == 0:  # a batch as big as the machine allows now, then a pause to let it settle
             if batch:
                 time.sleep(float(os.environ.get("WF_SESSIONS_PAUSE", 15)))
-                late = not_started(batch)
-                if late:  # whatever holds them would hold the rest, and then all start at once
-                    break
+                missing, stuck = not_started(batch)
+                late.update(missing)
                 batch = {}
+                if stuck:  # what holds it would hold the rest, and then all would start at once
+                    break
             room = int(out("bash", str(HERE / "wf-resources.sh"), "workers") or 1)
-        if s["id"] in running() | starting():  # opened by hand, or by another restore
+        if s["id"] in late:
+            continue
+        procs = resumed()
+        if s["id"] in running() or s["id"] in procs:  # opened by hand, or by another restore
+            if not procs.get(s["id"], True):
+                batch[s["id"]] = label
             print(f"  - {label}: already open")
             continue
         room -= 1
@@ -278,7 +290,7 @@ def restore(project, dry, at, app):
             batch[s["id"]] = label
         failed += r.returncode != 0
         print(f"  {'✓' if r.returncode == 0 else '✗'} {label}" + (f": {r.stderr.strip()}" if r.returncode else ""), flush=True)
-    late = late or not_started(batch)
+    late.update(not_started(batch)[0])
     for label in late.values():
         print(f"  ? {label}: opened, but Claude has not started. Look at its tab, and for a macOS dialog asking for access to its folder")
     failed += len(late)

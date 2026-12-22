@@ -45,8 +45,11 @@ opens an empty window of its own.
 
 The first time, macOS asks whether iTerm2 may read the Documents folder (or Desktop, Downloads), and the
 sessions launched from there stay blank until the user allows it. `restore` waits for Claude to start in
-each batch: when one does not, it marks it `?`, opens no more and exits 1. Tell the user to look for that
-dialog; once the session loads, run the same `restore --at` again for the rest. It never opens one twice.
+each batch and marks `?` the ones that did not, exiting 1. When one is stuck there, it opens no more: tell
+the user to look for that dialog and, once the session loads, run the same `restore --at` again for the
+rest. One that ended at once, with an error in its tab, does not hold the others. Before running it again,
+have the user close any tab where Claude never began: a shell still loading is not seen, and it would be
+opened twice.
 
 macOS only. Sessions lost to a hard power-off never closed, so they carry no mark:
 they are in the list, to resume by hand.
