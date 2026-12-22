@@ -7,11 +7,16 @@ from pathlib import Path
 
 LIB = Path(__file__).resolve().parent / "wf-lib.sh"
 MIDWAY = (("rebase-merge", "a rebase"), ("rebase-apply", "a rebase"), ("MERGE_HEAD", "a merge"),
-          ("CHERRY_PICK_HEAD", "a cherry-pick"), ("REVERT_HEAD", "a revert"), ("BISECT_LOG", "a bisect"))
+          ("CHERRY_PICK_HEAD", "a cherry-pick"), ("REVERT_HEAD", "a revert"), ("BISECT_LOG", "a bisect"),
+          ("sequencer", "a cherry-pick or revert of several commits"))
 
 
 class Failed(Exception):
     """A command that failed or did not answer; the text says why, in one line."""
+
+
+class NoAnswer(Failed):
+    """It did not end in time, which is never a "no"."""
 
 
 def run(cmd, cwd=None, timeout=10):
@@ -36,7 +41,7 @@ def run(cmd, cwd=None, timeout=10):
         except OSError:
             pass
         p.wait()
-        raise Failed("%s did not answer in %d s" % (" ".join(cmd[:2]), timeout))
+        raise NoAnswer("%s did not answer in %d s" % (" ".join(cmd[:2]), timeout))
     return p.returncode, out.decode("utf-8", "surrogateescape"), err.decode("utf-8", "replace")
 
 
@@ -59,6 +64,8 @@ class Repo:
         """Empty when git fails: for questions whose "no" is a failure."""
         try:
             return self.git(*args, **kw)
+        except NoAnswer:
+            raise
         except Failed:
             return ""
 
@@ -103,9 +110,10 @@ class Repo:
     # -- remotes ------------------------------------------------------------
 
     def fetch(self, remote, ref):
-        """Brings the objects only. Whether it worked shows in has()."""
+        """Brings the objects only: an empty refmap, or git would also move the user's copy of the
+        remote branch, and with it what --force-with-lease checks. has() tells whether it worked."""
         try:
-            self.git("fetch", "-q", "--no-tags", "--no-write-fetch-head", remote, ref, timeout=30)
+            self.git("fetch", "-q", "--no-tags", "--no-write-fetch-head", "--refmap=", remote, ref, timeout=30)
         except Failed:
             pass
 
@@ -113,6 +121,11 @@ class Repo:
         """{branch: sha} on the remote now. Raises Failed when it does not answer."""
         text = self.git("ls-remote", "--heads", remote, timeout=15)
         return {ref[len("refs/heads/"):]: sha for sha, ref in (line.split("\t", 1) for line in text.splitlines() if "\t" in line)}
+
+    def upstream(self, branch):
+        """The name the branch has on its remote, which a local rename does not change."""
+        ref = self.try_git("config", "--get", "branch.%s.merge" % branch).strip()
+        return ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else branch
 
     def remote_head(self, remote):
         return self.try_git("symbolic-ref", "-q", "--short", "refs/remotes/%s/HEAD" % remote).strip()[len(remote) + 1:]

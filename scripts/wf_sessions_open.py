@@ -97,8 +97,17 @@ def _launch_of(sid):
     return ""
 
 
+def ticket_bound(sid):
+    """The ticket wf-session-guard tied the session to, wherever it was launched; "" if none."""
+    try:
+        ticket = json.loads((CLAUDE / "workflow/session-tickets" / f"{sid}.json").read_text()).get("ticket")
+        return ticket if isinstance(ticket, str) else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def open_folders():
-    """([(folder, session name)] of the sessions open now, why it could not be told or "").
+    """([(folder, session name, its ticket)] of the sessions open now, why it could not be told or "").
     Unlike running(), a doubt counts as open: whoever asks is about to delete the folder."""
     folder, found, doubt = CLAUDE / "sessions", [], ""
     if not folder.is_dir():
@@ -126,14 +135,14 @@ def open_folders():
         if pid not in procs or (len(start) == 5 and start != procs[pid]):
             continue
         if isinstance(d.get("cwd"), str) and d["cwd"]:
-            found.append((d["cwd"], str(d.get("name") or d.get("sessionId") or pid)))
+            found.append((d["cwd"], str(d.get("name") or d.get("sessionId") or pid), ticket_bound(d.get("sessionId"))))
         else:
             doubt = f"the session file {f.name} names no folder"
     for sid, started in resumed().items():
         if not started:
             launch = _launch_of(sid)
             if launch:
-                found.append((launch, sid))
+                found.append((launch, sid, ticket_bound(sid)))
             else:
                 doubt = f"session {sid} is starting, its folder is unknown"
     return found, doubt

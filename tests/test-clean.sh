@@ -49,7 +49,7 @@ pr() {  # <number> <state> <head branch> <head sha> <merge sha> [target] [fork]
 git init -q --bare -b main "$SB/remote/r.git"
 git clone -q "$SB/remote/r.git" "$SB/host" 2>/dev/null
 R="$SB/w/repo"; W="$SB/w/.worktrees"
-( cd "$SB/host" && git checkout -q -b main 2>/dev/null; printf '.env\nign/\nnode_modules/\n.claude/\n' > .gitignore; echo 1 > base; git add -A; git commit -qm base
+( cd "$SB/host" && git checkout -q -b main 2>/dev/null; printf '.env*\nign/\nnode_modules/\n.claude/\n' > .gitignore; echo 1 > base; git add -A; git commit -qm base
   git push -q origin main; git push -q origin main:develop )
 git clone -q "$SB/remote/r.git" "$R"; cd "$R" || exit 1
 case "$(pwd -P)" in "$SB"/*) ;; *) echo "refusing to run outside $SB"; exit 1 ;; esac
@@ -103,6 +103,12 @@ wt MA-25 feat/MA-25; push MA-25; merge feat/MA-25 >/dev/null; git worktree lock 
 wt MA-26 feat/MA-26; push MA-26; merge feat/MA-26 >/dev/null; rm "$W/MA-26/repo/.git"
 wt MA-27 feat/MA-27; push MA-27; merge feat/MA-27 >/dev/null; rm -rf "$W/MA-27/repo"
 wt MA-28 feat/MA-28; push MA-28; merge feat/MA-28 >/dev/null; touch "$(git -C "$W/MA-28/repo" rev-parse --absolute-git-dir)/MERGE_HEAD"
+wt MA-29 feat/MA-29; push MA-29; merge feat/MA-29 >/dev/null; mkdir "$(git -C "$W/MA-29/repo" rev-parse --absolute-git-dir)/sequencer"
+wt MA-30 feat/MA-30; push MA-30; merge feat/MA-30 >/dev/null; git branch -qm feat/MA-30 feat/MA-30-new; state MA-30 feat/MA-30-new
+( cd "$SB/host" && git fetch -q && git checkout -q feat/MA-30 && git commit -q --allow-empty -m theirs && git push -q origin feat/MA-30 )
+wt MA-31 feat/MA-31; push MA-31; merge feat/MA-31 >/dev/null; mkdir "$W/MA-31/repo/node_modules"; git init -q "$W/MA-31/repo/node_modules/dep"
+wt MA-32 feat/MA-32; push MA-32; merge feat/MA-32 >/dev/null; echo "SECRET=other" > "$W/MA-32/repo/.env.local"
+wt MA-33 feat/MA-33; push MA-33; merge feat/MA-33 >/dev/null
 wt MA-11 feat/MA-11; git merge -q --no-ff -m "not pushed" feat/MA-11
 
 # One open session in a folder inside a worktree, written through a link; one whose pid is another process now.
@@ -110,6 +116,9 @@ sleep 300 & LIVE=$!
 BORN="$(TZ=UTC LC_ALL=C ps -o lstart= -p "$LIVE")"
 printf '{"pid": %s, "sessionId": "s1", "name": "OPEN-1", "procStart": "%s", "cwd": "%s"}' "$LIVE" "$BORN" "$SB/link/MA-19/repo/ign" > "$HOME/.claude/sessions/$LIVE.json"
 printf '{"pid": %s, "sessionId": "s2", "procStart": "Mon Jan  5 10:00:00 2026", "cwd": "%s"}' "$LIVE" "$W/MA-1/repo" > "$HOME/.claude/sessions/1.json"
+# One launched in another folder, and tied to MA-33 by the session guard.
+printf '{"pid": %s, "sessionId": "s3", "name": "AWAY", "procStart": "%s", "cwd": "%s"}' "$LIVE" "$BORN" "$SB" > "$HOME/.claude/sessions/3.json"
+mkdir -p "$HOME/.claude/workflow/session-tickets"; echo '{"ticket": "MA-33"}' > "$HOME/.claude/workflow/session-tickets/s3.json"
 closed() {  # <id> <title> <launch folder>
   local d; d="$HOME/.claude/projects/$(printf '%s' "$3" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$d"
   printf '{"cwd": "%s", "entrypoint": "cli"}\n{"customTitle": "%s"}\n' "$3" "$2" > "$d/$1.jsonl"
@@ -118,7 +127,7 @@ closed c1 CLOSED-1 "$W/MA-1/repo"; closed c2 CLOSED-SUB "$W/MA-1/repo/node_modul
 
 [ -z "${TIMING:-}" ] || echo "setup: ${SECONDS}s"
 echo "═══ the list ═══"
-BEFORE="$(git for-each-ref refs/heads; git worktree list)"
+git fetch -q origin main; refs() { git for-each-ref | grep -v refs/remotes/origin/main; git worktree list; }; BEFORE="$(refs)"
 # Independent listings, two at a time: the JSON, and the text without a host.
 bash "$C" --json > "$SB/json" 2> "$SB/err" & J=$!
 mkdir "$SB/bin2"; printf '#!/bin/bash\necho "gh auth login" >&2; exit 4\n' > "$SB/bin2/gh"; chmod +x "$SB/bin2/gh"
@@ -130,7 +139,7 @@ is "merged with a merge commit; an equal .env and node_modules do not matter" MA
 is "squashed: only its PR knows"                       MA-2/repo  "safe merged"
 is "fast-forwarded"                                    MA-3/repo  "safe merged"
 is "a reused name is not the old PR"                   MA-5/repo  "doubtful later-commits"
-is "nor a fork's branch of the same name"              MA-6/repo  "doubtful later-commits"
+is "nor a fork's branch of the same name"              MA-6/repo  "doubtful not-merged"
 is "an open PR to another target wins over a merge"    MA-7/repo  "doubtful pr-open"
 is "a PR merged into a parent did not reach the base"  MA-8/repo  "doubtful pr-elsewhere"
 is "a worktree that holds another one"                 MA-9/repo  "in-use worktree-inside"
@@ -153,10 +162,15 @@ is "locked"                                            MA-25/repo "in-use locked
 is "its .git is gone and its folder is not"            MA-26/repo "in-use broken"
 is "its folder is gone"                                MA-27/repo "safe merged"
 is "a merge halfway"                                   MA-28/repo "in-use midway"
+is "several cherry-picks halfway"                      MA-29/repo "in-use midway"
+is "renamed here: its remote name still counts"        MA-30/repo "doubtful remote-extra"
+is "a repository in node_modules is a dependency"      MA-31/repo "safe merged"
+is "a .env nobody configured to copy"                  MA-32/repo "doubtful at-risk"
+is "an open session tied to the ticket, elsewhere"     MA-33/repo "in-use session"
 eq "the main checkout is not a row" "0" "$(jq --arg r "$R" '[.rows[] | select(.path == $r)] | length' "$SB/json")"
 eq "closed sessions started there, or in a folder inside" "CLOSED-1 CLOSED-SUB" "$(jq -r '.rows[] | select(.id == "MA-1/repo") | .closed_sessions | join(" ")' "$SB/json")"
 hasnt "the content of a .env is never printed" "SECRET" "$(cat "$SB/json" "$SB/nologin")"
-eq "and nothing was changed" "$BEFORE" "$(git for-each-ref refs/heads; git worktree list)"
+eq "and nothing was changed" "$BEFORE" "$(refs)"
 
 [ -z "${TIMING:-}" ] || echo "lists: ${SECONDS}s"
 echo "═══ without the host ═══"
@@ -174,7 +188,10 @@ OUT="$(bash "$C" MA-1)"; has "an answer in another shape falls back to git" "dec
 eq "and is asked once" "1" "$(wc -l < "$SB/gh-calls" | tr -d ' ')"; rm "$SB/gh-fails"
 mv "$SB/remote" "$SB/away"; OUT="$(bash "$C" MA-1)"; mv "$SB/away" "$SB/remote"
 has "a remote that does not answer is said" "the base may be stale" "$OUT"
-has "and its branches too" "origin did not answer" "$OUT"
+has "and the row is not given as clean" "origin did not answer: it may have" "$OUT"
+printf '#!/bin/bash\ncase "$*" in *branch.feat/MA-1.merge*) sleep 30 ;; esac\nexec %s "$@"\n' "$(command -v git)" > "$SB/bin/git"; chmod +x "$SB/bin/git"
+OUT="$(bash "$C" --json MA-1 | jq -r '.rows[].class')"; rm "$SB/bin/git"; hash -r
+eq "a git call that hangs leaves that row to look at" "doubtful" "$OUT"
 echo broken > "$HOME/.claude/sessions/$LIVE.json"
 has "a session file that cannot be read leaves every row in use" "MA-1/repo in-use" "$(one MA-1)"
 mv "$HOME/.claude/sessions" "$SB/s"; has "so does having none" "MA-1/repo in-use" "$(one MA-1)"; mv "$SB/s" "$HOME/.claude/sessions"

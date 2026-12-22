@@ -22,10 +22,10 @@ def same_file(a, b):
         return False
 
 
-def at_risk(repo, path, copied):
-    """[path, size, mtime] of the untracked files under the worktree.copy paths that are not the
-    same in the main checkout, or are missing there."""
-    found = []
+def at_risk(repo, path, copied, names):
+    """[path, size, mtime] of the untracked files under the worktree.copy paths, and of any .env,
+    that are not the same in the main checkout, or are missing there."""
+    found = [n for n in names if os.path.basename(n).startswith(".env") and not n.endswith("/")]
     for entry in copied:
         # A path that is not in this worktree lists nothing, which is right: nothing to lose.
         found += [f for f in _listed(repo, path, "--", entry) if not f.endswith("/")]
@@ -42,7 +42,7 @@ def nested(path, names, known):
     """The repositories inside the ignored folders, which go with the worktree and which its
     status does not show. known: real paths of the registered worktrees, told apart elsewhere."""
     found = []
-    for name in (n for n in names if n.endswith("/")):
+    for name in (n for n in names if n.endswith("/") and os.path.basename(n[:-1]) != "node_modules"):
         for here, folders, files in os.walk(os.path.join(path, name)):
             if ".git" in folders or ".git" in files:
                 if os.path.realpath(here) not in known:

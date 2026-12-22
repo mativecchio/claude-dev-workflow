@@ -27,7 +27,7 @@ def own_commits(reflog, tip, on_line, names, anc):
         onto = re.search(r" onto ([0-9a-f]{7,})$", message)
         if onto and sha.startswith(onto[1]):  # rebased with nothing of its own: it is the base
             continue
-        if re.match(r"(%s)\b" % "|".join(OWN), message) and anc(sha, tip) and anc(sha, first[0]) is False:
+        if re.match(r"(%s)\b|pull\b.*\(finish\)" % "|".join(OWN), message) and anc(sha, tip) and anc(sha, first[0]) is False:
             return True
     return False if made else None
 
@@ -49,7 +49,9 @@ def merged_by_git(in_base, in_local, own):
 def match_pr(prs, tip, base, reached, anc, parent, count):
     """What the branch's PRs say -> ((state, code, text) or None to ask git, the PR that confirms,
     a note for when git does not confirm either). An open PR wins whatever its target; a merged
-    one counts only when it reached the base; a closed one says no."""
+    one counts only when it reached the base; a closed one says no unless git knows better. A
+    fork's counts only at this very commit: its branch may just share the name."""
+    prs = [p for p in prs if not p["fork"] or p["head"] == tip]
     for p in prs:
         if p["state"] == "open":
             return ("no", "pr-open", "PR #%s is open" % p["number"]), None, None
@@ -60,14 +62,14 @@ def match_pr(prs, tip, base, reached, anc, parent, count):
             continue
         before = p["merge"] and parent(p["merge"])
         # A reused name can start at the fork point, which is in the old PR's head too: hence `before`.
-        behind = not p["fork"] and before and anc(tip, p["head"]) and anc(tip, before) is False
+        behind = before and anc(tip, p["head"]) and anc(tip, before) is False
         if tip == p["head"] or behind:
             return ("merged", "merged", "merged, PR #%s" % p["number"]), p, None
         n = count(tip, p["head"])
         note = note or ("later-commits", "%s after PR #%s" % ("%d commits" % n if n else "it changed", p["number"]))
     for p in prs:
         if p["state"] == "closed":
-            return ("no", "pr-closed", "PR #%s was closed without merging" % p["number"]), None, None
+            note = note or ("pr-closed", "PR #%s was closed without merging" % p["number"])
     return None, None, note
 
 
@@ -86,9 +88,9 @@ def same(a, b, ignore_case):
 
 def long_lived(branch, base, deploy, remote_head, ignore_case=False):
     """Branches nobody deletes after a merge."""
-    model = deploy.get("branch_model")
-    names = LONG_LIVED | {base, remote_head} | set(deploy.get("protected") or [])
-    names |= set(model.values()) if isinstance(model, dict) else set()
+    model, protected = deploy.get("branch_model"), deploy.get("protected")
+    names = [*LONG_LIVED, base, remote_head, *(model.values() if isinstance(model, dict) else []),
+             *(protected if isinstance(protected, list) else [protected])]
     if any(isinstance(n, str) and n and same(n, branch, ignore_case) for n in names):
         return True
     pattern = deploy.get("release_branch_pattern")
@@ -104,12 +106,19 @@ def ticket_of(branch, folder, states, pattern, ignore_case=False):
     filed = next((t for t in states if folder and t.lower() == folder.lower()), "")
     if branch:
         owner = next((t for t, b in states.items() if b and same(b, branch, ignore_case)), "")
-        if owner or filed:
-            return owner or filed, True
+        if owner or filed:  # slices of one feature share the branch: the folder says whose it is
+            return filed or owner, True
         key = re.search(pattern, branch)
         if key:
             return key[0], True
     return filed or folder, False
+
+
+def python_pattern(pattern):
+    """A ticket_pattern as grep -E reads it, for re: its classes are the difference."""
+    for name, chars in (("upper", "A-Z"), ("lower", "a-z"), ("alpha", "A-Za-z"), ("digit", "0-9"), ("alnum", "A-Za-z0-9")):
+        pattern = pattern.replace("[:%s:]" % name, chars)
+    return pattern
 
 
 def _some(paths):
@@ -160,6 +169,8 @@ def classify(f):
         n = f["remote_extra"]
         doubt.append(("remote-extra", "%s has commits that are not here" % f["remote"] if n < 0
                       else "%s has %d commits more" % (f["remote"], n)))
+    if f.get("remote_unknown"):
+        doubt.append(("remote-unknown", "%s did not answer: it may have commits that are not here" % f["remote"]))
     if f.get("targeted_by"):
         doubt.append(("targeted", "open PRs into it: %s" % _some(["#%s" % n for n in f["targeted_by"]])))
     if f.get("nested"):

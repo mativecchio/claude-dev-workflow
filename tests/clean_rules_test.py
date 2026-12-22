@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
 from wf_clean_rules import (classify, decide_merge, long_lived, match_pr, merged_by_git, own_commits,  # noqa: E402
-                            ticket_of, token)
+                            python_pattern, ticket_of, token)
 
 MERGED = ("merged", "merged", "merged")
 
@@ -70,6 +70,14 @@ class OwnCommits(unittest.TestCase):
         log = [self.NEW, ("c" * 40, "rebase (finish): refs/heads/feat/x onto " + "b" * 40)]
         self.assertIs(own_commits(log, "c" * 40, True, (), history(("a", "c" * 40))), True)
 
+    def test_checked_out_by_name_which_git_writes_in_full(self):
+        names = ("origin/feat/x", "refs/remotes/origin/feat/x")
+        self.assertIs(own_commits([("a", "branch: Created from refs/remotes/origin/feat/x")], "a", False, names, history()), True)
+
+    def test_pull_rebase_then_fast_forward(self):
+        log = [self.NEW, ("z", "commit: mine"), ("c" * 40, "pull --rebase origin main (finish): refs/heads/x onto " + "b" * 40)]
+        self.assertIs(own_commits(log, "c" * 40, True, (), history(("a", "c" * 40))), True)
+
     def test_no_reflog(self):
         self.assertIsNone(own_commits([], "a", True, (), history()))
         self.assertIsNone(own_commits([("b", "commit: cut log")], "b", True, (), history()))
@@ -108,6 +116,10 @@ class ByPR(unittest.TestCase):
     def test_commits_after_the_pr(self):
         self.assertEqual(ask([pr(1)], "t", history(("h", "t"))), (None, None, "later-commits"))
 
+    def test_a_forks_open_or_closed_pr_with_the_same_name_says_nothing(self):
+        for state in ("open", "closed"):
+            self.assertEqual(ask([pr(1, state, fork=True)], "t"), (None, None, None), state)
+
     def test_a_fork_counts_only_at_the_same_commit(self):
         self.assertIsNone(ask([pr(1, fork=True)], "t", history(("t", "h")))[0])
         self.assertEqual(ask([pr(1, fork=True)], "h")[0], "merged")
@@ -119,7 +131,7 @@ class ByPR(unittest.TestCase):
         self.assertEqual(ask([pr(1, target="parent")], "h", reached=("m",))[0], "merged")
 
     def test_closed(self):
-        self.assertEqual(ask([pr(1, "closed")], "h")[0], "pr-closed")
+        self.assertEqual(ask([pr(1, "closed")], "h"), (None, None, "pr-closed"))
 
     def test_reopened_as_another_pr(self):
         self.assertEqual(ask([pr(2), pr(1, "closed")], "h")[0], "merged")
@@ -143,6 +155,17 @@ class Branches(unittest.TestCase):
         for b in ("next", "live", "release/1.2", "trunk", "dev"):
             self.assertTrue(long_lived(b, "dev", deploy, "trunk"), b)
         self.assertFalse(long_lived("release-notes", "dev", deploy, "trunk"))
+
+    def test_odd_config_values_do_not_break_it(self):
+        self.assertTrue(long_lived("live", "main", {"branch_model": {"a": ["x"]}, "protected": "live"}, ""))
+        self.assertFalse(long_lived("l", "main", {"branch_model": [1], "protected": "live"}, ""))
+
+    def test_a_pattern_written_for_grep(self):
+        self.assertEqual(ticket_of("fix/MA-9-x", "", {}, python_pattern("[[:upper:]]+-[[:digit:]]+")), ("MA-9", True))
+
+    def test_a_branch_shared_by_two_slices_is_of_the_folders_ticket(self):
+        states = {"003-api": "003-login", "003-web": "003-login"}
+        self.assertEqual(ticket_of("003-login", "003-web", states, "x"), ("003-web", True))
 
     def test_case(self):
         self.assertTrue(long_lived("Develop", "main", {}, "", True))
@@ -175,7 +198,7 @@ class Classes(unittest.TestCase):
         for code, fact in (("error", {"error": "x"}), ("long-lived", {"long_lived": True, "is_ticket": False}),
                            ("no-ticket", {"is_ticket": False}), ("hidden", {"hidden": [["f", 1, 1]]}),
                            ("not-started", {"merge": ("not-started", "not-started", "x")}),
-                           ("remote-extra", {"remote_extra": 2}), ("remote-extra", {"remote_extra": -1}),
+                           ("remote-extra", {"remote_extra": 2}), ("remote-extra", {"remote_extra": -1}), ("remote-unknown", {"remote_unknown": True}),
                            ("targeted", {"targeted_by": [4]}), ("nested", {"nested": ["ign/r"]}),
                            ("at-risk", {"at_risk": [[".env", 1, 1]]})):
             self.assertEqual(codes(**fact), ("doubtful", [code]), code)
