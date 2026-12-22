@@ -307,6 +307,22 @@ _wf_ref() {  # <name> [remote]
   printf '%s/%s' "$r" "$n"
 }
 
+# What to leave out to count a branch's own commits: `^<ref>` for the local base
+# and for its remote's, one per line, for `git rev-list|log --stdin`. Both, since
+# either may be behind the other. Exit 1 when neither exists.
+_wf_not_base() {  # <base>
+  local b="${1:-}" r found=1
+  [ -n "$b" ] || return 1
+  if git show-ref --verify -q "refs/heads/$b" 2>/dev/null; then
+    printf '^refs/heads/%s\n' "$b"; found=0
+  fi
+  r="$(_wf_remote "$b")"
+  if [ -n "$r" ] && git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then
+    printf '^refs/remotes/%s/%s\n' "$r" "$b"; found=0
+  fi
+  return "$found"
+}
+
 # git on the network without ever waiting on a prompt: a Bash call that asks
 # for a password just hangs.
 _wf_git_net() {
@@ -713,8 +729,8 @@ wf_checkout_busy() (
     echo free; exit 1
   fi
   [ -n "$dirty" ] && { echo "busy $owner uncommitted changes"; exit 0; }
-  if bref="$(_wf_ref "$base")"; then
-    n="$(git rev-list --count "$bref..HEAD" 2>/dev/null)"
+  if not="$(_wf_not_base "$base")"; then
+    n="$(printf '%s\n' "$not" | git rev-list --count --stdin HEAD 2>/dev/null)"
     case "$n" in ''|*[!0-9]*) n=0 ;; esac
     [ "$n" -gt 0 ] && { echo "busy $owner $n commits ahead of $base"; exit 0; }
   else
@@ -1484,12 +1500,12 @@ wf_spec_merged() {
 # with a pointer to nothing, even though the content shipped unchanged under a
 # new hash. Never store a hash: resolve it here at read time.
 wf_commits() {
-  local t b
+  local t not
   t="${1:-}"
   [ -n "$t" ] || t="$(wf_ticket)" || return 1
   [ -n "$t" ] || return 1
-  b="$(wf_base)"
-  git log --format='%h %s' --grep="$t" "$b..HEAD" 2>/dev/null
+  not="$(_wf_not_base "$(wf_base)")" || return 1
+  printf '%s\n' "$not" | git log --format='%h %s' --grep="$t" --stdin HEAD 2>/dev/null
 }
 
 # The project's base branch. Precedence: config > existing branch > main.

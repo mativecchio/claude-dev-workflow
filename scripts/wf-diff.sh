@@ -16,8 +16,8 @@
 # with a local base 12 commits behind: 31 files / 1165 lines / 20 commits
 # against the local ref, versus 4 files / 685 lines / 8 commits against
 # origin's — two unrelated tickets swept in. So: compute the merge-base
-# against both `<base>` and `origin/<base>`, and keep whichever is a
-# descendant of the other.
+# against both `<base>` and `<remote>/<base>` (the remote git itself would use
+# for the base, usually origin), and keep whichever is a descendant of the other.
 #
 # Usage:
 #   wf-diff.sh              full diff
@@ -34,7 +34,7 @@
 #                           files by default). Exit 3 when over, 0 otherwise.
 #
 # Optional: --branch <branch> to diff another branch instead of HEAD.
-# Optional: --fetch  refresh origin/<base> before resolving. Only updates the
+# Optional: --fetch  refresh <remote>/<base> before resolving. Only updates the
 #           remote-tracking ref — it never touches the working tree or a local
 #           branch, so it is safe to run while someone is working in the repo.
 # Optional: --committed  weigh the commits only: what an MR will hold, without
@@ -57,48 +57,50 @@ git rev-parse --git-dir >/dev/null 2>&1 || { echo "wf-diff: not a git repo" >&2;
 
 BASE="$(wf_base 2>/dev/null)"
 [ -n "$BASE" ] || BASE="main"
+REMOTE="$(_wf_remote "$BASE" 2>/dev/null)"
+[ -n "$REMOTE" ] || REMOTE="origin"
 
-HAS_ORIGIN=0
-git show-ref --verify --quiet "refs/remotes/origin/$BASE" 2>/dev/null && HAS_ORIGIN=1
+HAS_REMOTE=0
+git show-ref --verify --quiet "refs/remotes/$REMOTE/$BASE" 2>/dev/null && HAS_REMOTE=1
 
 if [ "$DO_FETCH" -eq 1 ]; then
-  # Explicit refspec on purpose: this updates refs/remotes/origin/<base> and
+  # Explicit refspec on purpose: this updates refs/remotes/<remote>/<base> and
   # nothing else. No local branch moves, no merge, no working-tree change.
-  if git fetch --quiet origin "+refs/heads/$BASE:refs/remotes/origin/$BASE" 2>/dev/null; then
-    HAS_ORIGIN=1
-  elif [ "$HAS_ORIGIN" -eq 1 ]; then
+  if git fetch --quiet "$REMOTE" "+refs/heads/$BASE:refs/remotes/$REMOTE/$BASE" 2>/dev/null; then
+    HAS_REMOTE=1
+  elif [ "$HAS_REMOTE" -eq 1 ]; then
     # Keep the ref we already have: falling back to the local base here would
     # reintroduce the very fork-point bug --fetch exists to avoid. But the
     # refresh was asked for and did not happen, so the base may be behind.
-    printf 'wf-diff: git fetch failed (offline or no access) — using the origin/%s ref already on disk, which may be stale.\n' "$BASE" >&2
+    printf 'wf-diff: git fetch failed (offline or no access) — using the %s ref already on disk, which may be stale.\n' "$REMOTE/$BASE" >&2
   else
-    printf 'wf-diff: git fetch failed and there is no origin/%s ref — falling back to the local %s branch, which may give a fork point that is too early.\n' "$BASE" "$BASE" >&2
+    printf 'wf-diff: git fetch failed and there is no %s ref — falling back to the local %s branch, which may give a fork point that is too early.\n' "$REMOTE/$BASE" "$BASE" >&2
   fi
 fi
 
 MB_LOCAL="$(git merge-base "$REF" "$BASE" 2>/dev/null)"
-MB_ORIGIN=""
-[ "$HAS_ORIGIN" -eq 1 ] && MB_ORIGIN="$(git merge-base "$REF" "origin/$BASE" 2>/dev/null)"
+MB_REMOTE=""
+[ "$HAS_REMOTE" -eq 1 ] && MB_REMOTE="$(git merge-base "$REF" "$REMOTE/$BASE" 2>/dev/null)"
 
 # Keep the later fork point. A stale local base gives an ancestor of the real
 # one, which is precisely how other tickets' merged commits leak into the diff.
 BASE_REF="$BASE"
-if [ -n "$MB_LOCAL" ] && [ -n "$MB_ORIGIN" ] && [ "$MB_LOCAL" != "$MB_ORIGIN" ]; then
-  if git merge-base --is-ancestor "$MB_LOCAL" "$MB_ORIGIN" 2>/dev/null; then
-    MB="$MB_ORIGIN"; BASE_REF="origin/$BASE"
-    printf 'wf-diff: local %s is behind origin/%s — using origin/%s as the base (local would add %s unrelated commit(s) to this diff)\n' \
-      "$BASE" "$BASE" "$BASE" "$(git rev-list --count "$MB_LOCAL..$MB_ORIGIN" 2>/dev/null)" >&2
+if [ -n "$MB_LOCAL" ] && [ -n "$MB_REMOTE" ] && [ "$MB_LOCAL" != "$MB_REMOTE" ]; then
+  if git merge-base --is-ancestor "$MB_LOCAL" "$MB_REMOTE" 2>/dev/null; then
+    MB="$MB_REMOTE"; BASE_REF="$REMOTE/$BASE"
+    printf 'wf-diff: local %s is behind %s — using %s as the base (local would add %s unrelated commit(s) to this diff)\n' \
+      "$BASE" "$REMOTE/$BASE" "$REMOTE/$BASE" "$(git rev-list --count "$MB_LOCAL..$MB_REMOTE" 2>/dev/null)" >&2
   else
     MB="$MB_LOCAL"
   fi
-elif [ -n "$MB_ORIGIN" ] && [ -z "$MB_LOCAL" ]; then
-  MB="$MB_ORIGIN"; BASE_REF="origin/$BASE"
+elif [ -n "$MB_REMOTE" ] && [ -z "$MB_LOCAL" ]; then
+  MB="$MB_REMOTE"; BASE_REF="$REMOTE/$BASE"
 else
   MB="$MB_LOCAL"
 fi
 
-if [ "$HAS_ORIGIN" -eq 0 ] && [ "$DO_FETCH" -eq 0 ]; then
-  printf 'wf-diff: no origin/%s ref — the base is the local branch only. Run with --fetch if this repo has a remote.\n' "$BASE" >&2
+if [ "$HAS_REMOTE" -eq 0 ] && [ "$DO_FETCH" -eq 0 ]; then
+  printf 'wf-diff: no %s ref — the base is the local branch only. Run with --fetch if this repo has a remote.\n' "$REMOTE/$BASE" >&2
 fi
 
 # No merge-base (nonexistent base) or no commits of our own: the work is in the

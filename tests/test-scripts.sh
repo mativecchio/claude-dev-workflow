@@ -1068,6 +1068,30 @@ has "and it says so" "base nope not found" "$(bash "$S/wf-lib.sh" checkout-busy 
 cd /; bash "$S/wf-lib.sh" checkout-busy MA-851 >/dev/null 2>&1; eq "outside a repo it cannot tell" "2" "$?"
 rm -rf "$CB"
 
+echo "═══ base on any remote ═══"
+# The only remote is `upstream`, and the local base is one commit behind it.
+AR="$(mktemp -d)"; git init -q --bare "$AR/up.git"; git init -q -b main "$AR/r"; cd "$AR/r" || exit 1
+git config user.email t@t.t; git config user.name t; git remote add upstream "$AR/up.git"
+mkdir -p .claude/workflow; echo '{ "base_branch": "main" }' > .claude/workflow/config.json
+echo .claude > .gitignore; git add .gitignore; git commit -qm base; git push -q upstream main
+git checkout -qb other; echo o > other.txt; git add other.txt; git commit -qm "MA-871 other"; git push -q upstream other:main
+git fetch -q upstream; git checkout -q --no-track -b MA-870-x upstream/main; git branch -qD other
+eq  "a clean branch from a newer remote base: free" "free rc=1" "$(busy MA-872)"
+echo m > mine.txt; git add mine.txt; git commit -qm "MA-870 mine"
+eq  "only its own commits count as ahead" "busy MA-870 1 commits ahead of main rc=0" "$(busy MA-872)"
+eq  "wf-diff leaves out what came from the remote base" "mine.txt" "$(bash "$S/wf-diff.sh" --files 2>/dev/null)"
+has "wf-diff names the remote it used" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base 2>/dev/null)"
+eq  "commits leaves out the remote base's" "" "$(bash "$S/wf-lib.sh" commits MA-871)"
+git update-ref -d refs/remotes/upstream/main
+has "--fetch refreshes that remote" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base --fetch 2>/dev/null)"
+git branch -qD main
+eq  "no local base: wf-diff uses the remote's" "mine.txt" "$(bash "$S/wf-diff.sh" --files 2>/dev/null)"
+has "no local base: commits still lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" commits MA-870 2>/dev/null)"
+git branch -q main upstream/main; git checkout -q main; echo l > local.txt; git add local.txt; git commit -qm unpushed
+git checkout -qb MA-873-y
+eq  "unpushed commits of the local base are not the branch's" "free rc=1" "$(busy MA-872)"
+cd /; rm -rf "$AR"
+
 echo "═══ tracker status ═══"
 TK="$(mktemp -d)"; cd "$TK" || exit 1
 git init -q -b develop .; git config user.email t@t.t; git config user.name t
