@@ -443,6 +443,23 @@ for c in wf wf-refine wf-analyze wf-review-plan wf-implement wf-validate wf-test
 done
 
 echo ""
+echo "═══ docs line before the MR ═══"
+# The rule lives once, in the guide; both closing stages have to point at it.
+DOCS_RULE="Before the MR: the docs line"
+if grep -qxF "## $DOCS_RULE" "$REPO/guides/documentation.md"; then
+  ok "the guide has the docs line rule"
+else
+  bad "the guide has the docs line rule" "## $DOCS_RULE" "no such section"
+fi
+for c in wf-test wf-quick; do
+  if tr '\n' ' ' < "$REPO/commands/$c.md" | grep -qF "guides/documentation.md\` → *$DOCS_RULE*"; then
+    ok "/$c applies the docs line rule"
+  else
+    bad "/$c applies the docs line rule" "a pointer to *$DOCS_RULE*" "none"
+  fi
+done
+
+echo ""
 echo "═══ stage vocabulary ═══"
 # `commit` carries a model default without being a pipeline stage; validating
 # model lookups against WF_STAGES alone used to reject it.
@@ -1067,6 +1084,70 @@ eq  "base not found: only changes decide" "free rc=1" "$(busy MA-851)"
 has "and it says so" "base nope not found" "$(bash "$S/wf-lib.sh" checkout-busy MA-851 2>&1)"
 cd /; bash "$S/wf-lib.sh" checkout-busy MA-851 >/dev/null 2>&1; eq "outside a repo it cannot tell" "2" "$?"
 rm -rf "$CB"
+
+echo "═══ base on any remote ═══"
+# The only remote is `upstream`, and the local base is one commit behind it.
+AR="$(mktemp -d)"; git init -q --bare "$AR/up.git"; git init -q -b main "$AR/r"; cd "$AR/r" || exit 1
+git config user.email t@t.t; git config user.name t; git remote add upstream "$AR/up.git"
+mkdir -p .claude/workflow; echo '{ "base_branch": "main" }' > .claude/workflow/config.json
+echo .claude > .gitignore; git add .gitignore; git commit -qm base; git push -q upstream main
+git checkout -qb other; echo o > other.txt; git add other.txt; git commit -qm "MA-871 other"; git push -q upstream other:main
+git fetch -q upstream; git checkout -q --no-track -b MA-870-x upstream/main; git branch -qD other
+eq  "a clean branch from a newer remote base: free" "free rc=1" "$(busy MA-872)"
+echo m > mine.txt; git add mine.txt; git commit -qm "MA-870 mine"
+eq  "only its own commits count as ahead" "busy MA-870 1 commits ahead of main rc=0" "$(busy MA-872)"
+eq  "wf-diff leaves out what came from the remote base" "mine.txt" "$(bash "$S/wf-diff.sh" --files 2>/dev/null)"
+has "wf-diff names the remote it used" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base 2>/dev/null)"
+eq  "commits leaves out the remote base's" "" "$(bash "$S/wf-lib.sh" commits MA-871)"
+git update-ref -d refs/remotes/upstream/main
+has "--fetch refreshes that remote" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base --fetch 2>/dev/null)"
+git branch -qD main
+eq  "no local base: wf-diff uses the remote's" "mine.txt" "$(bash "$S/wf-diff.sh" --files 2>/dev/null)"
+has "no local base: commits still lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" commits MA-870 2>/dev/null)"
+git branch -q main upstream/main; git checkout -q main; echo l > local.txt; git add local.txt; git commit -qm unpushed
+git checkout -qb MA-873-y
+eq  "unpushed commits of the local base are not the branch's" "free rc=1" "$(busy MA-872)"
+git checkout -q MA-870-x; git branch -qf main main~2; git config checkout.defaultRemote nowhere
+has "a configured remote this repo lacks: wf-diff uses the one that has the base" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base 2>/dev/null)"
+eq  "and so does checkout-busy" "busy MA-870 1 commits ahead of main rc=0" "$(busy MA-872)"
+git remote add fork "$AR/none.git"; git config checkout.defaultRemote fork
+has "a remote that lacks the base: the same" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base 2>/dev/null)"
+echo '{ "base_branch": "upstream/main" }' > .claude/workflow/config.json
+has "base_branch as a remote ref: commits lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" commits MA-870 2>/dev/null)"
+echo '{ "base_branch": "main" }' > .claude/workflow/config.json; git config --unset checkout.defaultRemote; git remote remove fork
+eq  "a new branch starts from the remote base when the local one is behind" "upstream/main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+git checkout -q main; git merge -q --ff-only upstream/main; git commit -q --allow-empty -m unpushed2
+eq  "and from the local one when it has unpushed commits" "main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+git checkout -q MA-870-x
+git checkout -q main; echo '{ "base_branch": "upstream/main" }' > .claude/workflow/config.json
+eq  "base prints base_branch as configured, usable as a ref" "upstream/main" "$(bash "$S/wf-lib.sh" base)"
+eq  "its local base with unpushed commits is free" "free rc=1" "$(busy MA-872)"
+git reset -q --hard main~1
+eq  "and a new branch starts from that remote's base" "upstream/main" "$(git branch -qf old main~1; git checkout -q old; git branch -qf main main~1; bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+# origin holds an older copy; the remote the config prefers was never fetched.
+git init -q --bare "$AR/fork.git"; git remote add origin "$AR/fork.git"; git push -q origin main; git fetch -q origin
+git checkout -q MA-870-x; git config checkout.defaultRemote upstream; echo '{ "base_branch": "main" }' > .claude/workflow/config.json
+git update-ref -d refs/remotes/upstream/main
+eq  "base-start asks the preferred remote before using another's copy" "upstream/main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+git update-ref -d refs/remotes/upstream/main
+has "and so does wf-diff --fetch" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base --fetch 2>/dev/null)"
+echo '{ "base_branch": "origin/main" }' > .claude/workflow/config.json
+eq  "a remote named in base_branch wins over the default one" "origin/main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+has "in wf-diff too" "base_ref=origin/main" "$(bash "$S/wf-diff.sh" --base 2>/dev/null)"
+# The local main has commits its own remote lacks, but the config names upstream.
+git checkout -q main; git commit -q --allow-empty -m fork-only; git checkout -q MA-870-x
+echo '{ "base_branch": "upstream/main" }' > .claude/workflow/config.json
+eq  "a named remote's base never gives way to the local one" "upstream/main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+# The preferred remote does not answer: another copy is used, and it is said.
+echo '{ "base_branch": "main" }' > .claude/workflow/config.json
+git update-ref -d refs/remotes/upstream/main; git remote set-url upstream "$AR/nowhere.git"
+has "an unreachable preferred remote is said by base-start" "using origin/main instead of upstream" "$(bash "$S/wf-lib.sh" base-start 2>&1 >/dev/null)"
+has "and by wf-diff --fetch" "using origin/main instead of upstream" "$(bash "$S/wf-diff.sh" --base --fetch 2>&1 >/dev/null)"
+git remote set-url upstream "$AR/up.git"; git fetch -q upstream
+git tag v1 upstream/main; echo '{ "base_branch": "v1" }' > .claude/workflow/config.json
+has "base_branch as a tag: commits lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" commits MA-870 2>/dev/null)"
+eq  "and base-start starts from it" "v1" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+cd /; rm -rf "$AR"
 
 echo "═══ tracker status ═══"
 TK="$(mktemp -d)"; cd "$TK" || exit 1

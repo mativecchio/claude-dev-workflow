@@ -424,6 +424,7 @@ Slash commands are available for the full development cycle. Use them whenever t
 | `/wf-daily` | What to say at the daily, or record a note for it |
 | `/wf-board` | Read-only task board of the project (backlogs + wf tickets) as a page; reprioritise by asking to edit the backlog |
 | `/wf-deps` | Read-only dependency audit of one or more projects: what can be updated now, with care, or not yet and why, vulnerabilities, and whether the tests would notice |
+| `/wf-sessions` | Claude Code sessions by project; reopens the ones closed together (a reboot), in iTerm2 (a window per project) or Terminal |
 | `/wf-ready` | Take a ticket's MRs out of draft and announce them in the team's chat |
 | `/wf-test-env` | Test a change running in an environment like a QA (plan, data with a way back, browser, report by severity), or validate it in production |
 | `/wf-demo` | Live demo of a change, step by step, narrated like test-in-env's --explain --step; optional voice into a call (--voice) and spoken commands (--listen) |
@@ -557,7 +558,7 @@ echo ""
 echo "Available commands: /wf, /wf-init, /wf-quick, /wf-refine, /wf-analyze, /wf-review-plan,"
 echo "  /wf-implement, /wf-validate, /wf-test, /wf-commit, /wf-deploy,"
 echo "  /wf-mr-desc, /wf-mr-review, /wf-retro, /wf-improve, /wf-jira, /wf-daily,"
-echo "  /wf-ready, /wf-demo, /wf-test-env, /wf-discover, /wf-board, /wf-deps"
+echo "  /wf-ready, /wf-demo, /wf-test-env, /wf-discover, /wf-board, /wf-deps, /wf-sessions"
 echo ""
 echo "To set up a new project: run /wf-init from its root."
 echo "To verify that repo and installation match: install.sh --check"

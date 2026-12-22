@@ -47,7 +47,7 @@ A short task with neither has no feature, and that is fine.
 
 Branch: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* before anything else. The name comes from
 `wf-lib.sh branch-name <ticket> "<description>" fix` (type `fix` for a bug, `feat` otherwise), and
-a new branch starts from the base branch (`wf-lib.sh base`), or from the hotfix base the project's
+a new branch starts from the base branch, refreshed (`git checkout --no-track -b <name> "$(wf-lib.sh base-start)"`), or from the hotfix base the project's
 `CLAUDE.md` names for deployed-version fixes when that applies. When the guide stops (the code is
 elsewhere, the checkout is busy, the user declined), stop: the stage continues in that session.
 Once the branch is recorded (`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`), any
@@ -127,8 +127,11 @@ Write `{workflowDir}/quick.md`:
 <The three criteria and their answers, one line each.>
 <!-- Triage override: only when the user kept the quick track against a failed criterion -->
 
+## Docs
+<Filled in at Step 5: "updated — <files>", "pending — <files in another repo>" or "not needed — <reason>".>
+
 ## Verification
-<Filled in at Step 5.>
+<Filled in at Step 6.>
 ```
 
 Show the Root cause and Fix sections and ask once: **"Is this right? Shall I implement it?"**
@@ -180,6 +183,10 @@ Every quick change leaves a test behind:
   pending spec to the project's backlog (`~/.claude/scripts/wf-lib.sh config .tech_debt_log`,
   resolved against `wf-lib.sh project-root`; `~/.claude/workflow/guides/documentation.md`) — never drop it silently.
 
+Then settle the documentation: follow `~/.claude/workflow/guides/documentation.md` → *Before the MR: the docs line*, update the
+documents it finds, and write the result under *Docs* in `quick.md`. It goes before the checks, so
+they see those edits too.
+
 Then run the project's checks, capping workers to the machine budget
 (`~/.claude/scripts/wf-resources.sh workers`):
 
@@ -187,8 +194,10 @@ Then run the project's checks, capping workers to the machine budget
 ~/.claude/scripts/wf-checks.sh
 ```
 
-A failure caused by the change is fixed here. A failure that already existed on the base branch is
-reported as such (verify it on the base before saying so) and recorded in `quick.md`, not hidden.
+A failure caused by the change is fixed here; after any fix, tests and fixtures included,
+run the checks again, and if it changed code settle the docs line again first. A failure that already
+existed on the base branch is reported as such (verify it on the base before saying so) and recorded
+in `quick.md`, not hidden.
 
 ## Step 6 — Close the record
 
@@ -204,6 +213,7 @@ Then:
    Size: <weight_prod> lines / <files_prod> files (limit 100 / 3)
    Tests: <regression test> · E2E: <spec or reason>
    Checks: <passed | failures and their origin>
+   Docs: <updated — files | pending — files in another repo | not needed — reason>
 
 Next: /wf-commit → /wf-deploy (or /wf-mr-desc for the MR)
 ```

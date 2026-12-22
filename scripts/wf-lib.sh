@@ -307,6 +307,62 @@ _wf_ref() {  # <name> [remote]
   printf '%s/%s' "$r" "$n"
 }
 
+# The remote a base_branch written as <remote>/<name> names. Exit 1 when it is a
+# plain branch (release/1.x, with no remote called release) or anything else.
+_wf_base_named_remote() {  # <base_branch as configured>
+  local r="${1%%/*}"
+  [ "$r" != "$1" ] || return 1
+  git show-ref --verify -q "refs/heads/$1" 2>/dev/null && return 1
+  git remote 2>/dev/null | grep -qxF -- "$r" || return 1
+  printf '%s' "$r"
+}
+
+# The remote whose copy of the base (a plain branch name) to compare with: the
+# one git would use, as long as that copy is on disk; else origin, else any
+# remote that has it. The config can name a remote this repo lacks (a global
+# checkout.defaultRemote). With "fetch", a preferred remote never fetched is
+# asked for the base first, so an older copy elsewhere does not win; when it does
+# not answer, using another's is said. With no copy anywhere, the first
+# configured one, to fetch from. Exit 1 if none.
+_wf_base_remote() {  # <base> [fetch]
+  local b="${1:-}" r pref first="" frc=0
+  pref="$(_wf_remote "$b")"
+  if [ "${2:-}" = fetch ] && [ -n "$pref" ] && git remote 2>/dev/null | grep -qxF -- "$pref" &&
+     ! git show-ref --verify -q "refs/remotes/$pref/$b" 2>/dev/null; then
+    _wf_fetch_branch "$b" "$pref"; frc=$?
+  fi
+  for r in "$pref" origin $(git remote 2>/dev/null); do
+    [ -n "$r" ] || continue
+    if git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then
+      [ "$frc" != 1 ] || echo "⚠ using $r/$b instead of $pref's, which may be newer" >&2
+      printf '%s' "$r"; return 0
+    fi
+    [ -n "$first" ] || ! git remote 2>/dev/null | grep -qxF -- "$r" || first="$r"
+  done
+  [ -n "$first" ] || return 1
+  printf '%s' "$first"
+}
+
+# What to leave out to count a branch's own commits: `^<ref>` for the local base
+# and for its remote's, one per line, for `git rev-list|log --stdin`. Both, since
+# either may be behind the other. A base that is no branch name (a tag, a sha) is left out as the commit it names. Exit 1 when nothing matches.
+_wf_not_base() {  # <base>
+  local b="${1:-}" r found=1
+  [ -n "$b" ] || return 1
+  if r="$(_wf_base_named_remote "$b")"; then b="${b#"$r"/}"
+  else r="$(_wf_base_remote "$b")"; fi
+  if git show-ref --verify -q "refs/heads/$b" 2>/dev/null; then
+    printf '^refs/heads/%s\n' "$b"; found=0
+  fi
+  if [ -n "$r" ] && git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then
+    printf '^refs/remotes/%s/%s\n' "$r" "$b"; found=0
+  fi
+  if [ "$found" = 1 ] && r="$(git rev-parse --verify -q "$b^{commit}" 2>/dev/null)"; then
+    printf '^%s\n' "$r"; found=0
+  fi
+  return "$found"
+}
+
 # git on the network without ever waiting on a prompt: a Bash call that asks
 # for a password just hangs.
 _wf_git_net() {
@@ -350,6 +406,26 @@ _wf_base_start() {  # <base> <fetch rc> [remote]
     printf '%s' "$b"; return 0
   fi
   _wf_ref "$b" "$r"
+}
+
+# The ref a new branch is cut from, after refreshing the base from its remote:
+# the same for a worktree and for a branch in this checkout. "offline" skips the
+# fetch when the remote is already known not to answer.
+wf_base_start() {  # [offline]
+  local b r rc=1
+  b="$(wf_base)"
+  # upstream/main names whose main: never the local one, which may follow another.
+  if r="$(_wf_base_named_remote "$b")"; then
+    [ "${1:-}" = offline ] || _wf_fetch_branch "${b#"$r"/}" "$r"
+    git show-ref --verify -q "refs/remotes/$b" && { printf '%s' "$b"; return 0; }
+    echo "wf-lib: base $b not found on $r" >&2; return 1
+  fi
+  if [ "${1:-}" = offline ]; then r="$(_wf_base_remote "$b")"
+  else r="$(_wf_base_remote "$b" fetch)"; _wf_fetch_branch "$b" "$r"; rc=$?; fi
+  _wf_base_start "$b" "$rc" "$r" && return 0
+  # A tag or a sha: there is nothing to refresh, start from it as given.
+  git rev-parse --verify -q "$b^{commit}" >/dev/null 2>&1 && { printf '%s' "$b"; return 0; }
+  echo "wf-lib: base $b not found locally or on ${r:-any remote}" >&2; return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -669,10 +745,7 @@ wf_worktree_new() (
     # (a single-branch clone), and the branch must still track its remote.
     set -- --no-track -b "$branch" "$dest" "$r/$branch"; track="$r"
   else
-    base="$(wf_base)"
-    if [ "$brc" = 1 ]; then frc=1; else _wf_fetch_branch "$base"; frc=$?; fi
-    start="$(_wf_base_start "$base" "$frc")" || {
-      echo "wf-lib: base $base not found locally or on $(_wf_remote "$base" || echo 'any remote')" >&2; exit 1; }
+    if [ "$brc" = 1 ]; then start="$(wf_base_start offline)"; else start="$(wf_base_start)"; fi || exit 1
     set -- --no-track -b "$branch" "$dest" "$start"
   fi
   mkdir -p "$parent" 2>/dev/null || { echo "wf-lib: cannot create $parent" >&2; exit 1; }
@@ -708,13 +781,14 @@ wf_checkout_busy() (
   lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
   [ "$(lc "$owner")" = "$(lc "$want")" ] && { echo free; exit 1; }
   cur="$(git branch --show-current 2>/dev/null)"; base="$(wf_base)"
-  if [ -n "$cur" ] && [ "$cur" = "$base" ]; then
+  local_base="$base"; r="$(_wf_base_named_remote "$base")" && local_base="${base#"$r"/}"
+  if [ -n "$cur" ] && [ "$cur" = "$local_base" ]; then
     [ -n "$dirty" ] && { echo "busy none uncommitted changes"; exit 0; }
     echo free; exit 1
   fi
   [ -n "$dirty" ] && { echo "busy $owner uncommitted changes"; exit 0; }
-  if bref="$(_wf_ref "$base")"; then
-    n="$(git rev-list --count "$bref..HEAD" 2>/dev/null)"
+  if not="$(_wf_not_base "$base")"; then
+    n="$(printf '%s\n' "$not" | git rev-list --count --stdin HEAD 2>/dev/null)"
     case "$n" in ''|*[!0-9]*) n=0 ;; esac
     [ "$n" -gt 0 ] && { echo "busy $owner $n commits ahead of $base"; exit 0; }
   else
@@ -1484,12 +1558,12 @@ wf_spec_merged() {
 # with a pointer to nothing, even though the content shipped unchanged under a
 # new hash. Never store a hash: resolve it here at read time.
 wf_commits() {
-  local t b
+  local t not
   t="${1:-}"
   [ -n "$t" ] || t="$(wf_ticket)" || return 1
   [ -n "$t" ] || return 1
-  b="$(wf_base)"
-  git log --format='%h %s' --grep="$t" "$b..HEAD" 2>/dev/null
+  not="$(_wf_not_base "$(wf_base)")" || return 1
+  printf '%s\n' "$not" | git log --format='%h %s' --grep="$t" --stdin HEAD 2>/dev/null
 }
 
 # The project's base branch. Precedence: config > existing branch > main.
@@ -1999,6 +2073,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     scope-check) shift; wf_scope_check "$@" ;;
     dir)         wf_dir ;;
     base)        wf_base ;;
+    base-start)  wf_base_start ;;
     language)    wf_language ;;
     model)       wf_model "$2" ;;
     implement-advice) wf_implement_advice ;;
@@ -2085,7 +2160,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       fi
       ;;
     *)
-      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
+      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|base-start|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
       exit 1 ;;
   esac
 fi

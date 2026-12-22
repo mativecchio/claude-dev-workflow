@@ -1,5 +1,6 @@
 .DS_Store
 *.swp
+__pycache__/
 
 # Artefactos locales de diagnóstico (scripts/wf-probe.sh)
 probe.jsonl

@@ -63,13 +63,13 @@ You can also invoke each command directly if you already know what you need:
 | Command | When to use it |
 |---|---|
 | `/wf-discover` | *(Trial)* Before the cycle, when you have a direction and not a ticket ("the match screens need work"): an area agent audits what exists, looks at comparable products and proposes three variants — safe, ambitious, disruptive — in `docs/discovery/`; you choose or mix them; the `product-owner` shapes the choice into a backlog item or a `/speckit-specify` input. Areas: `ux` today; `arch`, `platform` and `ml` planned — see `docs/plan-discovery.md` |
-| `/wf-quick` | A small, well-understood change (a bug with a clear repro, a copy or style fix): triage against three criteria (no risk surface, ≤ 100 production lines / 3 files by default via `quick` in `config.json`, unambiguous behaviour), a short `quick.md` written before the code, the fix with a regression test, and the project's checks. Escalates to `/wf-refine` with `quick.md` as input when it outgrows the track |
+| `/wf-quick` | A small, well-understood change (a bug with a clear repro, a copy or style fix): triage against three criteria (no risk surface, ≤ 100 production lines / 3 files by default via `quick` in `config.json`, unambiguous behaviour), a short `quick.md` written before the code, the fix with a regression test, the project's checks, and the documents the change leaves outdated. Escalates to `/wf-refine` with `quick.md` as input when it outgrows the track |
 | `/wf-refine` | Starting a new feature or ticket |
 | `/wf-analyze` | When you need the technical plan |
 | `/wf-review-plan` | To verify the plan before writing code |
 | `/wf-implement` | To implement (also handles bugs/debugging) |
 | `/wf-validate` | Post-implementation, before tests (includes a runtime validator over MCP) |
-| `/wf-test` | To write tests and run the pre-MR checklist |
+| `/wf-test` | To write tests, update the documents the change leaves outdated and run the pre-MR checklist |
 | `/wf-test-env` | To test the running change like a QA with database access — in a test environment, the local stack or, read-only by default, production: a plan of cases to approve, data and permissions prepared with a way back, the browser with screenshots, and a numbered report by severity; then fixes and verification if asked. `--explain` and `--step` narrate it like `/wf-demo`. What each environment is comes from the project's `.claude/workflow/test-profile.md` |
 | `/wf-commit` | To generate the commit message with ticket context |
 | `/wf-deploy` | For commit+push, release branch and deploy |
@@ -80,13 +80,14 @@ You can also invoke each command directly if you already know what you need:
 | `/wf-daily` | To get what to say at the daily (with the technical decisions and captures to show, when there are any), or to record a note or a capture for it |
 | `/wf-board` | To see the project's tasks as a read-only board in the browser: what is in progress, blocked, ready, to decide or parked, what frees the most, and a roadmap by lane, read from its markdown backlogs and wf tickets across the workspace's repos. To reprioritise, ask to edit the backlog; the board never writes (`guides/backlog.md`) |
 | `/wf-deps` | To know how far the dependencies of one or more projects can be updated: what is behind or vulnerable, what can move now, what needs care, what is blocked and by what, and whether the tests would notice a break. Node (npm, pnpm), PHP (Composer, in Docker when there is no PHP) and Python. Read-only: it ends in a plan of batches and tickets |
+| `/wf-sessions` | To see your Claude Code sessions by project, and to reopen the ones you closed together, for example before a reboot: in iTerm2 (a window per project, a tab per session) or, without it, each in its own Terminal window, a few at a time. Without opening Claude first: `~/.claude/scripts/wf-sessions.sh restore --dry-run`, then without `--dry-run` (macOS; `--app terminal` or `--app iterm` picks one) |
 | `/wf-ready` | To take a ticket's MRs out of draft and announce them in the team's chat, one short line per MR |
 | `/wf-demo` | To show a change live, step by step and only its main flows, narrated like test-in-env's `--explain --step` (banner, chat line and Seguir/Repetir/Saltar/Parar buttons per step); `--voice` says it aloud into a call for someone who cannot see the screen, `--listen` takes spoken commands ("Cristina, seguí"), `--run` goes straight through |
 
 ### Quick flow (small changes)
 
 ```
-/wf-quick   → triage (3 criteria) → quick.md → CHECKPOINT → fix + regression test → checks
+/wf-quick   → triage (3 criteria) → quick.md → CHECKPOINT → fix + regression test → checks → docs
      ↓                       ↘ outgrows it (size, risk surface, open question) → /wf-refine
 /wf-commit → /wf-deploy or /wf-mr-desc
 ```
@@ -450,7 +451,8 @@ claude-workflow/
 │   ├── shared/         ← typescript-architect, backend-api
 │   └── ml/             ← ml-architect, ml-evaluator, ml-testing, cv-engineer
 ├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip, wf-review,
-│                          wf-board (+ wf_board_*.py: the board's pure rules), wf-deps (+ wf_deps_*.py)
+│                          wf-board (+ wf_board_*.py: the board's pure rules), wf-deps (+ wf_deps_*.py),
+│                          wf-sessions
 ├── templates/          ← installed to ~/.claude/workflow/templates: backlog.md, wf-board.html
 ├── tests/
 │   ├── test-install.sh ← validates install.sh against a sandbox HOME
@@ -459,6 +461,7 @@ claude-workflow/
 │   ├── test-events.sh  ← validates wf-event and the 7 wf-stats queries
 │   ├── test-deps.sh    ← validates wf-deps against temp projects and fake package managers
 │   ├── test-board.sh   ← validates wf-board against temp workspaces (runs board_rules_test.py)
+│   ├── test-sessions.sh ← validates wf-sessions against invented transcripts, opening no window
 │   └── test-session.sh ← validates wf-session and its hook
 ├── config/
 │   └── workflow.json   ← global config template (repo_path)

@@ -73,6 +73,23 @@ folder (dimmed) and, when the bound ticket has a worktree elsewhere (`wf-lib.sh 
 worktree and its branch (`→ .worktrees/<ticket> <branch>`), without the ⚠ in that case. Also
 matters for WF-9.
 
+### WF-35 — Keep the main checkout on its base branch
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** WF-7 (soft) · **Needs you:** —
+**Area:** worktrees · **Opened:** 2026-12-22
+
+`guides/ticket-resolution.md` creates a ticket's branch in the main checkout when `checkout-busy` says
+it is free, so the first session to find it free takes it. With several sessions open, the others then
+show a branch that is not theirs, `install.sh` is no longer on `main`, and the shared `project.json`
+is read from a ticket's branch. On 2026-12-22 a session working WF-19 in its worktree saw its status
+line change to `feat/sessions-iterm2`, which another session had checked out there.
+
+An opt-in config key, per project: every ticket goes to its own worktree (`worktree-new`) even when
+the main checkout is free, and `/wf`, `/wf-quick` and `/wf-refine` never switch its branch. Off by
+default, since a worktree costs an install in repos such as React Native ones; on in this repo.
+Without WF-7 each ticket would need a new session, so WF-7 goes first or with it.
+
 ### WF-8 — Product agents read only their own project
 
 **Status:** to decide · **Horizon:** next · **Lane:** product
@@ -209,18 +226,6 @@ session by its ticket name is case-sensitive. A tracker project keyed QUICK (`QU
 (`_wf_key_normalise`). `ws_ticket_of` (wf-session.sh) reads path segments before the branch, which
 `wf_ticket_resolve` never does, and its comment says they follow the same order.
 
-### WF-19 — Base branch on any remote, and a stale local base
-
-**Status:** ready · **Horizon:** later · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
-**Area:** git · **Opened:** 2026-12-14
-
-`wf_base` finds the base on any remote, but `wf-diff.sh` and `wf_commits` assume `origin/<base>` or
-a local base, so a repo whose only remote is `upstream` gets a ref that does not exist.
-`wf_checkout_busy` counts commits ahead against the local base first (`_wf_ref`), so a clean branch
-cut from a newer `origin/<base>` reads as busy. On 2026-12-17 local `main` here was 7 commits
-behind `origin/main`.
-
 ### WF-20 — Architecture doc and ticket-resolution guide out of date
 
 **Status:** ready · **Horizon:** later · **Lane:** foundation
@@ -230,6 +235,35 @@ behind `origin/main`.
 `docs/architecture.md` does not list `<worktree gitdir>/wf-setup`, the install lock, nor
 `worktree-new`, `branch-name` and `checkout-busy`. `guides/ticket-resolution.md` does not say that
 a pointer (`activeTicket`) written on a clean branch of another ticket has no effect.
+
+Also, checked on 2026-12-22: `docs/architecture.md` names none of about 20 scripts and hooks (among
+them `wf-session.sh`, `wf-daily.sh`, `wf-resources.sh`, `wf-session-guard.sh`, `wf-prod-guard.sh`).
+The README's *Repo structure* leaves out `guides/`, the team agents, several hooks and `wf-session`,
+`wf-daily` and `wf-voice`, and the README never mentions the `mr_size` config key.
+
+### WF-33 — `wf-board.sh` finds branches only on `origin`
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** git · **Opened:** 2026-12-22
+
+`ref_sha` and `ticket_facts` read `refs/remotes/origin` only, so in a repo whose remote has another
+name the board cannot see merged or remote ticket branches. Use `_wf_remote`, as `wf-diff.sh` does
+since WF-19.
+
+### WF-36 — `base_branch` written as `<remote>/<name>`
+
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** whether to support `origin/main` everywhere, or refuse it with a message
+**Area:** git · **Opened:** 2026-12-22
+
+`wf-diff.sh`, `checkout-busy`, `commits` and `base-start` read `origin/main` as the branch `main` of
+`origin` since WF-19; the rest does not, and never did (checked against `main` on 2026-12-22):
+`_wf_project_sources` cannot compare `project.json` with the base, the board cannot tell merged
+tickets, and `wf-review.sh start` does not refuse the base branch. Refusing the form in
+`project-check` and `/wf-init` may be enough, since a plain name now finds its remote. Also, with any
+base: `worktree-new` skips the base's fetch when a different remote is down, and `wf-diff.sh` shows an
+empty change, with no message, when the branch and its base share no history.
 
 ### WF-21 — wf-lib functions tested under zsh
 
@@ -305,6 +339,89 @@ weight_prod=361 and escalated the quick track; the user kept it on quick by over
 measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
 in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
 
+Since WF-34 any quick change may update documents, after the only measure (`/wf-quick` Step 4), so a
+small one can end over the limit with no notice, and `/wf-mr-review` and `guides/review-rounds.md`
+then stop on the exit 3. A rule in prose was tried in WF-34 and removed: four review rounds kept
+finding cases. What they left: count docs apart in the script; measure again after the docs and the
+fixes; an accepted size needs its code numbers recorded, and room for small growth. Also, `*test*`
+takes `commands/wf-test.md` for a test.
+
+### WF-38 — `wf-sessions restore` names each iTerm2 window after its project
+
+**Status:** to decide · **Horizon:** later · **Lane:** product
+**Depends on:** — · **Needs you:** whether a Python dependency and iTerm2's API permission are worth it
+**Area:** sessions · **Opened:** 2026-12-22
+
+`restore` opens one iTerm2 window per project, but its title is the current tab's, so the project is not
+seen. By hand it is Window → Edit Window Title. AppleScript cannot do it, checked on iTerm2 3.7.10: the
+window's `name` is read-only, and `iterm2.set_title` and `iterm2.create_tab_group` are not registered for
+`invoke API expression`. To look at: iTerm2's Python API (window title, or a named tab group), or a profile
+per project with its own window title, which needs neither.
+
+### WF-37 — `wf-sessions restore` misses some sessions that did not start
+
+**Status:** ready · **Horizon:** later · **Lane:** product
+**Depends on:** — · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-22
+
+Left by the fourth review round of WF-30. `restore` stops when a session is stuck before Claude starts,
+and knows it by the process running the command it typed. Three cases escape it:
+
+- A `claude` alias whose flag has a separate value (`--model opus`): the stuck session is not recognised,
+  the rest are opened, and running it again may open it twice.
+- A `claude` launched by `node` with options: the same.
+- Claude starts in no tab (a shell that takes over a minute, or no `claude` in its PATH): it goes on, a
+  batch at a time. Stopping after two in a row was tried and removed: two broken sessions blocked the rest.
+
+Each round found gaps in the previous one's rule, so do not widen the pattern again: look for a direct
+signal, such as the tty of the tab, which iTerm2 and Terminal both give.
+
+### WF-29 — Restore sessions after a hard power-off
+
+**Status:** to decide · **Horizon:** later · **Lane:** product
+**Depends on:** — · **Needs you:** whether it is worth a hook that keeps state
+**Area:** sessions · **Opened:** 2026-12-22
+
+`wf-sessions.sh` finds the sessions closed together by their exit writes. A power cut leaves none, so
+nothing is marked. A hook recording open and close would tell which were open.
+
+### WF-31 — A restored session checks what was left halfway
+
+**Status:** to decide · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** opt-in or default
+**Area:** sessions · **Opened:** 2026-12-22
+
+`wf-sessions.sh restore` would reopen each session with a first prompt: check, read-only, what was left
+halfway (uncommitted changes, background tasks that died, the ticket's stage and next step), report it
+briefly and wait for the user before changing anything. By default, every reopened session would start
+working at once, using tokens and CPU; opt-in looks safer.
+
+### WF-32 — Clean up a ticket's worktree and branches after its merge
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** whether the proposed horizon is right
+**Area:** worktrees · **Opened:** 2026-12-22
+
+`worktree-new` creates worktrees and no command removes them. On 2026-12-22, 7 of 10 were clean with
+their HEAD already in `origin/main`. After a merge, offer to remove the worktree and the local and
+remote branch, only with the user's yes; and a listing mode for the ones already piled up.
+
+- "HEAD is in main" is not enough: a worktree with no commits yet passes it too, and one of those held
+  3 uncommitted changes. Never remove one with uncommitted or untracked files, and tell a merged branch
+  from one not started.
+- Never remove a worktree an open session is in. Closed sessions launched from it are resumed from that
+  folder: warn that they may not resume once it is gone.
+- The last step of a ticket, automated as far as it goes. Done by hand on 2026-12-22, closing
+  QUICK-20261222-restore-sessions, in the same tab: `/cd <main checkout>`, remove the worktree and the
+  branches, `/clear`, `/wf <next item>`. Only the removal can be Claude's today: the session stands in the
+  folder to delete, `EnterWorktree` refuses the main checkout, and `/cd` and `/clear` are typed by the
+  user. To find out: whether a hook or a mod can do either. Rule: Claude does every step it
+  can; for one it cannot, it sends the user that exact instruction, one at a time and at its moment, and
+  goes on by itself once it is done.
+- Before the `/clear`, what the next session must know goes to the backlog or to memory, so that
+  `/wf <next item>` is enough. A prompt to paste was tried first and was uncomfortable.
+- After the `/clear` the tab may keep the old ticket's name: QUICK-20261222-title-after-clear.
+
 ## Dropped
 
 Log entries and tech debt with no id, and why:
@@ -327,3 +444,6 @@ Log entries and tech debt with no id, and why:
 | WF-1 — A versioned backlog and a written goal for this repo | 2026-12-17 | PR #13 |
 | WF-2 — Documentation per project, and a two-level config | 2026-12-19 | PRs #14, #15 |
 | WF-4 — Review the fix increment without being asked | 2026-12-22 | PR #17 |
+| WF-19 — Base branch on any remote, and a stale local base | 2026-12-22 | PR #21 |
+| WF-30 — `wf-sessions` in iTerm2 | 2026-12-22 | PR #22 |
+| WF-34 — A final step that updates the documentation when the change needs it | 2026-12-22 | PR #24 |
