@@ -3,9 +3,11 @@
 
 Usage:
   wf-sessions.sh [list] [project]                 sessions of the last 7 days; * marks the last mass close
-  wf-sessions.sh restore [--dry-run] [--at "<from>..<to>"] [project]
+  wf-sessions.sh restore [--dry-run] [--at "<from>..<to>"] [--app iterm|terminal] [project]
                                                   reopen the last mass close, or what is left of the one
-                                                  between those times, as a previous run printed them
+                                                  between those times, as a previous run printed them.
+                                                  iTerm2 when installed: a window per project, a tab per
+                                                  session. Else Terminal: a window per session
 
 Reads only what Claude Code writes, and keeps no state. On exit it appends to the
 session's transcript, so sessions closed together have close mtimes: a mass close is the
@@ -15,7 +17,7 @@ the times of the whole close instead of grouping again.
 None of this is a documented format: whatever cannot be read degrades, never fails.
 
 Environment (tests): WF_SESSIONS_OSASCRIPT replaces osascript, WF_SESSIONS_PAUSE the
-seconds between batches (15).
+seconds between batches (15), WF_SESSIONS_ITERM where iTerm2 is looked for.
 """
 import argparse, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
@@ -25,9 +27,32 @@ CLAUDE = Path.home() / ".claude"
 GAP, DAYS = 60, 7
 STAMP = "%Y-%m-%d %H:%M:%S"
 # Arguments, not text pasted in the source: nothing to quote for AppleScript.
-OPEN = """on run argv
+TERMINAL = """on run argv
 tell application "Terminal"
 do script (item 1 of argv)
+end tell
+end run"""
+# A tab in the window whose id is given, or a new window when there is none or it was closed: iTerm2
+# still finds a closed one, with no tabs, and the command would be lost. Returns the window's id.
+ITERM = """on run argv
+tell application id "com.googlecode.iterm2"
+set w to missing value
+if item 2 of argv is not "" then
+try
+set w to window id ((item 2 of argv) as integer)
+if (count of tabs of w) is 0 then set w to missing value
+on error
+set w to missing value
+end try
+end if
+if w is missing value then
+set w to (create window with default profile)
+set t to current tab of w
+else
+tell w to set t to (create tab with default profile)
+end if
+tell current session of t to write text (item 1 of argv)
+return id of w
 end tell
 end run"""
 
@@ -181,15 +206,25 @@ def show(project):
         print(f"\n* closed together at {time.strftime(STAMP, time.localtime(group[0]['mtime']))}: wf-sessions.sh restore")
 
 
-def restore(project, dry, at):
+def iterm_installed():
+    fixed = os.environ.get("WF_SESSIONS_ITERM")
+    return any(os.path.isdir(p) for p in ([fixed] if fixed else ["/Applications/iTerm.app", Path.home() / "Applications/iTerm.app"]))
+
+
+def restore(project, dry, at, app):
     group = load(at)[1]
     chosen = pick(group, project)
     if not chosen:
         print("Nothing to restore" + (f" for {project}." if project and group else ": no sessions closed together."))
         return 1
+    iterm = app == "iterm" or not app and iterm_installed()
+    if iterm:  # each window fills before the next one
+        order = list(dict.fromkeys(s["project"] for s in chosen))
+        chosen = sorted(chosen, key=lambda s: order.index(s["project"]))
+    windows, where = {}, "iTerm2" if iterm else "Terminal"
     ends = at or (group[-1]["mtime"], group[0]["mtime"])
     closed = "..".join(time.strftime(STAMP, time.localtime(t)) for t in ends)
-    print(f'Closed together: {len(group)} sessions, {len(chosen)} to reopen (--at "{closed}")')
+    print(f'Closed together: {len(group)} sessions, {len(chosen)} to reopen in {where} (--at "{closed}")')
     failed = opened = 0
     room = 0
     for s in chosen:
@@ -213,8 +248,11 @@ def restore(project, dry, at):
             print(f"  - {label}: already open")
             continue
         room -= 1
-        r = subprocess.run([os.environ.get("WF_SESSIONS_OSASCRIPT", "osascript"), "-e", OPEN, command],
+        script = [ITERM, command, windows.get(s["project"], "")] if iterm else [TERMINAL, command]
+        r = subprocess.run([os.environ.get("WF_SESSIONS_OSASCRIPT", "osascript"), "-e", *script],
                            capture_output=True, text=True)
+        if iterm and r.returncode == 0:
+            windows[s["project"]] = r.stdout.strip()
         opened += r.returncode == 0
         failed += r.returncode != 0
         print(f"  {'✓' if r.returncode == 0 else '✗'} {label}" + (f": {r.stderr.strip()}" if r.returncode else ""), flush=True)
@@ -236,8 +274,9 @@ def main():
     if mode == "restore":
         ap.add_argument("--dry-run", action="store_true")
         ap.add_argument("--at", type=period)
+        ap.add_argument("--app", choices=("iterm", "terminal"))
     a = ap.parse_args(args)
-    return restore(a.project, a.dry_run, a.at) if mode == "restore" else show(a.project)
+    return restore(a.project, a.dry_run, a.at, a.app) if mode == "restore" else show(a.project)
 
 
 if __name__ == "__main__":

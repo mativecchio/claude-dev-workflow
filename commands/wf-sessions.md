@@ -1,5 +1,5 @@
 ---
-description: "Claude Code sessions by project, and reopening the ones closed together (before a reboot, for example), each in its own Terminal window. Usage: /wf-sessions [project], /wf-sessions restore [project]"
+description: "Claude Code sessions by project, and reopening the ones closed together (before a reboot, for example), in iTerm2 (a window per project, a tab per session) or Terminal. Usage: /wf-sessions [project], /wf-sessions restore [project]"
 allowed-tools: Bash
 ---
 
@@ -24,19 +24,28 @@ there are marked ones, offer to restore them.
    ```bash
    ~/.claude/scripts/wf-sessions.sh restore --dry-run [project]
    ```
-2. Show when that close was and which sessions would open, and ask. Say so when the close is old: after
+2. Show when that close was, which sessions would open and in which app, and ask. Say so when the close is old: after
    everything was restored, the latest group left may be one from days ago.
 3. After the user's yes, run what they approved, with the `--at "<from>..<to>"` the dry run printed and the
    same project. Without it the last close is worked out again, and may be another one by now:
    ```bash
    ~/.claude/scripts/wf-sessions.sh restore --at "<from>..<to>" [project]
    ```
-   It opens a few windows, pauses, and goes on, so
+   It opens a few sessions, pauses, and goes on, so
    ten sessions take a while: run it in the background.
 4. Report what did not open and why. A session whose launch folder is gone cannot be resumed.
 
 When a close is restored project by project, use that same `--at` for the rest: a single
 session left is no longer a group, and without `--at` an older close would be taken.
 
-macOS with Apple Terminal only. Sessions lost to a hard power-off never closed, so they carry no mark:
+It uses iTerm2 when it is installed, one window per project and one tab per session, else Apple Terminal,
+one window per session. When the user wants the other one, add `--app terminal` or `--app iterm` to both
+runs. Restoring more of a project later opens another window for it. When iTerm2 was not running, it also
+opens an empty window of its own.
+
+The first time, macOS asks whether iTerm2 may read the Documents folder (or Desktop, Downloads). Until the
+user allows it, the sessions launched from there stay blank, although the script marked them ✓: it only
+knows the tab opened. If `list` does not show them as `open now`, tell the user to look for that dialog.
+
+macOS only. Sessions lost to a hard power-off never closed, so they carry no mark:
 they are in the list, to resume by hand.

@@ -17,7 +17,7 @@ hasnt() { if printf '%s' "$3" | grep -qF -- "$2"; then bad "$1" "without $2" "$3
 
 if [ -n "${PYTHON:-}" ]; then mkdir -p "$SB/bin"; ln -s "$PYTHON" "$SB/bin/python3"; PATH="$SB/bin:$PATH"; fi
 export HOME="$SB/home"; mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions"
-export WF_SESSIONS_PAUSE=0 WF_SESSIONS_OSASCRIPT="$SB/osascript"
+export WF_SESSIONS_PAUSE=0 WF_SESSIONS_OSASCRIPT="$SB/osascript" WF_SESSIONS_ITERM="$SB/iTerm.app"
 printf '#!/bin/bash\nshift 2\nprintf "%%s\\n" "$1" >> "%s/opened"\n' "$SB" > "$SB/osascript"; chmod +x "$SB/osascript"
 
 NOW="$(date +%s)"
@@ -174,6 +174,32 @@ D="$(bash "$S" restore --dry-run)"
 chmod 755 "$SB/locked"
 has "with home as a repo, a deleted folder leaves the session in its launch project" "alpha · DOT-1" "$D"
 has "a folder that cannot be read does not drop the session" "alpha · LOCK-1" "$D"
+
+# iTerm2: one window per project, one tab per session. The fake opener records "[window asked for]
+# session" and returns the window: the one asked for, or a new one when none, or when it is closed.
+rm -rf "$HOME/.claude/projects" "$HOME/.git"; mkdir "$SB/iTerm.app"
+cat > "$SB/osascript" << EOF
+#!/bin/bash
+id="\${3##*resume }"; id="\${id%%;*}"
+[[ "\$2" == *iterm2* ]] || { echo "terminal \$id" >> "$SB/opened"; exit; }
+echo "[\$4] \$id" >> "$SB/opened"
+if [ -n "\$4" ] && [ ! -e "$SB/closed-\$4" ]; then echo "\$4"; else echo x >> "$SB/windows"; echo \$(wc -l < "$SB/windows"); fi
+EOF
+session it-1 7200 IT-1 "$SB/alpha"; session it-2 7201 IT-2 "$SB/gamma"
+session it-3 7202 IT-3 "$SB/alpha"; session it-4 7203 IT-4 "$SB/gamma"; session it-5 7204 IT-5 "$SB/alpha"
+opened() { rm -f "$SB/opened" "$SB/windows"; bash "$S" restore "$@" > "$SB/out" 2>&1; tr '\n' ' ' < "$SB/opened"; }
+eq  "in iTerm2, interleaved sessions go to one window per project" \
+    "[] it-1 [1] it-3 [1] it-5 [] it-2 [2] it-4 " "$(opened)"
+has "and it says where they open" "in iTerm2" "$(cat "$SB/out")"
+touch "$SB/closed-1"
+eq  "a window closed meanwhile gives a new one, which the next tab uses" "[] it-1 [1] it-3 [2] it-5 " "$(opened alpha)"
+rm "$SB/closed-1"
+T="terminal it-1 terminal it-2 terminal it-3 terminal it-4 terminal it-5 "
+eq  "--app terminal opens Terminal windows, in the order of the close" "$T" "$(opened --app terminal)"
+has "and the dry run says it" "in Terminal" "$(bash "$S" restore --dry-run --app terminal 2>&1)"
+rmdir "$SB/iTerm.app"
+eq  "without iTerm2, Terminal" "$T" "$(opened)"
+has "--app iterm uses iTerm2 wherever it is" "[1] it-3" "$(opened --app iterm)"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
