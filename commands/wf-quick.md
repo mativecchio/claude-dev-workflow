@@ -198,10 +198,13 @@ A failure caused by the change is fixed here; if the fix changed code, settle th
 it and run the checks again. A failure that already existed on the base branch is
 reported as such (verify it on the base before saying so) and recorded in `quick.md`, not hidden.
 
-With the checks passing, measure once more with `~/.claude/scripts/wf-diff.sh --quick`: documents and
-fixes came after the first measure. If it exits `3` because of code, escalate as in Step 4. If only
-the documents took it over the limit, that is not an escalation: tell the user, and record the
-numbers and that reason under *Triage override*.
+Once no failure caused by the change is left, measure once more with
+`~/.claude/scripts/wf-diff.sh --quick`: documents and fixes came after the first measure. On exit `3`:
+- **The user already kept it on the quick track for its size** → update the numbers under *Triage
+  override*, and say so if code grew since; don't ask again.
+- **Only the documents took it over the limit** → not an escalation: tell the user, and record the
+  numbers and that reason under *Triage override*.
+- **Code did** → escalate as in Step 4.
 
 ## Step 6 — Close the record
 

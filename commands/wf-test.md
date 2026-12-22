@@ -102,7 +102,7 @@ Then the full run, from the project's config:
 ~/.claude/scripts/wf-checks.sh
 ```
 
-If any test fails, diagnose and fix it before continuing; if the fix changed code, settle the docs line again for it. This is the same gate `/wf-validate` runs: if it passes here, it won't be a problem there.
+If any test fails, diagnose and fix it before continuing; if the fix changed code, settle the docs line again for it and repeat the full run. This is the same gate `/wf-validate` runs: if it passes here, it won't be a problem there.
 
 ## Step 6 — Pre-MR checklist
 
