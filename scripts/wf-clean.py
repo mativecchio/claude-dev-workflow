@@ -214,10 +214,16 @@ class Look:
         f["remote_tip"] = there = self.on_remote(f["remote"], theirs)
         f["remote_unknown"] = there is None
         f["remote_extra"] = self.extra(f["remote"], theirs, tip, hit)
-        if follows != theirs and not stays(follows):  # maybe pushed under that name: a doubt, no more
+        names = [theirs]
+        if follows != theirs and not stays(follows):  # maybe pushed under that name: doubts, never proof
+            names.append(follows)
             f["remote_extra"] = f["remote_extra"] or self.extra(f["remote"], follows, tip, hit)
-        if there and f["merge"][0] == "merged":
-            f["targeted_by"] = self.ask_host(host.open_into, theirs) or []
+            active = [p["number"] for p in self.ask_host(host.prs_of, follows, self.owners) or [] if p["state"] == "open"]
+            if active and f["merge"][0] == "merged":
+                f["merge"] = ("no", "pr-open", "PR #%s is open, from %s" % (active[0], follows))
+        if f["merge"][0] == "merged":
+            there = [n for n in names if self.on_remote(f["remote"], n)]
+            f["targeted_by"] = sorted({n for name in there for n in self.ask_host(host.open_into, name) or []})
 
     def extra(self, remote, name, tip, hit):
         """How many commits the remote's branch has that are nowhere here; -1 when it cannot be told."""

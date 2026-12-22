@@ -115,6 +115,9 @@ wt MA-35 feat/MA-35; push MA-35; merge feat/MA-35 >/dev/null
 git worktree add -q -b feat/MA-36 "$W/MA-36/repo" origin/feat/MA-2 2>/dev/null; state MA-36 feat/MA-36
 wt MA-37 feat/MA-37; push MA-37; merge feat/MA-37 >/dev/null; pr 37 OPEN feat/MA-37 "$OLD" "" main true
 jq 'map(if .number == 37 then .headRepositoryOwner = {login: "Remote"} else . end)' "$SB/prs.json" > "$SB/p" && mv "$SB/p" "$SB/prs.json"
+wt MA-38 feat/MA-38; git -C "$W/MA-38/repo" push -q -u origin feat/MA-38:me/38 2>/dev/null; merge me/38 >/dev/null; pr 38 OPEN me/38 "$(sha feat/MA-38)" "" release/1
+wt MA-39 feat/MA-39; git -C "$W/MA-39/repo" push -q -u origin feat/MA-39:me/39 2>/dev/null; merge me/39 >/dev/null; pr 39 OPEN other2 "$OLD" "" me/39
+wt MA-40 feat/MA-40; push MA-40; merge feat/MA-40 >/dev/null; echo "SECRET=rc" > "$W/MA-40/repo/.envrc"
 wt MA-11 feat/MA-11; git merge -q --no-ff -m "not pushed" feat/MA-11
 
 # One open session in a folder inside a worktree, written through a link; one whose pid is another process now.
@@ -177,6 +180,9 @@ is "a .env inside an ignored folder"                   MA-34/repo "doubtful at-r
 is "a session allowed to work on the ticket"           MA-35/repo "in-use session"
 is "cut from another branch: its PR is not this one's" MA-36/repo "doubtful not-merged"
 is "an open PR from the user's own fork"               MA-37/repo "doubtful pr-open"
+is "pushed under another name, with its PR open"       MA-38/repo "doubtful pr-open"
+is "or with an open PR into it"                        MA-39/repo "doubtful targeted"
+is "an .envrc is a .env too"                           MA-40/repo "doubtful at-risk"
 eq "the main checkout is not a row" "0" "$(jq --arg r "$R" '[.rows[] | select(.path == $r)] | length' "$SB/json")"
 eq "closed sessions started there, or in a folder inside" "CLOSED-1 CLOSED-SUB" "$(jq -r '.rows[] | select(.id == "MA-1/repo") | .closed_sessions | join(" ")' "$SB/json")"
 hasnt "the content of a .env is never printed" "SECRET" "$(cat "$SB/json" "$SB/nologin")"

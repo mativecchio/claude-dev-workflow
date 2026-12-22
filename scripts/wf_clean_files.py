@@ -38,14 +38,14 @@ def ignored(repo, path):
     return sorted(_listed(repo, path, "-i", "--exclude-standard", "--directory"))
 
 
-def _is_env(name):
-    return name == ".env" or name.startswith(".env.")
+def _is_env(name):  # .env.local, .envrc, .env-production...
+    return name.startswith(".env")
 
 
 def inside(path, names, known):
     """(repositories, .env files) among what git ignores, which go with the worktree and which its
     status does not show. known: real paths of the registered worktrees, told apart elsewhere."""
-    found, envs = [], [n for n in names if _is_env(os.path.basename(n))]
+    found, envs = [], [n for n in names if not n.endswith("/") and _is_env(os.path.basename(n))]
     for name in (n for n in names if n.endswith("/") and os.path.basename(n[:-1]) != "node_modules"):
         for here, folders, files in os.walk(os.path.join(path, name)):
             if ".git" in folders or ".git" in files:
