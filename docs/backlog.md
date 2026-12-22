@@ -337,11 +337,14 @@ The `project-manager` agent parses backlogs on its own; it could read `wf-board.
 A docs-only change (WF-1: a README section, this file, `.gitignore`; no code) measured
 weight_prod=361 and escalated the quick track; the user kept it on quick by override. With this
 measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
-in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count. Since
-WF-34 every quick change may update documents: `/wf-quick` does not escalate for them, but
-`/wf-mr-review` still reports the exit 3 as an Important finding and `guides/review-rounds.md` still
-stops on it. And `*test*` takes
-`commands/wf-test.md` for a test.
+in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
+
+Since WF-34 any quick change may update documents, after the only measure (`/wf-quick` Step 4), so a
+small one can end over the limit with no notice, and `/wf-mr-review` and `guides/review-rounds.md`
+then stop on the exit 3. A rule in prose was tried in WF-34 and removed: four review rounds kept
+finding cases. What they left: count docs apart in the script; measure again after the docs and the
+fixes; an accepted size needs its code numbers recorded, and room for small growth. Also, `*test*`
+takes `commands/wf-test.md` for a test.
 
 ### WF-38 — `wf-sessions restore` names each iTerm2 window after its project
 
