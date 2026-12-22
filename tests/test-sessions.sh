@@ -130,6 +130,8 @@ session moved 7200 MOVED-1 "$SB/alpha" "$SB/removed-worktree"; session mixed 720
 session homed 7202 HOMED-1 "$HOME" "$SB/.worktrees/T-1/alpha/scripts"
 session gone-repo 7203 GONE-1 "$SB/omega" "$SB/omega/src"
 session claude-wt 7204 CWT-1 "$HOME" "$SB/alpha/.claude/worktrees/T-1"
+session subdir 7204 SUB-1 "$HOME" "$SB/alpha/dist"
+session launch-wt 7205 LWT-1 "$SB/alpha/.claude/worktrees/T-2" "$SB/temp-gone"
 session wandered 7205 WANDER-1 "$SB/gamma" "$SB/removed"
 W="$(ls "$HOME"/.claude/projects/*/wandered.jsonl)"
 { echo "{\"cwd\": \"$SB/alpha\"}"; echo "{\"cwd\": \"$SB/removed\"}"; echo '{"entrypoint": "claude-vscode"}'; } >> "$W"
@@ -147,6 +149,9 @@ D="$(bash "$S" restore --dry-run)"
 has "a removed repo keeps its name, not its subfolder's" "omega · GONE-1: its launch folder is gone" "$D"
 has "a folder only visited does not decide; another interactive client is no headless run" "gamma · WANDER-1" "$D"
 
+has "a deleted subfolder does not hide its repo" "alpha · SUB-1" "$D"
+has "nor does a removed launch worktree" "alpha · LWT-1: its launch folder is gone" "$D"
+
 # Two sessions continued with claude -p, later than the close: written together, not closed together.
 for i in 1 2; do
   session "p-$i" 600 "HEADLESS-$i" "$SB/alpha"; P="$(ls "$HOME"/.claude/projects/*/"p-$i.jsonl")"
@@ -157,6 +162,8 @@ D="$(bash "$S" restore --dry-run)"
 hasnt "headless runs over interactive sessions are not a mass close" "HEADLESS-" "$D"
 has   "and do not hide the real one" "MOVED-1" "$D"
 has   "but they are listed" "HEADLESS-1" "$(bash "$S")"
+session lone 590 LONE-2 "$SB/alpha"
+hasnt "nor are they with one session closed alone" "LONE-2" "$(bash "$S" restore --dry-run)"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"

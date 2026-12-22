@@ -64,20 +64,24 @@ def project_of(cwd, cache={}):
 
 
 def standing(cwd, launch):
-    """The folder that says the project: the last one or, once it is gone (a worktree is removed
-    after its merge), its main checkout, else the launch folder, unless that is just home."""
-    main = re.sub(r"/\.worktrees/[^/]+/([^/]+).*", r"/\1", cwd)
-    main = re.sub(r"/\.claude/worktrees/.*", "", main)
-    for folder in (cwd, main):
-        if os.path.isdir(folder):
+    """The folder that says the project: the last one, or when it is gone, for it and then for the
+    launch one: a worktree's main checkout, or the repo a deleted subfolder was in. Never home."""
+    if os.path.isdir(cwd):
+        return cwd
+    home = str(Path.home())
+    paths = [re.sub(r"/\.claude/worktrees/.*", "", re.sub(r"/\.worktrees/[^/]+/([^/]+).*", r"/\1", p))
+             for p in (cwd, launch) if p and p != home]
+    for path in paths:
+        folder = next(str(f) for f in (Path(path), *Path(path).parents) if f.is_dir() or f == f.parent)
+        if folder != home and (folder == path or out("git", "-C", folder, "rev-parse", "--git-dir")):
             return folder
-    return launch if launch and launch != str(Path.home()) else main
+    return paths[-1] if paths else cwd
 
 
 def closed_together(group):
-    """claude -p writes a transcript with nobody closing it: a group of only those is no close.
-    One among others stays, since the user may have closed it after that run."""
-    return len(group) > 1 and not all(s["headless_end"] for s in group)
+    """claude -p writes a transcript with nobody closing it, so it takes two others to make a
+    close. One that ended that way still belongs to it: the user may have closed it later."""
+    return sum(not s["headless_end"] for s in group) > 1
 
 
 def read(path, mtime):
