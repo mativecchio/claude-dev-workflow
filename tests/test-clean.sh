@@ -109,6 +109,12 @@ wt MA-30 feat/MA-30; push MA-30; merge feat/MA-30 >/dev/null; git branch -qm fea
 wt MA-31 feat/MA-31; push MA-31; merge feat/MA-31 >/dev/null; mkdir "$W/MA-31/repo/node_modules"; git init -q "$W/MA-31/repo/node_modules/dep"
 wt MA-32 feat/MA-32; push MA-32; merge feat/MA-32 >/dev/null; echo "SECRET=other" > "$W/MA-32/repo/.env.local"
 wt MA-33 feat/MA-33; push MA-33; merge feat/MA-33 >/dev/null
+wt MA-34 feat/MA-34; push MA-34; merge feat/MA-34 >/dev/null; mkdir "$W/MA-34/repo/ign"; echo "SECRET=in" > "$W/MA-34/repo/ign/.env"
+wt MA-35 feat/MA-35; push MA-35; merge feat/MA-35 >/dev/null
+# Cut from another pushed branch, whose PR was merged: git makes it follow that one.
+git worktree add -q -b feat/MA-36 "$W/MA-36/repo" origin/feat/MA-2 2>/dev/null; state MA-36 feat/MA-36
+wt MA-37 feat/MA-37; push MA-37; merge feat/MA-37 >/dev/null; pr 37 OPEN feat/MA-37 "$OLD" "" main true
+jq 'map(if .number == 37 then .headRepositoryOwner = {login: "Remote"} else . end)' "$SB/prs.json" > "$SB/p" && mv "$SB/p" "$SB/prs.json"
 wt MA-11 feat/MA-11; git merge -q --no-ff -m "not pushed" feat/MA-11
 
 # One open session in a folder inside a worktree, written through a link; one whose pid is another process now.
@@ -118,7 +124,7 @@ printf '{"pid": %s, "sessionId": "s1", "name": "OPEN-1", "procStart": "%s", "cwd
 printf '{"pid": %s, "sessionId": "s2", "procStart": "Mon Jan  5 10:00:00 2026", "cwd": "%s"}' "$LIVE" "$W/MA-1/repo" > "$HOME/.claude/sessions/1.json"
 # One launched in another folder, and tied to MA-33 by the session guard.
 printf '{"pid": %s, "sessionId": "s3", "name": "AWAY", "procStart": "%s", "cwd": "%s"}' "$LIVE" "$BORN" "$SB" > "$HOME/.claude/sessions/3.json"
-mkdir -p "$HOME/.claude/workflow/session-tickets"; echo '{"ticket": "MA-33"}' > "$HOME/.claude/workflow/session-tickets/s3.json"
+mkdir -p "$HOME/.claude/workflow/session-tickets"; echo '{"ticket": "MA-33", "also": ["MA-35"]}' > "$HOME/.claude/workflow/session-tickets/s3.json"
 closed() {  # <id> <title> <launch folder>
   local d; d="$HOME/.claude/projects/$(printf '%s' "$3" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$d"
   printf '{"cwd": "%s", "entrypoint": "cli"}\n{"customTitle": "%s"}\n' "$3" "$2" > "$d/$1.jsonl"
@@ -167,6 +173,10 @@ is "renamed here: its remote name still counts"        MA-30/repo "doubtful remo
 is "a repository in node_modules is a dependency"      MA-31/repo "safe merged"
 is "a .env nobody configured to copy"                  MA-32/repo "doubtful at-risk"
 is "an open session tied to the ticket, elsewhere"     MA-33/repo "in-use session"
+is "a .env inside an ignored folder"                   MA-34/repo "doubtful at-risk"
+is "a session allowed to work on the ticket"           MA-35/repo "in-use session"
+is "cut from another branch: its PR is not this one's" MA-36/repo "doubtful not-merged"
+is "an open PR from the user's own fork"               MA-37/repo "doubtful pr-open"
 eq "the main checkout is not a row" "0" "$(jq --arg r "$R" '[.rows[] | select(.path == $r)] | length' "$SB/json")"
 eq "closed sessions started there, or in a folder inside" "CLOSED-1 CLOSED-SUB" "$(jq -r '.rows[] | select(.id == "MA-1/repo") | .closed_sessions | join(" ")' "$SB/json")"
 hasnt "the content of a .env is never printed" "SECRET" "$(cat "$SB/json" "$SB/nologin")"
@@ -205,7 +215,7 @@ except g.Failed: print("stopped" if time.time() - t < 5 else "late")' "$REPO/scr
 eq "the CLI comes from the host, not from the owner" "gh gh glab glab  gh" "$(python3 -I -B -c '
 import sys; sys.path.insert(0, sys.argv[1]); from wf_clean_host import tool_for as t
 print(t("https://github.com/o/r.git"), t("git@github-work:o/r"), t("git@gitlab.x.com:github/r.git"), t("https://u:p@gitlab.com/o/r"), t("/srv/github/r"), t("x", "github"))' "$REPO/scripts")"
-eq "glab in the same shape" "3 merged h main m False|4 open h x  True" "$(python3 -I -B -c '
+eq "glab in the same shape; an open one from a fork may be the user's" "3 merged h main m False|4 open h x  False" "$(python3 -I -B -c '
 import sys; sys.path.insert(0, sys.argv[1]); import wf_clean_host as h
 print("|".join("%s %s %s %s %s %s" % (p["number"], p["state"], p["head"], p["target"], p["merge"], p["fork"]) for p in h._shaped("glab", [
   {"iid": 3, "state": "merged", "sha": "h", "target_branch": "main", "merge_commit_sha": "m", "source_project_id": 1, "target_project_id": 1},

@@ -1,6 +1,7 @@
 """What git says about the worktrees and branches of one repo, for /wf-clean. Facts only:
 wf_clean_rules.py decides. Nothing here writes, but for the objects a fetch brings."""
 import os
+import re
 import signal
 import subprocess
 from pathlib import Path
@@ -123,9 +124,19 @@ class Repo:
         return {ref[len("refs/heads/"):]: sha for sha, ref in (line.split("\t", 1) for line in text.splitlines() if "\t" in line)}
 
     def upstream(self, branch):
-        """The name the branch has on its remote, which a local rename does not change."""
+        """(the branch it follows on its remote, or its own name; whether that is this very branch
+        before a local rename). One cut from origin/other follows other without being it."""
         ref = self.try_git("config", "--get", "branch.%s.merge" % branch).strip()
-        return ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else branch
+        if not ref.startswith("refs/heads/") or ref == "refs/heads/" + branch:
+            return branch, True
+        renamed = "renamed %s to " % ref
+        return ref[len("refs/heads/"):], any(renamed in message for _, message in self.reflog(branch))
+
+    def owners(self):
+        """Whose repos the remotes are, from their URLs, in lower case."""
+        urls = self.try_git("remote", "-v").splitlines()
+        found = (re.search(r"[/:]([^/:\s]+)/[^/\s]+(?:\s|$)", u.split("\t", 1)[-1]) for u in urls)
+        return {m[1].lower() for m in found if m}
 
     def remote_head(self, remote):
         return self.try_git("symbolic-ref", "-q", "--short", "refs/remotes/%s/HEAD" % remote).strip()[len(remote) + 1:]

@@ -167,6 +167,9 @@ class Branches(unittest.TestCase):
         states = {"003-api": "003-login", "003-web": "003-login"}
         self.assertEqual(ticket_of("003-login", "003-web", states, "x"), ("003-web", True))
 
+    def test_the_recorded_branch_wins_over_a_folder_of_another_ticket(self):
+        self.assertEqual(ticket_of("feat/b", "MA-1", {"MA-1": "feat/a", "MA-2": "feat/b"}, "x"), ("MA-2", True))
+
     def test_case(self):
         self.assertTrue(long_lived("Develop", "main", {}, "", True))
         self.assertFalse(long_lived("Develop", "main", {}, "", False))

@@ -106,8 +106,10 @@ def ticket_of(branch, folder, states, pattern, ignore_case=False):
     filed = next((t for t in states if folder and t.lower() == folder.lower()), "")
     if branch:
         owner = next((t for t, b in states.items() if b and same(b, branch, ignore_case)), "")
-        if owner or filed:  # slices of one feature share the branch: the folder says whose it is
-            return filed or owner, True
+        if filed and same(states[filed], branch, ignore_case):  # slices of one feature share the branch
+            return filed, True
+        if owner or filed:
+            return owner or filed, True
         key = re.search(pattern, branch)
         if key:
             return key[0], True

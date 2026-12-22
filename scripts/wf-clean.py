@@ -73,6 +73,7 @@ class Look:
         self.tool = host.tool_for(repo.try_git("remote", "get-url", self.home), ready.get("code_host")) if self.home else ""
         if not self.tool:
             self.note("the code host is not one gh or glab answers for: decided from git only, which does not see a squash")
+        self.owners = repo.owners()
         self.linked = repo.worktrees()
         self.branches = repo.branches()
         self.main_branch = repo.try_git("branch", "--show-current").strip()
@@ -127,7 +128,7 @@ class Look:
     def merge_of(self, branch, tip, remote, theirs):
         """(state, code, text), and the PR that confirms it. theirs: the branch's name on the remote."""
         repo, tool = self.repo, self.tool
-        prs = self.ask_host(host.prs_of, theirs) or []
+        prs = self.ask_host(host.prs_of, theirs, self.owners) or []
         for p in prs:
             if p["state"] == "merged" and p["head"] and p["head"] != tip and not repo.has(p["head"]):
                 repo.fetch(self.home, host.pull_ref(tool, p["number"]))
@@ -155,8 +156,8 @@ class Look:
         path, repo, f = wt["path"], self.repo, self.named(wt)
         f.update({
              "head": wt["head"], "branch": wt["branch"], "detached": not wt["branch"], "locked": wt["locked"],
-             "sessions": [name for folder, name, ticket in self.open
-                          if holds(path, folder) or ticket and ticket.lower() == f["ticket"].lower()], "session_doubt": self.doubt,
+             "sessions": [name for folder, name, tickets in self.open
+                          if holds(path, folder) or tickets & {f["ticket"].lower(), Path(path).parent.name.lower()}], "session_doubt": self.doubt,
              "here": holds(path, os.getcwd()),
              "worktrees_inside": [o["path"] for o in self.linked if o is not wt and holds(path, o["path"])]})
         if f["detached"]:
@@ -166,8 +167,8 @@ class Look:
         if not wt["prunable"] and "status_error" not in f:
             try:
                 f["ignored"] = files.ignored(repo, path)
-                f["at_risk"] = files.at_risk(repo, path, self.copied, f["ignored"])
-                f["nested"] = files.nested(path, f["ignored"], {os.path.realpath(o["path"]) for o in self.linked})
+                f["nested"], envs = files.inside(path, f["ignored"], {os.path.realpath(o["path"]) for o in self.linked})
+                f["at_risk"] = files.at_risk(repo, path, self.copied, envs)
             except git.Failed as e:
                 f["error"] = str(e)
         f["closed_sessions"] = sessions.launched_from(path)
@@ -197,11 +198,11 @@ class Look:
         f.update(remote="", long_lived=False)
         f["remote"] = repo.lib("remote-of", branch)
         f["tip"] = self.branches.get(branch, "")
-        f["long_lived"] = rules.long_lived(branch, self.base, self.deploy, repo.remote_head(f["remote"]) if f["remote"] else "",
-                                           repo.ignore_case)
-        theirs = repo.upstream(branch)
-        if rules.long_lived(theirs, self.base, self.deploy, "", repo.ignore_case):  # follows its base
-            theirs = branch
+        head = repo.remote_head(f["remote"]) if f["remote"] else ""
+        stays = lambda name: rules.long_lived(name, self.base, self.deploy, head, repo.ignore_case)
+        f["long_lived"] = stays(branch)
+        follows, itself = repo.upstream(branch)
+        theirs = follows if itself and not stays(follows) else branch
         tip = f["tip"] or f["head"]
         f["merge"], hit = self.merge_of(branch, f["tip"], f["remote"], theirs)
         if f.get("detached"):
@@ -212,14 +213,22 @@ class Look:
                 f["merge"] = ("no", "detached-ahead", "its commit is not in what was merged")
         f["remote_tip"] = there = self.on_remote(f["remote"], theirs)
         f["remote_unknown"] = there is None
-        if there and there != tip:
-            if not repo.has(there):
-                repo.fetch(f["remote"], "refs/heads/" + theirs)
-            seen = [s for s in (tip, self.proof, hit and hit["head"]) if s and repo.tip(s)]
-            extra = repo.count(there, *seen) if repo.has(there) else None
-            f["remote_extra"] = -1 if extra is None else extra
+        f["remote_extra"] = self.extra(f["remote"], theirs, tip, hit)
+        if follows != theirs and not stays(follows):  # maybe pushed under that name: a doubt, no more
+            f["remote_extra"] = f["remote_extra"] or self.extra(f["remote"], follows, tip, hit)
         if there and f["merge"][0] == "merged":
             f["targeted_by"] = self.ask_host(host.open_into, theirs) or []
+
+    def extra(self, remote, name, tip, hit):
+        """How many commits the remote's branch has that are nowhere here; -1 when it cannot be told."""
+        repo, there = self.repo, self.on_remote(remote, name)
+        if not there or there == tip:
+            return 0
+        if not repo.has(there):
+            repo.fetch(remote, "refs/heads/" + name)
+        seen = [s for s in (tip, self.proof, hit and hit["head"]) if s and repo.tip(s)]
+        n = repo.count(there, *seen) if repo.has(there) else None
+        return -1 if n is None else n
 
     def rows(self, ticket=""):
         """Every row, or a ticket's: worktrees first, then the merged branches without one."""

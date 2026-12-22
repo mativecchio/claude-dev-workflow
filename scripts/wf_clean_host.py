@@ -1,11 +1,12 @@
 """The pull or merge requests of a branch, asked to gh or glab and given in one shape:
-{number, state: open|merged|closed, head, target, merge, fork}. For /wf-clean."""
+{number, state: open|merged|closed, head, target, merge, fork}; fork, from a repo that is none of
+the user's remotes. For /wf-clean."""
 import json
 import re
 
 from wf_clean_git import Failed, one_line, run
 
-GH = "number,state,headRefOid,isCrossRepository,baseRefName,mergeCommit"
+GH = "number,state,headRefOid,isCrossRepository,baseRefName,mergeCommit,headRepositoryOwner"
 LOGIN = re.compile(r"\b401\b|auth login|not logged|authentication|bad credentials", re.I)
 
 
@@ -36,32 +37,34 @@ def _ask(cmd, cwd):
     raise Failed("%s: %s" % (cmd[0], why))
 
 
-def _from_gh(p):
+def _from_gh(p, owners):
+    owner = str((p.get("headRepositoryOwner") or {}).get("login")).lower()
     return {"number": p["number"], "state": p["state"].lower(), "head": p.get("headRefOid") or "",
             "target": p.get("baseRefName") or "", "merge": (p.get("mergeCommit") or {}).get("oid") or "",
-            "fork": bool(p.get("isCrossRepository"))}
+            "fork": bool(p.get("isCrossRepository")) and owner not in owners}
 
 
-def _from_glab(p):
+def _from_glab(p, owners):
     state = {"opened": "open", "locked": "open"}.get(p["state"], p["state"])
     # Squash and merge leaves both; the merge commit is the one that is in the target.
     return {"number": p["iid"], "state": state, "head": p.get("sha") or "", "target": p.get("target_branch") or "",
             "merge": p.get("merge_commit_sha") or p.get("squash_commit_sha") or "",
-            "fork": p.get("source_project_id") != p.get("target_project_id")}
+            # It does not say whose the fork is: an open one is taken as the user's, which holds the row back.
+            "fork": state != "open" and p.get("source_project_id") != p.get("target_project_id")}
 
 
-def _shaped(tool, data):
+def _shaped(tool, data, owners=()):
     try:
-        return [(_from_gh if tool == "gh" else _from_glab)(p) for p in data]
+        return [(_from_gh if tool == "gh" else _from_glab)(p, owners) for p in data]
     except (KeyError, TypeError, AttributeError):
         raise Failed("%s: an answer in a shape this does not know" % tool)
 
 
-def prs_of(tool, branch, cwd):
+def prs_of(tool, branch, owners, cwd):
     """Every PR whose source is a branch of this name, forks included, newest first."""
     if tool == "gh":
-        return _shaped(tool, _ask(["gh", "pr", "list", "--state", "all", "--head", branch, "--limit", "30", "--json", GH], cwd))
-    return _shaped(tool, _ask(["glab", "mr", "list", "--all", "--source-branch", branch, "-F", "json"], cwd))
+        return _shaped(tool, _ask(["gh", "pr", "list", "--state", "all", "--head", branch, "--limit", "30", "--json", GH], cwd), owners)
+    return _shaped(tool, _ask(["glab", "mr", "list", "--all", "--source-branch", branch, "-F", "json"], cwd), owners)
 
 
 def open_into(tool, branch, cwd):

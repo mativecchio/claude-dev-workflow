@@ -22,10 +22,10 @@ def same_file(a, b):
         return False
 
 
-def at_risk(repo, path, copied, names):
-    """[path, size, mtime] of the untracked files under the worktree.copy paths, and of any .env,
-    that are not the same in the main checkout, or are missing there."""
-    found = [n for n in names if os.path.basename(n).startswith(".env") and not n.endswith("/")]
+def at_risk(repo, path, copied, envs):
+    """[path, size, mtime] of the untracked files under the worktree.copy paths, and of the .env
+    files found, that are not the same in the main checkout, or are missing there."""
+    found = list(envs)
     for entry in copied:
         # A path that is not in this worktree lists nothing, which is right: nothing to lose.
         found += [f for f in _listed(repo, path, "--", entry) if not f.endswith("/")]
@@ -38,15 +38,21 @@ def ignored(repo, path):
     return sorted(_listed(repo, path, "-i", "--exclude-standard", "--directory"))
 
 
-def nested(path, names, known):
-    """The repositories inside the ignored folders, which go with the worktree and which its
+def _is_env(name):
+    return name == ".env" or name.startswith(".env.")
+
+
+def inside(path, names, known):
+    """(repositories, .env files) among what git ignores, which go with the worktree and which its
     status does not show. known: real paths of the registered worktrees, told apart elsewhere."""
-    found = []
+    found, envs = [], [n for n in names if _is_env(os.path.basename(n))]
     for name in (n for n in names if n.endswith("/") and os.path.basename(n[:-1]) != "node_modules"):
         for here, folders, files in os.walk(os.path.join(path, name)):
             if ".git" in folders or ".git" in files:
                 if os.path.realpath(here) not in known:
                     found.append(os.path.relpath(here, path))
                 folders[:] = []
+                continue
+            envs += [os.path.relpath(os.path.join(here, f), path) for f in files if _is_env(f)]
             folders[:] = [d for d in folders if d != "node_modules"]
-    return sorted(found)
+    return sorted(found), envs
