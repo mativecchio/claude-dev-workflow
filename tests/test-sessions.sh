@@ -165,6 +165,16 @@ has   "but they are listed" "HEADLESS-1" "$(bash "$S")"
 session lone 590 LONE-2 "$SB/alpha"
 hasnt "nor are they with one session closed alone" "LONE-2" "$(bash "$S" restore --dry-run)"
 
+# Home as a git repo (dotfiles) is no project for what was deleted under it.
+rm -rf "$HOME/.claude/projects"; git init -q "$HOME"; mkdir -p "$HOME/ws/alpha" "$SB/locked"; git init -q "$HOME/ws/alpha"
+session dot-1 7200 DOT-1 "$HOME/ws/alpha" "$HOME/ws/tmp"
+session lock-1 7201 LOCK-1 "$HOME/ws/alpha" "$SB/locked/x/y"
+chmod 000 "$SB/locked"
+D="$(bash "$S" restore --dry-run)"
+chmod 755 "$SB/locked"
+has "with home as a repo, a deleted folder leaves the session in its launch project" "alpha · DOT-1" "$D"
+has "a folder that cannot be read does not drop the session" "alpha · LOCK-1" "$D"
+
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
 cd /; rm -rf "$SB"

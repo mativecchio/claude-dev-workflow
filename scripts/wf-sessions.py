@@ -72,8 +72,9 @@ def standing(cwd, launch):
     paths = [re.sub(r"/\.claude/worktrees/.*", "", re.sub(r"/\.worktrees/[^/]+/([^/]+).*", r"/\1", p))
              for p in (cwd, launch) if p and p != home]
     for path in paths:
-        folder = next(str(f) for f in (Path(path), *Path(path).parents) if f.is_dir() or f == f.parent)
-        if folder != home and (folder == path or out("git", "-C", folder, "rev-parse", "--git-dir")):
+        folder = next(str(f) for f in (Path(path), *Path(path).parents) if os.path.isdir(f) or f == f.parent)
+        repo = folder if folder == path else out("git", "-C", folder, "rev-parse", "--show-toplevel")
+        if repo and os.path.realpath(repo) != os.path.realpath(home):  # home may be a repo (dotfiles)
             return folder
     return paths[-1] if paths else cwd
 
