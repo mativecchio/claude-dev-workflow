@@ -29,8 +29,8 @@ document does after WF-2.
 
 ### WF-5 — Ask before a merge or a close that is missing something
 
-**Status:** blocked · **Horizon:** next · **Lane:** product
-**Depends on:** — (WF-4 done) · **Needs you:** —
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — (WF-4 done, PR #17: read the review record with `wf-review.sh status`) · **Needs you:** —
 **Ticket:** QUICK-20261217-merge-check · **Area:** gates · **Opened:** 2026-12-16
 
 Merge: ask (not block) when the review rounds are not done or left important findings, and get the
