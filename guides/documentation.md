@@ -118,21 +118,25 @@ behind the code without anyone deciding it.
 **It is needed** when the change adds, removes or renames a command, script, hook, agent or config
 key, or changes behaviour a document describes. Then:
 
-1. Take from the diff the names it touches (the old name too, on a rename) and the behaviour it
-   changes.
+1. Take from the whole change the names it touches (the old name too, on a rename) and the behaviour
+   it changes: `~/.claude/scripts/wf-diff.sh` for what is committed, plus `git diff HEAD` and
+   `git status --porcelain -uall` for what is not. `wf-diff.sh` alone leaves out untracked files, and
+   uncommitted edits once the branch has commits.
 2. Search the repo's tracked documents for them: README, `CLAUDE.md`, `docs/`, guides, a changelog.
    For something new, look for the place that lists its siblings (a table of commands, a list of
    config keys).
 3. Update what is now false or missing, in the same MR. A document that lives in the workspace, when
-   that is another repo, is not edited from here: name it in the line as pending.
+   that is another repo, is not edited from here: it goes in the line as pending, and
+   the user is told.
 
 **It never asks for documentation the project does not have**: no new README, section or changelog
 only to satisfy this line. Working notes of a ticket and dated records (a decision, an old plan) are
 not updated either.
 
-The line is one of:
+The line is one of these; `updated` and `pending` can go together, separated by `;`:
 
 - `Docs: updated — <files>`
+- `Docs: pending — <files in another repo>`: outdated by this change, to be updated there.
 - `Docs: not needed — <reason>`: what was searched and not found, or why no document describes this.
   "Not needed" without a reason is not an answer.
 

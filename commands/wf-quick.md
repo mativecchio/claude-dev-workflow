@@ -125,10 +125,10 @@ Write `{workflowDir}/quick.md`:
 
 ## Triage
 <The three criteria and their answers, one line each.>
-<!-- Triage override: only when the user kept the quick track against a failed criterion -->
+<!-- Triage override: when the user kept the quick track against a failed criterion, or only the documents took it over the limit -->
 
 ## Docs
-<Filled in at Step 6: "updated — <files>" or "not needed — <reason>".>
+<Filled in at Step 5: "updated — <files>", "pending — <files in another repo>" or "not needed — <reason>".>
 
 ## Verification
 <Filled in at Step 6.>
@@ -183,6 +183,12 @@ Every quick change leaves a test behind:
   pending spec to the project's backlog (`~/.claude/scripts/wf-lib.sh config .tech_debt_log`,
   resolved against `wf-lib.sh project-root`; `~/.claude/workflow/guides/documentation.md`) — never drop it silently.
 
+Then settle the documentation: follow `~/.claude/workflow/guides/documentation.md` → *Before the MR: the docs line*, update the
+documents it finds, and write the result under *Docs* in `quick.md`. It goes before the checks, so
+they see those edits too. When it updated something, measure again with
+`~/.claude/scripts/wf-diff.sh --quick`. If only the documents took it over the limit, that is not an
+escalation: tell the user, and record the numbers and that reason under *Triage override*.
+
 Then run the project's checks, capping workers to the machine budget
 (`~/.claude/scripts/wf-resources.sh workers`):
 
@@ -195,9 +201,6 @@ reported as such (verify it on the base before saying so) and recorded in `quick
 
 ## Step 6 — Close the record
 
-Settle the documentation: follow `~/.claude/workflow/guides/documentation.md` → *Before the MR: the docs line*, update the
-documents it finds, and write the result under *Docs* in `quick.md`.
-
 Fill *Verification* in `quick.md`: the commands run and their result, the regression test shown
 failing then passing, the E2E outcome, and anything checked by hand and how. Update *Files* with
 what really changed. Do not record commit hashes (they are rewritten by rebases; see `/wf-commit`).
@@ -207,10 +210,10 @@ Then:
 ```
 ✅ Quick change ready — <ticket>
    quick.md: .claude/workflow/<ticket>/quick.md
-   Size: <weight_prod> lines / <files_prod> files (limit 100 / 3)
+   Size: <weight_prod> lines / <files_prod> files (limit 100 / 3), as last measured
    Tests: <regression test> · E2E: <spec or reason>
    Checks: <passed | failures and their origin>
-   Docs: <updated — files | not needed — reason>
+   Docs: <updated — files | pending — files in another repo | not needed — reason>
 
 Next: /wf-commit → /wf-deploy (or /wf-mr-desc for the MR)
 ```
