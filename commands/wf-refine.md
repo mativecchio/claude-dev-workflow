@@ -220,7 +220,7 @@ When the work stays here:
   QUICK ticket or a project without a tracker (both configurable: `branch_pattern`,
   `branch_pattern_no_key`), and the feature's branch for a workspace slice (`001-upload`, the same
   in every repo). If it refuses a name that another ticket or branch already has, ask for another
-  description. Show the exact command and ask: "Should I create the branch?" If the user confirms,
+  description. If `base-start` fails, show its message and stop. Show the exact command and ask: "Should I create the branch?" If the user confirms,
   run it and save the branch:
   ```bash
   WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""

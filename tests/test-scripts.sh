@@ -1102,8 +1102,23 @@ eq  "a new branch starts from the remote base when the local one is behind" "ups
 git checkout -q main; git merge -q --ff-only upstream/main; git commit -q --allow-empty -m unpushed2
 eq  "and from the local one when it has unpushed commits" "main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
 git checkout -q MA-870-x
+git checkout -q main; echo '{ "base_branch": "upstream/main" }' > .claude/workflow/config.json
+eq  "base_branch as a remote ref names the branch" "main" "$(bash "$S/wf-lib.sh" base)"
+eq  "its local base with unpushed commits is free" "free rc=1" "$(busy MA-872)"
+git reset -q --hard main~1
+eq  "and a new branch starts from that remote's base" "upstream/main" "$(git branch -qf old main~1; git checkout -q old; git branch -qf main main~1; bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+# origin holds an older copy; the remote the config prefers was never fetched.
+git init -q --bare "$AR/fork.git"; git remote add origin "$AR/fork.git"; git push -q origin main; git fetch -q origin
+git checkout -q MA-870-x; git config checkout.defaultRemote upstream; echo '{ "base_branch": "main" }' > .claude/workflow/config.json
+git update-ref -d refs/remotes/upstream/main
+eq  "base-start asks the preferred remote before using another's copy" "upstream/main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+git update-ref -d refs/remotes/upstream/main
+has "and so does wf-diff --fetch" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base --fetch 2>/dev/null)"
+echo '{ "base_branch": "origin/main" }' > .claude/workflow/config.json
+eq  "a remote named in base_branch wins over the default one" "origin" "$(lib _wf_base_remote main)"
 git tag v1 upstream/main; echo '{ "base_branch": "v1" }' > .claude/workflow/config.json
 has "base_branch as a tag: commits lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" commits MA-870 2>/dev/null)"
+eq  "and base-start starts from it" "v1" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
 cd /; rm -rf "$AR"
 
 echo "═══ tracker status ═══"

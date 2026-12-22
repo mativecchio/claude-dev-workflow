@@ -93,7 +93,7 @@ shows it after its stage (`⏳ install pending`, `⏳ installing`).
 ```
 Don't block — report it and offer a concrete action, not just a warning:
 - If `{workflowDir}/state.json` already has a `branch` field saved from a previous session → follow `guides/ticket-resolution.md` → *Where a ticket's work goes*, step 3: `wf-lib.sh checkout-busy` first, and only when it is free, switch to the recorded branch as that step says.
-- If there's no saved branch and this is the first time this ticket is activated → offer to create a new one: `git checkout --no-track -b <name> <start>`, with `<start>` from `wf-lib.sh base-start` (it fetches, so a stale local base is not used) and `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `set-state branch`.
+- If there's no saved branch and this is the first time this ticket is activated → offer to create a new one: `git checkout --no-track -b <name> <start>`, with `<start>` from `wf-lib.sh base-start` (it fetches, so a stale local base is not used; if it fails, show its message and stop) and `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `set-state branch`.
 - If the user prefers to stay on the current branch as-is → continue without forcing anything.
 
 Ask: "Continue from here, switch branches, or reset with `/wf reset`?"

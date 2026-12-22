@@ -57,7 +57,8 @@ git rev-parse --git-dir >/dev/null 2>&1 || { echo "wf-diff: not a git repo" >&2;
 
 BASE="$(wf_base 2>/dev/null)"
 [ -n "$BASE" ] || BASE="main"
-REMOTE="$(_wf_base_remote "$BASE" 2>/dev/null)"
+FETCH=""; [ "$DO_FETCH" -eq 1 ] && FETCH=fetch
+REMOTE="$(_wf_base_remote "$BASE" "$FETCH" 2>/dev/null)"
 [ -n "$REMOTE" ] || REMOTE="origin"
 
 HAS_REMOTE=0

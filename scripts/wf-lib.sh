@@ -307,13 +307,30 @@ _wf_ref() {  # <name> [remote]
   printf '%s/%s' "$r" "$n"
 }
 
-# The remote whose copy of the base to compare with: the one git would use, as
-# long as that copy is on disk; else origin, else any remote that has it. The
-# config can name a remote this repo lacks (a global checkout.defaultRemote).
-# With no copy anywhere, the first configured one, to fetch from. Exit 1 if none.
-_wf_base_remote() {  # <base>
-  local b="${1:-}" r first=""
-  for r in "$(_wf_remote "$b")" origin $(git remote 2>/dev/null); do
+# The remote a base_branch written as <remote>/<name> names. Exit 1 when it is a
+# plain branch (release/1.x, with no remote called release) or anything else.
+_wf_base_named_remote() {  # <base_branch as configured>
+  local r="${1%%/*}"
+  [ "$r" != "$1" ] || return 1
+  git show-ref --verify -q "refs/heads/$1" 2>/dev/null && return 1
+  git remote 2>/dev/null | grep -qxF -- "$r" || return 1
+  printf '%s' "$r"
+}
+
+# The remote whose copy of the base to compare with: the one base_branch names,
+# else the one git would use, as long as that copy is on disk; else origin, else
+# any remote that has it. The config can name a remote this repo lacks (a global
+# checkout.defaultRemote). With "fetch", a preferred remote never fetched is
+# asked for the base first, so an older copy elsewhere does not win. With no copy
+# anywhere, the first configured one, to fetch from. Exit 1 if none.
+_wf_base_remote() {  # <base> [fetch]
+  local b="${1:-}" r pref first=""
+  pref="$(_wf_base_named_remote "$(wf_config '.base_branch')")" || pref="$(_wf_remote "$b")"
+  if [ "${2:-}" = fetch ] && [ -n "$pref" ] && git remote 2>/dev/null | grep -qxF -- "$pref" &&
+     ! git show-ref --verify -q "refs/remotes/$pref/$b" 2>/dev/null; then
+    _wf_fetch_branch "$b" "$pref" 2>/dev/null
+  fi
+  for r in "$pref" origin $(git remote 2>/dev/null); do
     [ -n "$r" ] || continue
     if git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then printf '%s' "$r"; return 0; fi
     [ -n "$first" ] || ! git remote 2>/dev/null | grep -qxF -- "$r" || first="$r"
@@ -324,8 +341,7 @@ _wf_base_remote() {  # <base>
 
 # What to leave out to count a branch's own commits: `^<ref>` for the local base
 # and for its remote's, one per line, for `git rev-list|log --stdin`. Both, since
-# either may be behind the other. A base that is no branch name (origin/develop,
-# a tag, a sha) is left out as the commit it names. Exit 1 when nothing matches.
+# either may be behind the other. A base that is no branch name (a tag, a sha) is left out as the commit it names. Exit 1 when nothing matches.
 _wf_not_base() {  # <base>
   local b="${1:-}" r found=1
   [ -n "$b" ] || return 1
@@ -392,10 +408,13 @@ _wf_base_start() {  # <base> <fetch rc> [remote]
 # fetch when the remote is already known not to answer.
 wf_base_start() {  # [offline]
   local b r rc=1
-  b="$(wf_base)"; r="$(_wf_base_remote "$b")"
-  [ "${1:-}" = offline ] || { _wf_fetch_branch "$b" "$r"; rc=$?; }
-  _wf_base_start "$b" "$rc" "$r" || {
-    echo "wf-lib: base $b not found locally or on ${r:-any remote}" >&2; return 1; }
+  b="$(wf_base)"
+  if [ "${1:-}" = offline ]; then r="$(_wf_base_remote "$b")"
+  else r="$(_wf_base_remote "$b" fetch)"; _wf_fetch_branch "$b" "$r"; rc=$?; fi
+  _wf_base_start "$b" "$rc" "$r" && return 0
+  # A tag or a sha: there is nothing to refresh, start from it as given.
+  git rev-parse --verify -q "$b^{commit}" >/dev/null 2>&1 && { printf '%s' "$b"; return 0; }
+  echo "wf-lib: base $b not found locally or on ${r:-any remote}" >&2; return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -1539,9 +1558,13 @@ wf_commits() {
 # This used to be prose ("develop/main/master, depending on the project") that
 # the model re-resolved on every run, and wf-refine hardcoded develop outright.
 wf_base() {
-  local b
+  local b r
   b="$(wf_config '.base_branch')"
-  if [ -n "$b" ]; then printf '%s' "$b"; return 0; fi
+  # origin/develop is the branch develop on origin: _wf_base_remote keeps the remote.
+  if [ -n "$b" ]; then
+    r="$(_wf_base_named_remote "$b")" && b="${b#"$r"/}"
+    printf '%s' "$b"; return 0
+  fi
   for b in develop main master; do
     if _wf_ref "$b" >/dev/null; then
       printf '%s' "$b"; return 0
