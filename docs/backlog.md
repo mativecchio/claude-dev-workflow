@@ -324,6 +324,17 @@ iTerm2 was not installed, and it is now (3.7.10, not configured yet).
 `wf-sessions.sh` finds the sessions closed together by their exit writes. A power cut leaves none, so
 nothing is marked. A hook recording open and close would tell which were open.
 
+### WF-31 — A restored session checks what was left halfway
+
+**Status:** to decide · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** opt-in or default
+**Area:** sessions · **Opened:** 2026-12-22
+
+`wf-sessions.sh restore` would reopen each session with a first prompt: check, read-only, what was left
+halfway (uncommitted changes, background tasks that died, the ticket's stage and next step), report it
+briefly and wait for the user before changing anything. By default, every reopened session would start
+working at once, using tokens and CPU; opt-in looks safer.
+
 ## Dropped
 
 Log entries and tech debt with no id, and why:
