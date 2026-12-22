@@ -305,6 +305,52 @@ weight_prod=361 and escalated the quick track; the user kept it on quick by over
 measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
 in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
 
+### WF-30 — `wf-sessions` in iTerm2
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-22
+
+One window per project, one tab per session. Today it opens Apple Terminal windows only, one per
+session, not grouped. Grouping by project was part of the original request; it was left out while
+iTerm2 was not installed, and it is now (3.7.10, not configured yet).
+
+### WF-29 — Restore sessions after a hard power-off
+
+**Status:** to decide · **Horizon:** later · **Lane:** product
+**Depends on:** — · **Needs you:** whether it is worth a hook that keeps state
+**Area:** sessions · **Opened:** 2026-12-22
+
+`wf-sessions.sh` finds the sessions closed together by their exit writes. A power cut leaves none, so
+nothing is marked. A hook recording open and close would tell which were open.
+
+### WF-31 — A restored session checks what was left halfway
+
+**Status:** to decide · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** opt-in or default
+**Area:** sessions · **Opened:** 2026-12-22
+
+`wf-sessions.sh restore` would reopen each session with a first prompt: check, read-only, what was left
+halfway (uncommitted changes, background tasks that died, the ticket's stage and next step), report it
+briefly and wait for the user before changing anything. By default, every reopened session would start
+working at once, using tokens and CPU; opt-in looks safer.
+
+### WF-32 — Clean up a ticket's worktree and branches after its merge
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** whether the proposed horizon is right
+**Area:** worktrees · **Opened:** 2026-12-22
+
+`worktree-new` creates worktrees and no command removes them. On 2026-12-22, 7 of 10 were clean with
+their HEAD already in `origin/main`. After a merge, offer to remove the worktree and the local and
+remote branch, only with the user's yes; and a listing mode for the ones already piled up.
+
+- "HEAD is in main" is not enough: a worktree with no commits yet passes it too, and one of those held
+  3 uncommitted changes. Never remove one with uncommitted or untracked files, and tell a merged branch
+  from one not started.
+- Never remove a worktree an open session is in. Closed sessions launched from it are resumed from that
+  folder: warn that they may not resume once it is gone.
+
 ## Dropped
 
 Log entries and tech debt with no id, and why:
