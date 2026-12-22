@@ -335,6 +335,22 @@ halfway (uncommitted changes, background tasks that died, the ticket's stage and
 briefly and wait for the user before changing anything. By default, every reopened session would start
 working at once, using tokens and CPU; opt-in looks safer.
 
+### WF-32 — Clean up a ticket's worktree and branches after its merge
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** whether the proposed horizon is right
+**Area:** worktrees · **Opened:** 2026-12-22
+
+`worktree-new` creates worktrees and no command removes them. On 2026-12-22, 7 of 10 were clean with
+their HEAD already in `origin/main`. After a merge, offer to remove the worktree and the local and
+remote branch, only with the user's yes; and a listing mode for the ones already piled up.
+
+- "HEAD is in main" is not enough: a worktree with no commits yet passes it too, and one of those held
+  3 uncommitted changes. Never remove one with uncommitted or untracked files, and tell a merged branch
+  from one not started.
+- Never remove a worktree an open session is in. Closed sessions launched from it are resumed from that
+  folder: warn that they may not resume once it is gone.
+
 ## Dropped
 
 Log entries and tech debt with no id, and why:
