@@ -127,14 +127,25 @@ bye
 
 rm -rf "$HOME/.claude/projects"
 session moved 7200 MOVED-1 "$SB/alpha" "$SB/removed-worktree"; session mixed 7201 MIXED-1 "$SB/alpha"
-session homed 7202 HOMED-1 "$HOME" "$SB/.worktrees/T-1/alpha"
-printf '%s\n' '{"type": "user", "entrypoint": "sdk-cli"}' '{"type": "user", "entrypoint": "cli"}' >> "$(ls "$HOME"/.claude/projects/*/mixed.jsonl)"
+session homed 7202 HOMED-1 "$HOME" "$SB/.worktrees/T-1/alpha/scripts"
+session gone-repo 7203 GONE-1 "$SB/omega" "$SB/omega/src"
+session claude-wt 7204 CWT-1 "$HOME" "$SB/alpha/.claude/worktrees/T-1"
+session wandered 7205 WANDER-1 "$SB/gamma" "$SB/removed"
+W="$(ls "$HOME"/.claude/projects/*/wandered.jsonl)"
+{ echo "{\"cwd\": \"$SB/alpha\"}"; echo "{\"cwd\": \"$SB/removed\"}"; echo '{"entrypoint": "claude-vscode"}'; } >> "$W"
+python3 -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]),)*2)' "$W" $((NOW - 7205))
+echo '{"type": "user", "entrypoint": "sdk-cli"}' >> "$(ls "$HOME"/.claude/projects/*/mixed.jsonl)"
 python3 -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]),)*2)' "$(ls "$HOME"/.claude/projects/*/mixed.jsonl)" $((NOW - 7201))
 D="$(bash "$S" restore --dry-run alpha)"
 has "a session whose last folder is gone stays in its launch project" "alpha · MOVED-1" "$D"
-has "one continued once with claude -p is still interactive" "alpha · MIXED-1" "$D"
+has "one closed with the others after a claude -p is still in the close" "alpha · MIXED-1" "$D"
 
 has "one launched from home keeps the name of its removed worktree's repo" "alpha · HOMED-1" "$D"
+
+has "and so does one under .claude/worktrees" "alpha · CWT-1" "$D"
+D="$(bash "$S" restore --dry-run)"
+has "a removed repo keeps its name, not its subfolder's" "omega · GONE-1: its launch folder is gone" "$D"
+has "a folder only visited does not decide; another interactive client is no headless run" "gamma · WANDER-1" "$D"
 
 # Two sessions continued with claude -p, later than the close: written together, not closed together.
 for i in 1 2; do

@@ -63,10 +63,27 @@ def project_of(cwd, cache={}):
     return cache[cwd]
 
 
+def standing(cwd, launch):
+    """The folder that says the project: the last one or, once it is gone (a worktree is removed
+    after its merge), its main checkout, else the launch folder, unless that is just home."""
+    main = re.sub(r"/\.worktrees/[^/]+/([^/]+).*", r"/\1", cwd)
+    main = re.sub(r"/\.claude/worktrees/.*", "", main)
+    for folder in (cwd, main):
+        if os.path.isdir(folder):
+            return folder
+    return launch if launch and launch != str(Path.home()) else main
+
+
+def closed_together(group):
+    """claude -p writes a transcript with nobody closing it: a group of only those is no close.
+    One among others stays, since the user may have closed it after that run."""
+    return len(group) > 1 and not all(s["headless_end"] for s in group)
+
+
 def read(path, mtime):
     """One session, or None when it is not an interactive one (claude -p, the SDK)."""
     s = {"id": path.stem, "mtime": mtime, "launch": "", "cwd": ""}
-    names, entries, folders = {}, [], {}
+    names, entries = {}, []
     with open(path, errors="replace") as f:
         for line in f:
             try:
@@ -80,8 +97,6 @@ def read(path, mtime):
             cwd = d.get("cwd")
             if isinstance(cwd, str) and cwd:
                 s["cwd"] = cwd
-                folders.pop(cwd, None)
-                folders[cwd] = True  # by last use
                 # `claude --resume` finds a session only from the folder it was launched in,
                 # the one its transcript's folder is named after; not always the last cwd.
                 if re.sub("[^A-Za-z0-9]", "-", cwd) == path.parent.name:
@@ -91,14 +106,10 @@ def read(path, mtime):
                     names[key] = d[key]
     if entries and "cli" not in entries:  # one `claude -p --resume` does not make it headless
         return None
-    # ...but it writes the transcript without the user closing anything.
-    s["headless_end"] = bool(entries) and entries[-1] != "cli"
+    s["headless_end"] = bool(entries) and entries[-1].startswith("sdk")
     name = names.get("customTitle") or names.get("aiTitle") or names.get("lastPrompt") or path.stem[:8]
     s["title"] = re.sub(r"[\x00-\x1f\x7f\s]+", " ", name).strip()[:60]
-    # A worktree is removed after its merge: the last folder still there says the project,
-    # unless it is home, which says less than the removed folder's name.
-    there = [c for c in folders if os.path.isdir(c) and c != str(Path.home())]
-    s["project"] = project_of(there[-1] if there and not os.path.isdir(s["cwd"]) else s["cwd"])
+    s["project"] = project_of(standing(s["cwd"], s["launch"]))
     return s
 
 
@@ -125,7 +136,7 @@ def load(at=None):
         s["live"] = s["id"] in live
         if mtime >= since:
             recent.append(s)
-        if found or s["live"] or s["headless_end"]:
+        if found or s["live"]:
             continue
         if at:
             if at[0] <= mtime < at[1] + 1:
@@ -133,11 +144,11 @@ def load(at=None):
             found = mtime < at[0]
         elif not group or group[-1]["mtime"] - mtime <= GAP:
             group.append(s)
-        elif len(group) > 1:
+        elif closed_together(group):
             found = True
         else:
             group = [s]
-    return recent, group if at or len(group) > 1 else []
+    return recent, group if at or closed_together(group) else []
 
 
 def pick(sessions, project):
