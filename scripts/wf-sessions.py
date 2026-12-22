@@ -20,7 +20,7 @@ Environment (tests): WF_SESSIONS_OSASCRIPT replaces osascript, WF_SESSIONS_PAUSE
 seconds between batches (15), WF_SESSIONS_WAIT how long Claude may take to start after that (45),
 WF_SESSIONS_ITERM where iTerm2 is looked for.
 """
-import argparse, json, os, re, shlex, subprocess, sys, time
+import argparse, calendar, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -85,22 +85,30 @@ def running():
 def resumed():
     """{id: whether it started} of the claude processes told to resume one. One that has not is
     stopped before it wrote its <pid>.json, by macOS asking for access to its folder for example.
-    Only the file's name counts, and with no such folder at all, everything has started."""
-    folder = CLAUDE / "sessions"
-    found = re.findall(r"^\s*(\d+)\s+(?:\S*node\s+)?(?:\S*/)?claude --resume (\S+)", out("ps", "-Axo", "pid=,command="), re.M)
-    return {sid: not folder.is_dir() or (folder / f"{pid}.json").exists() for pid, sid in found}
+    The file's content does not count, only that it is not older than the process: a crash leaves
+    files behind, and pids come back. With no such folder at all, everything has started."""
+    folder, found = CLAUDE / "sessions", {}
+    for line in out("ps", "-Axo", "pid=,lstart=,command=", env={"TZ": "UTC", "LC_ALL": "C"}).splitlines():
+        m = re.match(r"\s*(\d+)\s+(\S+ +\S+ +\d+ +\S+ +\d+)\s+(?:\S*node\s(?:.*?\s)?)?(?:\S*/)?claude\s(?:.*?\s)?--resume[ =](\S+)", line)
+        if m:
+            try:
+                start = calendar.timegm(time.strptime(m[2]))
+                found[m[3]] = not folder.is_dir() or (folder / f"{m[1]}.json").stat().st_mtime >= start
+            except (OSError, ValueError):
+                found[m[3]] = False
+    return found
 
 
 def not_started(batch):
-    """({id: label} of the batch not started after the wait, whether one of them is stuck)."""
+    """({id: label} of the batch not started after the wait, the ids of those that are stuck)."""
     end = time.time() + float(os.environ.get("WF_SESSIONS_WAIT", 45))
     while batch:
         live, procs = running(), resumed()
         batch = {i: label for i, label in batch.items() if i not in live and not procs.get(i)}
         if time.time() >= end:
-            return batch, any(i in procs for i in batch)
+            return batch, {i for i in batch if i in procs}
         time.sleep(1)
-    return {}, False
+    return {}, set()
 
 
 def project_of(cwd, cache={}):
@@ -249,7 +257,8 @@ def restore(project, dry, at, app):
     print(f'Closed together: {len(group)} sessions, {len(chosen)} to reopen in {where} (--at "{closed}")')
     failed = room = 0
     procs = {} if dry else resumed()  # what an earlier run left stuck goes first
-    batch, late, stuck = {s["id"]: f"{s['project']} · {s['title']}" for s in chosen if procs.get(s["id"]) is False}, {}, False
+    batch, late, stuck = {s["id"]: f"{s['project']} · {s['title']}" for s in chosen if procs.get(s["id"]) is False}, {}, set()
+    opened, idle = set(), 0
     for s in chosen:
         label = f"{s['project']} · {s['title']}"
         if not os.path.isdir(s["launch"]):
@@ -267,9 +276,13 @@ def restore(project, dry, at, app):
             if batch:
                 time.sleep(float(os.environ.get("WF_SESSIONS_PAUSE", 15)))
                 missing, stuck = not_started(batch)
-                late.update(missing)
+                # One an earlier run left stuck, and gone since: it is opened below as any other.
+                late.update((i, missing[i]) for i in missing if i in opened or i in stuck)
+                idle = idle + len(opened & set(missing)) if len(missing) == len(batch) else 0
                 batch = {}
-                if stuck:  # what holds it would hold the rest, and then all would start at once
+                # What holds a stuck one would hold the rest, and then all would start at once. So
+                # would two in a row that never began: slow shells, or no claude at all.
+                if stuck or idle > 1:
                     break
             room = int(out("bash", str(HERE / "wf-resources.sh"), "workers") or 1)
         if s["id"] in late:
@@ -288,6 +301,7 @@ def restore(project, dry, at, app):
             windows[s["project"]] = r.stdout.strip()
         if r.returncode == 0:
             batch[s["id"]] = label
+            opened.add(s["id"])
         failed += r.returncode != 0
         print(f"  {'✓' if r.returncode == 0 else '✗'} {label}" + (f": {r.stderr.strip()}" if r.returncode else ""), flush=True)
     late.update(not_started(batch)[0])

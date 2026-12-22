@@ -233,14 +233,22 @@ eq  "with one still stuck, running it again opens nothing" "1/" "$RC/$(cat "$SB/
 has "and names it" "HUNG-1: opened, but Claude has not started" "$R"
 echo '{"other": "format"}' > "$HOME/.claude/sessions/$HUNG.json"; again
 eq  "one with a session file of its own has started, even if unreadable" "0/2" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
-unhang; hung "node /x/bin/claude --resume hung-$$-1"; again
+touch -t 202001010000 "$HOME/.claude/sessions/$HUNG.json"; again
+eq  "a file older than the process is another one's, left by a crash" "1/" "$RC/$(cat "$SB/opened")"
+unhang; hung "node --flag /x/bin/claude --resume hung-$$-1"; again
 has "a claude run by node counts too" "HUNG-1: opened, but" "$R"
-unhang
+unhang; hung "claude --model x --resume hung-$$-1"; again
+eq  "and one with other options first" "1/" "$RC/$(cat "$SB/opened")"
+unhang; hung "claude --resume hung-$$-1"
+(sleep 1; kill "$HUNG") & WF_SESSIONS_WAIT=4 again; wait "$HUNG" 2>/dev/null
+eq  "one stuck before that ends during the wait is opened again" "0/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
 # One that ends at once: its tab opens, no process is left.
 sed "s/^printf.*/[[ \$id == hung-$$-1 ]] || &/" "$SB/start" > "$SB/start2"; mv "$SB/start" "$SB/start1"; mv "$SB/start2" "$SB/start"
 again; mv "$SB/start1" "$SB/start"
 eq  "one that cannot start does not hold the rest" "1/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
 has "and is named" "HUNG-1: opened, but" "$R"; hasnt "alone" "HUNG-2: opened, but" "$R"
+mv "$SB/start" "$SB/start1"; : > "$SB/start"; again; mv "$SB/start1" "$SB/start"
+eq  "when Claude starts in no tab, it stops" "1/2" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
