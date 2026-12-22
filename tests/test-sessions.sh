@@ -84,6 +84,10 @@ hasnt "a running session is never reopened" "resume mass-a" "$(bash "$S" restore
 has "and is listed as open" "BC-1  (open now, 1 uncommitted)" "$(bash "$S")"
 printf '{"pid": %s, "sessionId": "mass-a", "procStart": "%s"}' "$LIVE" "$(TZ=UTC LC_ALL=C ps -o lstart= -p "$LIVE")" > "$HOME/.claude/sessions/1.json"
 hasnt "nor one whose start time matches" "resume mass-a" "$(bash "$S" restore --dry-run)"
+sleep 60 & OTHER=$!
+printf '{"pid": %s, "sessionId": "mass-a", "procStart": "%s"}' "$OTHER" "$(TZ=UTC LC_ALL=C ps -o lstart= -p "$OTHER")" > "$HOME/.claude/sessions/1.json"
+hasnt "whatever name it runs under" "resume mass-a" "$(bash "$S" restore --dry-run)"
+kill "$OTHER"; wait "$OTHER" 2>/dev/null
 printf '{"pid": %s, "sessionId": "mass-a", "procStart": "Mon Jan  5 10:00:00 2026"}' "$LIVE" > "$HOME/.claude/sessions/1.json"
 has "a leftover file whose pid is another claude now does not count" "resume mass-a" "$(bash "$S" restore --dry-run)"
 bye
@@ -123,11 +127,25 @@ bye
 
 rm -rf "$HOME/.claude/projects"
 session moved 7200 MOVED-1 "$SB/alpha" "$SB/removed-worktree"; session mixed 7201 MIXED-1 "$SB/alpha"
-echo '{"type": "user", "entrypoint": "sdk-cli"}' >> "$(ls "$HOME"/.claude/projects/*/mixed.jsonl)"
+session homed 7202 HOMED-1 "$HOME" "$SB/.worktrees/T-1/alpha"
+printf '%s\n' '{"type": "user", "entrypoint": "sdk-cli"}' '{"type": "user", "entrypoint": "cli"}' >> "$(ls "$HOME"/.claude/projects/*/mixed.jsonl)"
 python3 -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]),)*2)' "$(ls "$HOME"/.claude/projects/*/mixed.jsonl)" $((NOW - 7201))
 D="$(bash "$S" restore --dry-run alpha)"
 has "a session whose last folder is gone stays in its launch project" "alpha · MOVED-1" "$D"
 has "one continued once with claude -p is still interactive" "alpha · MIXED-1" "$D"
+
+has "one launched from home keeps the name of its removed worktree's repo" "alpha · HOMED-1" "$D"
+
+# Two sessions continued with claude -p, later than the close: written together, not closed together.
+for i in 1 2; do
+  session "p-$i" 600 "HEADLESS-$i" "$SB/alpha"; P="$(ls "$HOME"/.claude/projects/*/"p-$i.jsonl")"
+  echo '{"type": "user", "entrypoint": "sdk-cli"}' >> "$P"
+  python3 -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]),)*2)' "$P" $((NOW - 600))
+done
+D="$(bash "$S" restore --dry-run)"
+hasnt "headless runs over interactive sessions are not a mass close" "HEADLESS-" "$D"
+has   "and do not hide the real one" "MOVED-1" "$D"
+has   "but they are listed" "HEADLESS-1" "$(bash "$S")"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"

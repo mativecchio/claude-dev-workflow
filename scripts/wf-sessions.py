@@ -41,15 +41,15 @@ def out(*cmd, cwd=None, env=None):
 
 def running():
     """Ids of the sessions open now. A crash leaves its file behind, and its pid may be another
-    process by now, another claude included: the name and the start time (UTC) must match."""
+    process by now, another claude included: the start time (UTC) tells, else the name."""
     ids = set()
     for f in (CLAUDE / "sessions").glob("*.json"):
         try:
             d = json.loads(f.read_text())
-            ps = out("ps", "-o", "lstart=,comm=", "-p", str(int(d["pid"])), env={"TZ": "UTC", "LC_ALL": "C"}).split()
+            ps = out("ps", "-o", "lstart=,comm=", "-p", str(int(d["pid"])), env={"TZ": "UTC", "LC_ALL": "C"}).split(None, 5)
             start = str(d.get("procStart", "")).split()
-            # Elsewhere procStart may not be a date: then the name decides alone.
-            if len(ps) > 5 and os.path.basename(ps[5]) == "claude" and (len(start) != 5 or start == ps[:5]):
+            # Off macOS procStart may not be a date.
+            if len(ps) > 5 and (start == ps[:5] if len(start) == 5 else os.path.basename(ps[5]) == "claude"):
                 ids.add(d["sessionId"])
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -66,7 +66,7 @@ def project_of(cwd, cache={}):
 def read(path, mtime):
     """One session, or None when it is not an interactive one (claude -p, the SDK)."""
     s = {"id": path.stem, "mtime": mtime, "launch": "", "cwd": ""}
-    names, entries = {}, set()
+    names, entries, folders = {}, [], {}
     with open(path, errors="replace") as f:
         for line in f:
             try:
@@ -75,10 +75,13 @@ def read(path, mtime):
                 continue
             if not isinstance(d, dict):
                 continue
-            entries.add(d.get("entrypoint"))
+            if d.get("entrypoint"):
+                entries.append(d["entrypoint"])
             cwd = d.get("cwd")
             if isinstance(cwd, str) and cwd:
                 s["cwd"] = cwd
+                folders.pop(cwd, None)
+                folders[cwd] = True  # by last use
                 # `claude --resume` finds a session only from the folder it was launched in,
                 # the one its transcript's folder is named after; not always the last cwd.
                 if re.sub("[^A-Za-z0-9]", "-", cwd) == path.parent.name:
@@ -86,13 +89,16 @@ def read(path, mtime):
             for key in ("customTitle", "aiTitle", "lastPrompt"):
                 if isinstance(d.get(key), str) and d[key].strip():
                     names[key] = d[key]
-    entries.discard(None)
     if entries and "cli" not in entries:  # one `claude -p --resume` does not make it headless
         return None
+    # ...but it writes the transcript without the user closing anything.
+    s["headless_end"] = bool(entries) and entries[-1] != "cli"
     name = names.get("customTitle") or names.get("aiTitle") or names.get("lastPrompt") or path.stem[:8]
     s["title"] = re.sub(r"[\x00-\x1f\x7f\s]+", " ", name).strip()[:60]
-    # A worktree is removed after its merge; the launch folder still says the project.
-    s["project"] = project_of(s["cwd"] if os.path.isdir(s["cwd"]) or not s["launch"] else s["launch"])
+    # A worktree is removed after its merge: the last folder still there says the project,
+    # unless it is home, which says less than the removed folder's name.
+    there = [c for c in folders if os.path.isdir(c) and c != str(Path.home())]
+    s["project"] = project_of(there[-1] if there and not os.path.isdir(s["cwd"]) else s["cwd"])
     return s
 
 
@@ -119,7 +125,7 @@ def load(at=None):
         s["live"] = s["id"] in live
         if mtime >= since:
             recent.append(s)
-        if found or s["live"]:
+        if found or s["live"] or s["headless_end"]:
             continue
         if at:
             if at[0] <= mtime < at[1] + 1:
