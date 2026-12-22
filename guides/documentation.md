@@ -110,6 +110,32 @@ project that is a non-git folder inside another repo is read through that repo's
 | `/wf-daily` | notes; a decision that binds the project | the daily log; workspace decisions |
 | the findings inbox (WF-3) | findings | the workspace's inbox, then its backlog |
 
+## Before the MR: the docs line
+
+`/wf-test` and `/wf-quick` close with one line about the documentation, so a document does not fall
+behind the code without anyone deciding it.
+
+**It is needed** when the change adds, removes or renames a command, script, hook, agent or config
+key, or changes behaviour a document describes. Then:
+
+1. Take from the diff the names it touches (the old name too, on a rename) and the behaviour it
+   changes.
+2. Search the repo's tracked documents for them: README, `CLAUDE.md`, `docs/`, guides, a changelog.
+   For something new, look for the place that lists its siblings (a table of commands, a list of
+   config keys).
+3. Update what is now false or missing, in the same MR. A document that lives in the workspace, when
+   that is another repo, is not edited from here: name it in the line as pending.
+
+**It never asks for documentation the project does not have**: no new README, section or changelog
+only to satisfy this line. Working notes of a ticket and dated records (a decision, an old plan) are
+not updated either.
+
+The line is one of:
+
+- `Docs: updated — <files>`
+- `Docs: not needed — <reason>`: what was searched and not found, or why no document describes this.
+  "Not needed" without a reason is not an answer.
+
 ## Moving existing documents
 
 Not done by this rule's introduction. Each project's own session moves its documents into its

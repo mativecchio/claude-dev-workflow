@@ -127,8 +127,11 @@ Write `{workflowDir}/quick.md`:
 <The three criteria and their answers, one line each.>
 <!-- Triage override: only when the user kept the quick track against a failed criterion -->
 
+## Docs
+<Filled in at Step 6: "updated — <files>" or "not needed — <reason>".>
+
 ## Verification
-<Filled in at Step 5.>
+<Filled in at Step 6.>
 ```
 
 Show the Root cause and Fix sections and ask once: **"Is this right? Shall I implement it?"**
@@ -192,6 +195,9 @@ reported as such (verify it on the base before saying so) and recorded in `quick
 
 ## Step 6 — Close the record
 
+Settle the documentation: follow `~/.claude/workflow/guides/documentation.md` → *Before the MR: the docs line*, update the
+documents it finds, and write the result under *Docs* in `quick.md`.
+
 Fill *Verification* in `quick.md`: the commands run and their result, the regression test shown
 failing then passing, the E2E outcome, and anything checked by hand and how. Update *Files* with
 what really changed. Do not record commit hashes (they are rewritten by rebases; see `/wf-commit`).
@@ -204,6 +210,7 @@ Then:
    Size: <weight_prod> lines / <files_prod> files (limit 100 / 3)
    Tests: <regression test> · E2E: <spec or reason>
    Checks: <passed | failures and their origin>
+   Docs: <updated — files | not needed — reason>
 
 Next: /wf-commit → /wf-deploy (or /wf-mr-desc for the MR)
 ```

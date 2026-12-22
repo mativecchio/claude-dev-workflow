@@ -103,6 +103,9 @@ If any test fails, diagnose and fix it before continuing. This is the same gate 
 
 ## Step 6 — Pre-MR checklist
 
+First settle the documentation: follow `~/.claude/workflow/guides/documentation.md` → *Before the MR: the docs line*, and
+update the documents it finds before showing the checklist.
+
 ```
 ✅ Pre-MR checklist:
 
@@ -122,6 +125,7 @@ Code:
 Other:
 - [ ] Tech debt recorded in plan.md
 - [ ] Breaking changes documented
+- [ ] Docs: [updated — files | not needed — reason]
 ```
 
 If the ticket touches state/storage/a contract shared with some `related_project` (config.json) — check `plan.md`/`review-findings.md`/`validation-*.md` to confirm it — add to the checklist:
