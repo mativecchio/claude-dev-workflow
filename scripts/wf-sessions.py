@@ -3,13 +3,15 @@
 
 Usage:
   wf-sessions.sh [list] [project]                 sessions of the last 7 days; * marks the last mass close
-  wf-sessions.sh restore [--dry-run] [--at "YYYY-MM-DD HH:MM:SS"] [project]
-                                                  reopen the last mass close, or the one that ended at --at
+  wf-sessions.sh restore [--dry-run] [--at "<from>..<to>"] [project]
+                                                  reopen the last mass close, or what is left of the one
+                                                  between those times, as a previous run printed them
 
 Reads only what Claude Code writes, and keeps no state. On exit it appends to the
 session's transcript, so sessions closed together have close mtimes: a mass close is the
 latest group of two or more, each within 60 s of the next. A reopened session leaves its
-group (its mtime moves), so what is left of a close may be a single one: --at finds it.
+group (its mtime moves), so what is left may be one alone or far apart: --at takes it by
+the times of the whole close instead of grouping again.
 None of this is a documented format: whatever cannot be read degrades, never fails.
 
 Environment (tests): WF_SESSIONS_OSASCRIPT replaces osascript, WF_SESSIONS_PAUSE the
@@ -30,20 +32,24 @@ end tell
 end run"""
 
 
-def out(*cmd, cwd=None):
+def out(*cmd, cwd=None, env=None):
     try:
-        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, errors="replace").stdout.strip()
+        return subprocess.run(cmd, cwd=cwd, env=env and {**os.environ, **env}, capture_output=True, text=True, errors="replace").stdout.strip()
     except OSError:
         return ""
 
 
 def running():
-    """Ids of the sessions open now. The process is checked: a crash leaves its file behind."""
+    """Ids of the sessions open now. A crash leaves its file behind, and its pid may be another
+    process by now, another claude included: the name and the start time (UTC) must match."""
     ids = set()
     for f in (CLAUDE / "sessions").glob("*.json"):
         try:
             d = json.loads(f.read_text())
-            if "claude" in out("ps", "-o", "command=", "-p", str(int(d["pid"]))):
+            ps = out("ps", "-o", "lstart=,comm=", "-p", str(int(d["pid"])), env={"TZ": "UTC", "LC_ALL": "C"}).split()
+            start = str(d.get("procStart", "")).split()
+            # Elsewhere procStart may not be a date: then the name decides alone.
+            if len(ps) > 5 and os.path.basename(ps[5]) == "claude" and (len(start) != 5 or start == ps[:5]):
                 ids.add(d["sessionId"])
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -60,7 +66,7 @@ def project_of(cwd, cache={}):
 def read(path, mtime):
     """One session, or None when it is not an interactive one (claude -p, the SDK)."""
     s = {"id": path.stem, "mtime": mtime, "launch": "", "cwd": ""}
-    names = {}
+    names, entries = {}, set()
     with open(path, errors="replace") as f:
         for line in f:
             try:
@@ -69,8 +75,7 @@ def read(path, mtime):
                 continue
             if not isinstance(d, dict):
                 continue
-            if d.get("entrypoint", "cli") != "cli":
-                return None
+            entries.add(d.get("entrypoint"))
             cwd = d.get("cwd")
             if isinstance(cwd, str) and cwd:
                 s["cwd"] = cwd
@@ -81,14 +86,19 @@ def read(path, mtime):
             for key in ("customTitle", "aiTitle", "lastPrompt"):
                 if isinstance(d.get(key), str) and d[key].strip():
                     names[key] = d[key]
+    entries.discard(None)
+    if entries and "cli" not in entries:  # one `claude -p --resume` does not make it headless
+        return None
     name = names.get("customTitle") or names.get("aiTitle") or names.get("lastPrompt") or path.stem[:8]
     s["title"] = re.sub(r"[\x00-\x1f\x7f\s]+", " ", name).strip()[:60]
-    s["project"] = project_of(s["cwd"])
+    # A worktree is removed after its merge; the launch folder still says the project.
+    s["project"] = project_of(s["cwd"] if os.path.isdir(s["cwd"]) or not s["launch"] else s["launch"])
     return s
 
 
 def load(at=None):
-    """(recent sessions, the mass close among them or before them), newest first."""
+    """(recent sessions, the mass close among them or before them), newest first.
+    With at, (from, to), the close is every session between both."""
     files = []
     for p in (CLAUDE / "projects").glob("*/*.jsonl"):
         try:
@@ -109,12 +119,15 @@ def load(at=None):
         s["live"] = s["id"] in live
         if mtime >= since:
             recent.append(s)
-        if found or s["live"] or (at and mtime >= at + 1):
+        if found or s["live"]:
             continue
-        last = group[-1]["mtime"] if group else (at + 1 if at else mtime)
-        if last - mtime <= GAP:
+        if at:
+            if at[0] <= mtime < at[1] + 1:
+                group.append(s)
+            found = mtime < at[0]
+        elif not group or group[-1]["mtime"] - mtime <= GAP:
             group.append(s)
-        elif at or len(group) > 1:
+        elif len(group) > 1:
             found = True
         else:
             group = [s]
@@ -152,8 +165,9 @@ def restore(project, dry, at):
     if not chosen:
         print("Nothing to restore" + (f" for {project}." if project and group else ": no sessions closed together."))
         return 1
-    closed = time.strftime(STAMP, time.localtime(group[0]["mtime"]))
-    print(f"Closed together at {closed}: {len(group)} sessions, {len(chosen)} to reopen")
+    ends = at or (group[-1]["mtime"], group[0]["mtime"])
+    closed = "..".join(time.strftime(STAMP, time.localtime(t)) for t in ends)
+    print(f'Closed together: {len(group)} sessions, {len(chosen)} to reopen (--at "{closed}")')
     failed = opened = 0
     room = 0
     for s in chosen:
@@ -173,6 +187,9 @@ def restore(project, dry, at):
             if opened:
                 time.sleep(float(os.environ.get("WF_SESSIONS_PAUSE", 15)))
             room = int(out("bash", str(HERE / "wf-resources.sh"), "workers") or 1)
+        if s["id"] in running():  # opened by hand, or by another restore, since this one started
+            print(f"  - {label}: already open")
+            continue
         room -= 1
         r = subprocess.run([os.environ.get("WF_SESSIONS_OSASCRIPT", "osascript"), "-e", OPEN, command],
                            capture_output=True, text=True)
@@ -184,6 +201,11 @@ def restore(project, dry, at):
     return 1 if failed else 0
 
 
+def period(text):
+    start, end = (time.mktime(time.strptime(t.strip(), STAMP)) for t in text.split(".."))
+    return start, end
+
+
 def main():
     args = sys.argv[1:]
     mode = args.pop(0) if args and args[0] in ("list", "restore") else "list"
@@ -191,7 +213,7 @@ def main():
     ap.add_argument("project", nargs="?")
     if mode == "restore":
         ap.add_argument("--dry-run", action="store_true")
-        ap.add_argument("--at", type=lambda t: time.mktime(time.strptime(t, STAMP)))
+        ap.add_argument("--at", type=period)
     a = ap.parse_args(args)
     return restore(a.project, a.dry_run, a.at) if mode == "restore" else show(a.project)
 

@@ -26,12 +26,17 @@ there are marked ones, offer to restore them.
    ```
 2. Show when that close was and which sessions would open, and ask. Say so when the close is old: after
    everything was restored, the latest group left may be one from days ago.
-3. After the user's yes, the same without `--dry-run`. It opens a few windows, pauses, and goes on, so
+3. After the user's yes, run what they approved, with the `--at "<from>..<to>"` the dry run printed and the
+   same project. Without it the last close is worked out again, and may be another one by now:
+   ```bash
+   ~/.claude/scripts/wf-sessions.sh restore --at "<from>..<to>" [project]
+   ```
+   It opens a few windows, pauses, and goes on, so
    ten sessions take a while: run it in the background.
 4. Report what did not open and why. A session whose launch folder is gone cannot be resumed.
 
-When a close is restored project by project, keep the `--at "<time>"` line it prints and use it for
-the rest: a single session left is no longer a group, and without `--at` an older close would be taken.
+When a close is restored project by project, use that same `--at` for the rest: a single
+session left is no longer a group, and without `--at` an older close would be taken.
 
 macOS with Apple Terminal only. Sessions lost to a hard power-off never closed, so they carry no mark:
 they are in the list, to resume by hand.

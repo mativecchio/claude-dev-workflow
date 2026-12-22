@@ -43,6 +43,8 @@ at() { python3 -c 'import sys,time; print(time.strftime("%Y-%m-%d %H:%M:%S", tim
 mkdir -p "$SB/alpha" "$SB/it's \"b\" \$x" "$SB/gamma"
 git init -q "$SB/alpha"; touch "$SB/alpha/new"
 echo "═══ wf-sessions ═══"
+claude_as() { bash -c 'exec -a claude sleep 60' > /dev/null & LIVE=$!; sleep 0.3; }   # a fake running claude
+bye()       { kill "$LIVE"; wait "$LIVE" 2>/dev/null; rm -f "$HOME/.claude/sessions/1.json"; }
 eq  "no sessions at all" "No sessions found." "$(bash "$S")"
 
 session lone-new   100    LONE-1  "$SB/gamma"
@@ -76,27 +78,56 @@ eq  "a folder with spaces and quotes survives the shell" "$SB/it's \"b\" \$x" "$
 
 printf '{"pid": %s, "sessionId": "mass-a"}' "$$" > "$HOME/.claude/sessions/1.json"
 has "a leftover session file whose process is not claude does not count" "resume mass-a" "$(bash "$S" restore --dry-run)"
-bash -c 'exec -a claude sleep 60' & LIVE=$!
-sleep 0.3
+claude_as
 printf '{"pid": %s, "sessionId": "mass-a"}' "$LIVE" > "$HOME/.claude/sessions/1.json"
 hasnt "a running session is never reopened" "resume mass-a" "$(bash "$S" restore --dry-run)"
 has "and is listed as open" "BC-1  (open now, 1 uncommitted)" "$(bash "$S")"
-kill "$LIVE"; wait "$LIVE" 2>/dev/null; rm "$HOME/.claude/sessions/1.json"
+printf '{"pid": %s, "sessionId": "mass-a", "procStart": "%s"}' "$LIVE" "$(TZ=UTC LC_ALL=C ps -o lstart= -p "$LIVE")" > "$HOME/.claude/sessions/1.json"
+hasnt "nor one whose start time matches" "resume mass-a" "$(bash "$S" restore --dry-run)"
+printf '{"pid": %s, "sessionId": "mass-a", "procStart": "Mon Jan  5 10:00:00 2026"}' "$LIVE" > "$HOME/.claude/sessions/1.json"
+has "a leftover file whose pid is another claude now does not count" "resume mass-a" "$(bash "$S" restore --dry-run)"
+bye
 
 R="$(bash "$S" restore alpha)"; RC=$?
 eq  "restore of one project opens only its sessions" \
     "cd $SB/alpha && { update_terminal_cwd 2>/dev/null; claude --resume mass-a; }
 cd $HOME && { update_terminal_cwd 2>/dev/null; claude --resume mass-home; }" "$(cat "$SB/opened")"
 eq  "and succeeds" "0" "$RC"
-has "it says how to restore the rest" "restore --at \"$(at 3600)\"" "$R"
+has "it says how to restore the rest" "restore --at \"$(at 3651)..$(at 3600)\"" "$R"
 has "an unknown project is said" "Nothing to restore for nope." "$(bash "$S" restore nope)"
 
 # What restoring leaves: the reopened ones have a new mtime, one of the close remains.
 rm "$HOME"/.claude/projects/*/mass-gone.jsonl
 session mass-a 10 BC-1 "$SB/alpha"; session mass-home 300 BC-2 "$HOME" "$SB/alpha"
-D="$(bash "$S" restore --dry-run --at "$(at 3600)")"
+D="$(bash "$S" restore --dry-run --at "$(at 3651)..$(at 3600)")"
 has   "--at finds the last one left of a close" "resume mass-quote" "$D"
 hasnt "and not the ones of an older close" "resume old-" "$D"
+
+# Reopened sessions leave a hole over 60 s in the close; --at still takes what is on both sides.
+rm -rf "$HOME/.claude/projects"
+session far-1 7200 FAR-1 "$SB/alpha"; session far-2 7250 FAR-2 "$SB/alpha"; session far-3 7300 FAR-3 "$SB/gamma"
+AT="$(bash "$S" restore --dry-run alpha | sed -n 's/.*(--at "\(.*\)").*/\1/p')"
+eq  "the dry run prints the times of the whole close" "$(at 7300)..$(at 7200)" "$AT"
+session far-1 10 FAR-1 "$SB/alpha"; session far-2 200 FAR-2 "$SB/alpha"
+has "what is left across a hole is found" "resume far-3" "$(bash "$S" restore --dry-run --at "$AT")"
+eq  "a wrong --at is a usage error" "2" "$(bash "$S" restore --dry-run --at yesterday >/dev/null 2>&1; echo $?)"
+
+# Opened by hand while the restore runs: the fake opener registers the second one as running.
+rm -rf "$HOME/.claude/projects"; rm "$SB/opened"; claude_as
+session dup-1 7200 DUP-1 "$SB/alpha"; session dup-2 7201 DUP-2 "$SB/alpha"
+printf 'printf %s > "%s"\n' "'{\"pid\": $LIVE, \"sessionId\": \"dup-2\"}'" "$HOME/.claude/sessions/1.json" >> "$SB/osascript"
+R="$(bash "$S" restore)"
+has "a session opened during the restore is skipped" "DUP-2: already open" "$R"
+eq  "and only the other one was opened" "1" "$(grep -c resume "$SB/opened")"
+bye
+
+rm -rf "$HOME/.claude/projects"
+session moved 7200 MOVED-1 "$SB/alpha" "$SB/removed-worktree"; session mixed 7201 MIXED-1 "$SB/alpha"
+echo '{"type": "user", "entrypoint": "sdk-cli"}' >> "$(ls "$HOME"/.claude/projects/*/mixed.jsonl)"
+python3 -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]),)*2)' "$(ls "$HOME"/.claude/projects/*/mixed.jsonl)" $((NOW - 7201))
+D="$(bash "$S" restore --dry-run alpha)"
+has "a session whose last folder is gone stays in its launch project" "alpha · MOVED-1" "$D"
+has "one continued once with claude -p is still interactive" "alpha · MIXED-1" "$D"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
