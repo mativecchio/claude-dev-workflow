@@ -47,7 +47,7 @@ A short task with neither has no feature, and that is fine.
 
 Branch: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* before anything else. The name comes from
 `wf-lib.sh branch-name <ticket> "<description>" fix` (type `fix` for a bug, `feat` otherwise), and
-a new branch starts from the base branch (`wf-lib.sh base`), or from the hotfix base the project's
+a new branch starts from the base branch, refreshed (`git checkout --no-track -b <name> "$(wf-lib.sh base-start)"`), or from the hotfix base the project's
 `CLAUDE.md` names for deployed-version fixes when that applies. When the guide stops (the code is
 elsewhere, the checkout is busy, the user declined), stop: the stage continues in that session.
 Once the branch is recorded (`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`), any

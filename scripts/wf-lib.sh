@@ -307,18 +307,37 @@ _wf_ref() {  # <name> [remote]
   printf '%s/%s' "$r" "$n"
 }
 
+# The remote whose copy of the base to compare with: the one git would use, as
+# long as that copy is on disk; else origin, else any remote that has it. The
+# config can name a remote this repo lacks (a global checkout.defaultRemote).
+# With no copy anywhere, the first configured one, to fetch from. Exit 1 if none.
+_wf_base_remote() {  # <base>
+  local b="${1:-}" r first=""
+  for r in "$(_wf_remote "$b")" origin $(git remote 2>/dev/null); do
+    [ -n "$r" ] || continue
+    if git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then printf '%s' "$r"; return 0; fi
+    [ -n "$first" ] || ! git remote 2>/dev/null | grep -qxF -- "$r" || first="$r"
+  done
+  [ -n "$first" ] || return 1
+  printf '%s' "$first"
+}
+
 # What to leave out to count a branch's own commits: `^<ref>` for the local base
 # and for its remote's, one per line, for `git rev-list|log --stdin`. Both, since
-# either may be behind the other. Exit 1 when neither exists.
+# either may be behind the other. A base that is no branch name (origin/develop,
+# a tag, a sha) is left out as the commit it names. Exit 1 when nothing matches.
 _wf_not_base() {  # <base>
   local b="${1:-}" r found=1
   [ -n "$b" ] || return 1
   if git show-ref --verify -q "refs/heads/$b" 2>/dev/null; then
     printf '^refs/heads/%s\n' "$b"; found=0
   fi
-  r="$(_wf_remote "$b")"
+  r="$(_wf_base_remote "$b")"
   if [ -n "$r" ] && git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then
     printf '^refs/remotes/%s/%s\n' "$r" "$b"; found=0
+  fi
+  if [ "$found" = 1 ] && r="$(git rev-parse --verify -q "$b^{commit}" 2>/dev/null)"; then
+    printf '^%s\n' "$r"; found=0
   fi
   return "$found"
 }
@@ -366,6 +385,17 @@ _wf_base_start() {  # <base> <fetch rc> [remote]
     printf '%s' "$b"; return 0
   fi
   _wf_ref "$b" "$r"
+}
+
+# The ref a new branch is cut from, after refreshing the base from its remote:
+# the same for a worktree and for a branch in this checkout. "offline" skips the
+# fetch when the remote is already known not to answer.
+wf_base_start() {  # [offline]
+  local b r rc=1
+  b="$(wf_base)"; r="$(_wf_base_remote "$b")"
+  [ "${1:-}" = offline ] || { _wf_fetch_branch "$b" "$r"; rc=$?; }
+  _wf_base_start "$b" "$rc" "$r" || {
+    echo "wf-lib: base $b not found locally or on ${r:-any remote}" >&2; return 1; }
 }
 
 # ---------------------------------------------------------------------------
@@ -685,10 +715,7 @@ wf_worktree_new() (
     # (a single-branch clone), and the branch must still track its remote.
     set -- --no-track -b "$branch" "$dest" "$r/$branch"; track="$r"
   else
-    base="$(wf_base)"
-    if [ "$brc" = 1 ]; then frc=1; else _wf_fetch_branch "$base"; frc=$?; fi
-    start="$(_wf_base_start "$base" "$frc")" || {
-      echo "wf-lib: base $base not found locally or on $(_wf_remote "$base" || echo 'any remote')" >&2; exit 1; }
+    if [ "$brc" = 1 ]; then start="$(wf_base_start offline)"; else start="$(wf_base_start)"; fi || exit 1
     set -- --no-track -b "$branch" "$dest" "$start"
   fi
   mkdir -p "$parent" 2>/dev/null || { echo "wf-lib: cannot create $parent" >&2; exit 1; }
@@ -2015,6 +2042,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     scope-check) shift; wf_scope_check "$@" ;;
     dir)         wf_dir ;;
     base)        wf_base ;;
+    base-start)  wf_base_start ;;
     language)    wf_language ;;
     model)       wf_model "$2" ;;
     implement-advice) wf_implement_advice ;;
@@ -2101,7 +2129,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       fi
       ;;
     *)
-      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
+      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|base-start|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
       exit 1 ;;
   esac
 fi

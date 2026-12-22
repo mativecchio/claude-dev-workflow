@@ -1090,6 +1090,20 @@ has "no local base: commits still lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" co
 git branch -q main upstream/main; git checkout -q main; echo l > local.txt; git add local.txt; git commit -qm unpushed
 git checkout -qb MA-873-y
 eq  "unpushed commits of the local base are not the branch's" "free rc=1" "$(busy MA-872)"
+git checkout -q MA-870-x; git branch -qf main main~2; git config checkout.defaultRemote nowhere
+has "a configured remote this repo lacks: wf-diff uses the one that has the base" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base 2>/dev/null)"
+eq  "and so does checkout-busy" "busy MA-870 1 commits ahead of main rc=0" "$(busy MA-872)"
+git remote add fork "$AR/none.git"; git config checkout.defaultRemote fork
+has "a remote that lacks the base: the same" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base 2>/dev/null)"
+echo '{ "base_branch": "upstream/main" }' > .claude/workflow/config.json
+has "base_branch as a remote ref: commits lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" commits MA-870 2>/dev/null)"
+echo '{ "base_branch": "main" }' > .claude/workflow/config.json; git config --unset checkout.defaultRemote; git remote remove fork
+eq  "a new branch starts from the remote base when the local one is behind" "upstream/main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+git checkout -q main; git merge -q --ff-only upstream/main; git commit -q --allow-empty -m unpushed2
+eq  "and from the local one when it has unpushed commits" "main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+git checkout -q MA-870-x
+git tag v1 upstream/main; echo '{ "base_branch": "v1" }' > .claude/workflow/config.json
+has "base_branch as a tag: commits lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" commits MA-870 2>/dev/null)"
 cd /; rm -rf "$AR"
 
 echo "═══ tracker status ═══"
