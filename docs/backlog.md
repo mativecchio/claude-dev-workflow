@@ -350,6 +350,16 @@ remote branch, only with the user's yes; and a listing mode for the ones already
   from one not started.
 - Never remove a worktree an open session is in. Closed sessions launched from it are resumed from that
   folder: warn that they may not resume once it is gone.
+- The last step of a ticket, automated as far as it goes. Done by hand on 2026-12-22, closing
+  QUICK-20261222-restore-sessions, in the same tab: `/cd <main checkout>`, remove the worktree and the
+  branches, `/clear`, `/wf <next item>`. Only the removal can be Claude's today: the session stands in the
+  folder to delete, `EnterWorktree` refuses the main checkout, and `/cd` and `/clear` are typed by the
+  user. To find out: whether a hook or a mod can do either. Rule: Claude does every step it
+  can; for one it cannot, it sends the user that exact instruction, one at a time and at its moment, and
+  goes on by itself once it is done.
+- Before the `/clear`, what the next session must know goes to the backlog or to memory, so that
+  `/wf <next item>` is enough. A prompt to paste was tried first and was uncomfortable.
+- After the `/clear` the tab may keep the old ticket's name: QUICK-20261222-title-after-clear.
 
 ## Dropped
 
