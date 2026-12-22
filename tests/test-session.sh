@@ -214,6 +214,20 @@ printf '{"type":"custom-title","customTitle":"MA-12","sessionId":"g6"}\n' > "$SB
 titled g6 "$SB/t-none.jsonl" >/dev/null
 WF_SESSION_ID=g6 bash "$S" bind MA-40 >/dev/null 2>&1
 eq  "its own earlier name is replaced"     "MA-40" "$(titled g6 "$SB/t-own.jsonl")"
+# After /clear the new session's transcript starts with the previous one's title.
+titled_in() {  # titled_in <session> <cwd> <transcript>
+  printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"hi","transcript_path":"%s"}' "$1" "$2" "$3" |
+    hook | jq -r '.hookSpecificOutput.sessionTitle // empty'
+}
+printf 'not json "MA-12"' > "$WF_HOME/session-tickets/0-corrupt.json"
+WF_SESSION_ID=c1 bash "$S" bind MA-40 >/dev/null
+eq  "bound: a name inherited from another session is replaced" "MA-40" "$(titled c1 "$SB/t-own.jsonl")"
+eq  "unbound: named after the checkout's ticket" "MA-40" "$(titled_in c2 "$SB/.worktrees/MA-40/app" "$SB/t-none.jsonl")"
+eq  "unbound: only once" "" "$(titled_in c2 "$SB/.worktrees/MA-40/app" "$SB/t-none.jsonl")"
+eq  "naming does not bind the session" "null" "$(jq -r .ticket "$WF_HOME/session-tickets/c2.json" 2>/dev/null)"
+eq  "unbound: an inherited name is replaced" "MA-40" "$(titled_in c3 "$SB/.worktrees/MA-40/app" "$SB/t-own.jsonl")"
+eq  "unbound: a name given with /rename is kept" "" "$(titled_in c4 "$SB/.worktrees/MA-40/app" "$SB/t-user.jsonl")"
+rm -f "$WF_HOME/session-tickets/0-corrupt.json"
 
 git -C "$SB/app" worktree prune 2>/dev/null
 rm -rf "$SB"
