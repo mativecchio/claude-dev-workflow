@@ -231,6 +231,34 @@ behind `origin/main`.
 `worktree-new`, `branch-name` and `checkout-busy`. `guides/ticket-resolution.md` does not say that
 a pointer (`activeTicket`) written on a clean branch of another ticket has no effect.
 
+Also, checked on 2026-12-22: `docs/architecture.md` names none of about 20 scripts and hooks (among
+them `wf-session.sh`, `wf-daily.sh`, `wf-resources.sh`, `wf-session-guard.sh`, `wf-prod-guard.sh`).
+The README's *Repo structure* leaves out `guides/`, the team agents, several hooks and `wf-session`,
+`wf-daily` and `wf-voice`, and the README never mentions the `mr_size` config key.
+
+### WF-34 — A final step that updates the documentation when the change needs it
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** — · **Needs you:** —
+**Area:** docs · **Opened:** 2026-12-22
+
+No closing stage looks at the documentation: the pre-MR checklist of `/wf-test` asks only for breaking
+changes, and `/wf-quick` for nothing, so the README and the architecture doc fall behind (WF-20). Add
+one conditional line to both: when the change adds, removes or renames a command, script, hook, agent
+or config key, or changes behaviour a document describes, search the project's docs for it and update
+them in the same MR; otherwise the line says "docs: not needed" with the reason. It never asks for
+documentation the project does not have. Where documents go is `guides/documentation.md`.
+
+### WF-33 — `wf-board.sh` finds branches only on `origin`
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** git · **Opened:** 2026-12-22
+
+`ref_sha` and `ticket_facts` read `refs/remotes/origin` only, so in a repo whose remote has another
+name the board cannot see merged or remote ticket branches. Use `_wf_remote`, as `wf-diff.sh` does
+since WF-19.
+
 ### WF-21 — wf-lib functions tested under zsh
 
 **Status:** ready · **Horizon:** later · **Lane:** foundation
