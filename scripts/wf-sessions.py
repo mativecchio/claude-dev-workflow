@@ -20,11 +20,13 @@ Environment (tests): WF_SESSIONS_OSASCRIPT replaces osascript, WF_SESSIONS_PAUSE
 seconds between batches (15), WF_SESSIONS_WAIT how long Claude may take to start after that (45),
 WF_SESSIONS_ITERM where iTerm2 is looked for.
 """
-import argparse, calendar, json, os, re, shlex, subprocess, sys, time
+import argparse, os, re, shlex, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CLAUDE = Path.home() / ".claude"
+sys.path.insert(0, str(HERE))  # python3 -I leaves the script's folder out
+from wf_sessions_open import CLAUDE, out, resumed, running, transcript
+
 GAP, DAYS = 60, 7
 STAMP = "%Y-%m-%d %H:%M:%S"
 # Arguments, not text pasted in the source: nothing to quote for AppleScript.
@@ -56,48 +58,6 @@ tell current session of t to write text (item 1 of argv)
 return id of w
 end tell
 end run"""
-
-
-def out(*cmd, cwd=None, env=None):
-    try:
-        return subprocess.run(cmd, cwd=cwd, env=env and {**os.environ, **env}, capture_output=True, text=True, errors="replace").stdout.strip()
-    except OSError:
-        return ""
-
-
-def running():
-    """Ids of the sessions open now. A crash leaves its file behind, and its pid may be another
-    process by now, another claude included: the start time (UTC) tells, else the name."""
-    ids = set()
-    for f in (CLAUDE / "sessions").glob("*.json"):
-        try:
-            d = json.loads(f.read_text())
-            ps = out("ps", "-o", "lstart=,comm=", "-p", str(int(d["pid"])), env={"TZ": "UTC", "LC_ALL": "C"}).split(None, 5)
-            start = str(d.get("procStart", "")).split()
-            # Off macOS procStart may not be a date.
-            if len(ps) > 5 and (start == ps[:5] if len(start) == 5 else os.path.basename(ps[5]) == "claude"):
-                ids.add(d["sessionId"])
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-    return ids
-
-
-def resumed():
-    """{id: whether it started} of the claude processes running the command restore types, plus the
-    flags an alias may add; not a prompt that names a session, nor claude -p. One that has not is
-    stopped before it wrote its <pid>.json, by macOS asking for access to its folder for example.
-    The file's content does not count, only that it is not older than the process: a crash leaves
-    files behind, and pids come back. With no such folder at all, everything has started."""
-    folder, found = CLAUDE / "sessions", {}
-    for line in out("ps", "-Axo", "pid=,lstart=,command=", env={"TZ": "UTC", "LC_ALL": "C"}).splitlines():
-        m = re.match(r"\s*(\d+)\s+(\S+ +\S+ +\d+ +\S+ +\d+)\s+(?:\S*node )?(?:\S*/)?claude(?: --\S+)* --resume (\S+)\s*$", line)
-        if m:
-            try:
-                start = calendar.timegm(time.strptime(m[2]))
-                found[m[3]] = not folder.is_dir() or (folder / f"{m[1]}.json").stat().st_mtime >= start
-            except (OSError, ValueError):
-                found[m[3]] = False
-    return found
 
 
 def not_started(batch):
@@ -142,35 +102,10 @@ def closed_together(group):
 
 
 def read(path, mtime):
-    """One session, or None when it is not an interactive one (claude -p, the SDK)."""
-    s = {"id": path.stem, "mtime": mtime, "launch": "", "cwd": ""}
-    names, entries = {}, []
-    with open(path, errors="replace") as f:
-        for line in f:
-            try:
-                d = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(d, dict):
-                continue
-            if d.get("entrypoint"):
-                entries.append(d["entrypoint"])
-            cwd = d.get("cwd")
-            if isinstance(cwd, str) and cwd:
-                s["cwd"] = cwd
-                # `claude --resume` finds a session only from the folder it was launched in,
-                # the one its transcript's folder is named after; not always the last cwd.
-                if re.sub("[^A-Za-z0-9]", "-", cwd) == path.parent.name:
-                    s["launch"] = cwd
-            for key in ("customTitle", "aiTitle", "lastPrompt"):
-                if isinstance(d.get(key), str) and d[key].strip():
-                    names[key] = d[key]
-    if entries and "cli" not in entries:  # one `claude -p --resume` does not make it headless
-        return None
-    s["headless_end"] = bool(entries) and entries[-1].startswith("sdk")
-    name = names.get("customTitle") or names.get("aiTitle") or names.get("lastPrompt") or path.stem[:8]
-    s["title"] = re.sub(r"[\x00-\x1f\x7f\s]+", " ", name).strip()[:60]
-    s["project"] = project_of(standing(s["cwd"], s["launch"]))
+    """One session with its project, or None when it is not an interactive one."""
+    s = transcript(path, mtime)
+    if s:
+        s["project"] = project_of(standing(s["cwd"], s["launch"]))
     return s
 
 
