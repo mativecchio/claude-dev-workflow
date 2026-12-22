@@ -241,19 +241,6 @@ them `wf-session.sh`, `wf-daily.sh`, `wf-resources.sh`, `wf-session-guard.sh`, `
 The README's *Repo structure* leaves out `guides/`, the team agents, several hooks and `wf-session`,
 `wf-daily` and `wf-voice`, and the README never mentions the `mr_size` config key.
 
-### WF-34 — A final step that updates the documentation when the change needs it
-
-**Status:** ready · **Horizon:** next · **Lane:** product
-**Depends on:** — · **Needs you:** —
-**Area:** docs · **Opened:** 2026-12-22
-
-No closing stage looks at the documentation: the pre-MR checklist of `/wf-test` asks only for breaking
-changes, and `/wf-quick` for nothing, so the README and the architecture doc fall behind (WF-20). Add
-one conditional line to both: when the change adds, removes or renames a command, script, hook, agent
-or config key, or changes behaviour a document describes, search the project's docs for it and update
-them in the same MR; otherwise the line says "docs: not needed" with the reason. It never asks for
-documentation the project does not have. Where documents go is `guides/documentation.md`.
-
 ### WF-33 — `wf-board.sh` finds branches only on `origin`
 
 **Status:** ready · **Horizon:** later · **Lane:** foundation
@@ -452,3 +439,4 @@ Log entries and tech debt with no id, and why:
 | WF-4 — Review the fix increment without being asked | 2026-12-22 | PR #17 |
 | WF-19 — Base branch on any remote, and a stale local base | 2026-12-22 | PR #21 |
 | WF-30 — `wf-sessions` in iTerm2 | 2026-12-22 | PR #22 |
+| WF-34 — A final step that updates the documentation when the change needs it | 2026-12-22 | PR #24 |
