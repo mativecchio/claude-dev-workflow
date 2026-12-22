@@ -73,6 +73,23 @@ folder (dimmed) and, when the bound ticket has a worktree elsewhere (`wf-lib.sh 
 worktree and its branch (`→ .worktrees/<ticket> <branch>`), without the ⚠ in that case. Also
 matters for WF-9.
 
+### WF-35 — Keep the main checkout on its base branch
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** WF-7 (soft) · **Needs you:** —
+**Area:** worktrees · **Opened:** 2026-12-22
+
+`guides/ticket-resolution.md` creates a ticket's branch in the main checkout when `checkout-busy` says
+it is free, so the first session to find it free takes it. With several sessions open, the others then
+show a branch that is not theirs, `install.sh` is no longer on `main`, and the shared `project.json`
+is read from a ticket's branch. On 2026-12-22 a session working WF-19 in its worktree saw its status
+line change to `feat/sessions-iterm2`, which another session had checked out there.
+
+An opt-in config key, per project: every ticket goes to its own worktree (`worktree-new`) even when
+the main checkout is free, and `/wf`, `/wf-quick` and `/wf-refine` never switch its branch. Off by
+default, since a worktree costs an install in repos such as React Native ones; on in this repo.
+Without WF-7 each ticket would need a new session, so WF-7 goes first or with it.
+
 ### WF-8 — Product agents read only their own project
 
 **Status:** to decide · **Horizon:** next · **Lane:** product
