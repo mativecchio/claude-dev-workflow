@@ -317,22 +317,26 @@ _wf_base_named_remote() {  # <base_branch as configured>
   printf '%s' "$r"
 }
 
-# The remote whose copy of the base to compare with: the one base_branch names,
-# else the one git would use, as long as that copy is on disk; else origin, else
-# any remote that has it. The config can name a remote this repo lacks (a global
+# The remote whose copy of the base (a plain branch name) to compare with: the
+# one git would use, as long as that copy is on disk; else origin, else any
+# remote that has it. The config can name a remote this repo lacks (a global
 # checkout.defaultRemote). With "fetch", a preferred remote never fetched is
-# asked for the base first, so an older copy elsewhere does not win. With no copy
-# anywhere, the first configured one, to fetch from. Exit 1 if none.
+# asked for the base first, so an older copy elsewhere does not win; when it does
+# not answer, using another's is said. With no copy anywhere, the first
+# configured one, to fetch from. Exit 1 if none.
 _wf_base_remote() {  # <base> [fetch]
-  local b="${1:-}" r pref first=""
-  pref="$(_wf_base_named_remote "$(wf_config '.base_branch')")" || pref="$(_wf_remote "$b")"
+  local b="${1:-}" r pref first="" frc=0
+  pref="$(_wf_remote "$b")"
   if [ "${2:-}" = fetch ] && [ -n "$pref" ] && git remote 2>/dev/null | grep -qxF -- "$pref" &&
      ! git show-ref --verify -q "refs/remotes/$pref/$b" 2>/dev/null; then
-    _wf_fetch_branch "$b" "$pref" 2>/dev/null
+    _wf_fetch_branch "$b" "$pref"; frc=$?
   fi
   for r in "$pref" origin $(git remote 2>/dev/null); do
     [ -n "$r" ] || continue
-    if git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then printf '%s' "$r"; return 0; fi
+    if git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then
+      [ "$frc" != 1 ] || echo "⚠ using $r/$b instead of $pref's, which may be newer" >&2
+      printf '%s' "$r"; return 0
+    fi
     [ -n "$first" ] || ! git remote 2>/dev/null | grep -qxF -- "$r" || first="$r"
   done
   [ -n "$first" ] || return 1
@@ -345,10 +349,11 @@ _wf_base_remote() {  # <base> [fetch]
 _wf_not_base() {  # <base>
   local b="${1:-}" r found=1
   [ -n "$b" ] || return 1
+  if r="$(_wf_base_named_remote "$b")"; then b="${b#"$r"/}"
+  else r="$(_wf_base_remote "$b")"; fi
   if git show-ref --verify -q "refs/heads/$b" 2>/dev/null; then
     printf '^refs/heads/%s\n' "$b"; found=0
   fi
-  r="$(_wf_base_remote "$b")"
   if [ -n "$r" ] && git show-ref --verify -q "refs/remotes/$r/$b" 2>/dev/null; then
     printf '^refs/remotes/%s/%s\n' "$r" "$b"; found=0
   fi
@@ -409,6 +414,12 @@ _wf_base_start() {  # <base> <fetch rc> [remote]
 wf_base_start() {  # [offline]
   local b r rc=1
   b="$(wf_base)"
+  # upstream/main names whose main: never the local one, which may follow another.
+  if r="$(_wf_base_named_remote "$b")"; then
+    [ "${1:-}" = offline ] || _wf_fetch_branch "${b#"$r"/}" "$r"
+    git show-ref --verify -q "refs/remotes/$b" && { printf '%s' "$b"; return 0; }
+    echo "wf-lib: base $b not found on $r" >&2; return 1
+  fi
   if [ "${1:-}" = offline ]; then r="$(_wf_base_remote "$b")"
   else r="$(_wf_base_remote "$b" fetch)"; _wf_fetch_branch "$b" "$r"; rc=$?; fi
   _wf_base_start "$b" "$rc" "$r" && return 0
@@ -770,7 +781,8 @@ wf_checkout_busy() (
   lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
   [ "$(lc "$owner")" = "$(lc "$want")" ] && { echo free; exit 1; }
   cur="$(git branch --show-current 2>/dev/null)"; base="$(wf_base)"
-  if [ -n "$cur" ] && [ "$cur" = "$base" ]; then
+  local_base="$base"; r="$(_wf_base_named_remote "$base")" && local_base="${base#"$r"/}"
+  if [ -n "$cur" ] && [ "$cur" = "$local_base" ]; then
     [ -n "$dirty" ] && { echo "busy none uncommitted changes"; exit 0; }
     echo free; exit 1
   fi
@@ -1558,13 +1570,9 @@ wf_commits() {
 # This used to be prose ("develop/main/master, depending on the project") that
 # the model re-resolved on every run, and wf-refine hardcoded develop outright.
 wf_base() {
-  local b r
+  local b
   b="$(wf_config '.base_branch')"
-  # origin/develop is the branch develop on origin: _wf_base_remote keeps the remote.
-  if [ -n "$b" ]; then
-    r="$(_wf_base_named_remote "$b")" && b="${b#"$r"/}"
-    printf '%s' "$b"; return 0
-  fi
+  if [ -n "$b" ]; then printf '%s' "$b"; return 0; fi
   for b in develop main master; do
     if _wf_ref "$b" >/dev/null; then
       printf '%s' "$b"; return 0

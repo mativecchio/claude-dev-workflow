@@ -58,7 +58,9 @@ git rev-parse --git-dir >/dev/null 2>&1 || { echo "wf-diff: not a git repo" >&2;
 BASE="$(wf_base 2>/dev/null)"
 [ -n "$BASE" ] || BASE="main"
 FETCH=""; [ "$DO_FETCH" -eq 1 ] && FETCH=fetch
-REMOTE="$(_wf_base_remote "$BASE" "$FETCH" 2>/dev/null)"
+# A base_branch such as upstream/main names its remote: no other copy is used.
+if NAMED="$(_wf_base_named_remote "$BASE")"; then REMOTE="$NAMED"; BASE="${BASE#"$NAMED"/}"
+else REMOTE="$(_wf_base_remote "$BASE" "$FETCH")"; fi
 [ -n "$REMOTE" ] || REMOTE="origin"
 
 HAS_REMOTE=0
@@ -79,7 +81,8 @@ if [ "$DO_FETCH" -eq 1 ]; then
   fi
 fi
 
-MB_LOCAL="$(git merge-base "$REF" "$BASE" 2>/dev/null)"
+MB_LOCAL=""
+[ -n "$NAMED" ] && [ "$HAS_REMOTE" -eq 1 ] || MB_LOCAL="$(git merge-base "$REF" "$BASE" 2>/dev/null)"
 MB_REMOTE=""
 [ "$HAS_REMOTE" -eq 1 ] && MB_REMOTE="$(git merge-base "$REF" "$REMOTE/$BASE" 2>/dev/null)"
 

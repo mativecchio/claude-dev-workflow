@@ -1103,7 +1103,7 @@ git checkout -q main; git merge -q --ff-only upstream/main; git commit -q --allo
 eq  "and from the local one when it has unpushed commits" "main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
 git checkout -q MA-870-x
 git checkout -q main; echo '{ "base_branch": "upstream/main" }' > .claude/workflow/config.json
-eq  "base_branch as a remote ref names the branch" "main" "$(bash "$S/wf-lib.sh" base)"
+eq  "base prints base_branch as configured, usable as a ref" "upstream/main" "$(bash "$S/wf-lib.sh" base)"
 eq  "its local base with unpushed commits is free" "free rc=1" "$(busy MA-872)"
 git reset -q --hard main~1
 eq  "and a new branch starts from that remote's base" "upstream/main" "$(git branch -qf old main~1; git checkout -q old; git branch -qf main main~1; bash "$S/wf-lib.sh" base-start 2>/dev/null)"
@@ -1115,7 +1115,18 @@ eq  "base-start asks the preferred remote before using another's copy" "upstream
 git update-ref -d refs/remotes/upstream/main
 has "and so does wf-diff --fetch" "base_ref=upstream/main" "$(bash "$S/wf-diff.sh" --base --fetch 2>/dev/null)"
 echo '{ "base_branch": "origin/main" }' > .claude/workflow/config.json
-eq  "a remote named in base_branch wins over the default one" "origin" "$(lib _wf_base_remote main)"
+eq  "a remote named in base_branch wins over the default one" "origin/main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+has "in wf-diff too" "base_ref=origin/main" "$(bash "$S/wf-diff.sh" --base 2>/dev/null)"
+# The local main has commits its own remote lacks, but the config names upstream.
+git checkout -q main; git commit -q --allow-empty -m fork-only; git checkout -q MA-870-x
+echo '{ "base_branch": "upstream/main" }' > .claude/workflow/config.json
+eq  "a named remote's base never gives way to the local one" "upstream/main" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
+# The preferred remote does not answer: another copy is used, and it is said.
+echo '{ "base_branch": "main" }' > .claude/workflow/config.json
+git update-ref -d refs/remotes/upstream/main; git remote set-url upstream "$AR/nowhere.git"
+has "an unreachable preferred remote is said by base-start" "using origin/main instead of upstream" "$(bash "$S/wf-lib.sh" base-start 2>&1 >/dev/null)"
+has "and by wf-diff --fetch" "using origin/main instead of upstream" "$(bash "$S/wf-diff.sh" --base --fetch 2>&1 >/dev/null)"
+git remote set-url upstream "$AR/up.git"; git fetch -q upstream
 git tag v1 upstream/main; echo '{ "base_branch": "v1" }' > .claude/workflow/config.json
 has "base_branch as a tag: commits lists" "MA-870 mine" "$(bash "$S/wf-lib.sh" commits MA-870 2>/dev/null)"
 eq  "and base-start starts from it" "v1" "$(bash "$S/wf-lib.sh" base-start 2>/dev/null)"
