@@ -352,6 +352,18 @@ weight_prod=361 and escalated the quick track; the user kept it on quick by over
 measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
 in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
 
+### WF-38 — `wf-sessions restore` names each iTerm2 window after its project
+
+**Status:** to decide · **Horizon:** later · **Lane:** product
+**Depends on:** — · **Needs you:** whether a Python dependency and iTerm2's API permission are worth it
+**Area:** sessions · **Opened:** 2026-12-22
+
+`restore` opens one iTerm2 window per project, but its title is the current tab's, so the project is not
+seen. By hand it is Window → Edit Window Title. AppleScript cannot do it, checked on iTerm2 3.7.10: the
+window's `name` is read-only, and `iterm2.set_title` and `iterm2.create_tab_group` are not registered for
+`invoke API expression`. To look at: iTerm2's Python API (window title, or a named tab group), or a profile
+per project with its own window title, which needs neither.
+
 ### WF-37 — `wf-sessions restore` misses some sessions that did not start
 
 **Status:** ready · **Horizon:** later · **Lane:** product
