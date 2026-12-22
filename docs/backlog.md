@@ -339,7 +339,8 @@ weight_prod=361 and escalated the quick track; the user kept it on quick by over
 measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
 in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count. Since
 WF-34 every quick change may update documents: `/wf-quick` does not escalate for them, but
-`/wf-mr-review` still reports the exit 3 as an Important finding. And `*test*` takes
+`/wf-mr-review` still reports the exit 3 as an Important finding and `guides/review-rounds.md` still
+stops on it. And `*test*` takes
 `commands/wf-test.md` for a test.
 
 ### WF-38 — `wf-sessions restore` names each iTerm2 window after its project

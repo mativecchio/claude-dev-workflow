@@ -185,9 +185,7 @@ Every quick change leaves a test behind:
 
 Then settle the documentation: follow `~/.claude/workflow/guides/documentation.md` → *Before the MR: the docs line*, update the
 documents it finds, and write the result under *Docs* in `quick.md`. It goes before the checks, so
-they see those edits too. When it updated something, measure again with
-`~/.claude/scripts/wf-diff.sh --quick`. If only the documents took it over the limit, that is not an
-escalation: tell the user, and record the numbers and that reason under *Triage override*.
+they see those edits too.
 
 Then run the project's checks, capping workers to the machine budget
 (`~/.claude/scripts/wf-resources.sh workers`):
@@ -196,8 +194,14 @@ Then run the project's checks, capping workers to the machine budget
 ~/.claude/scripts/wf-checks.sh
 ```
 
-A failure caused by the change is fixed here. A failure that already existed on the base branch is
+A failure caused by the change is fixed here; if the fix changed code, settle the docs line again for
+it and run the checks again. A failure that already existed on the base branch is
 reported as such (verify it on the base before saying so) and recorded in `quick.md`, not hidden.
+
+With the checks passing, measure once more with `~/.claude/scripts/wf-diff.sh --quick`: documents and
+fixes came after the first measure. If it exits `3` because of code, escalate as in Step 4. If only
+the documents took it over the limit, that is not an escalation: tell the user, and record the
+numbers and that reason under *Triage override*.
 
 ## Step 6 — Close the record
 
@@ -210,7 +214,7 @@ Then:
 ```
 ✅ Quick change ready — <ticket>
    quick.md: .claude/workflow/<ticket>/quick.md
-   Size: <weight_prod> lines / <files_prod> files (limit 100 / 3), as last measured
+   Size: <weight_prod> lines / <files_prod> files (limit 100 / 3)
    Tests: <regression test> · E2E: <spec or reason>
    Checks: <passed | failures and their origin>
    Docs: <updated — files | pending — files in another repo | not needed — reason>

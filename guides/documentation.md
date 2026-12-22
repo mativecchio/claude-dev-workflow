@@ -124,10 +124,12 @@ key, or changes behaviour a document describes. Then:
    uncommitted edits once the branch has commits.
 2. Search the repo's tracked documents for them: README, `CLAUDE.md`, `docs/`, guides, a changelog.
    For something new, look for the place that lists its siblings (a table of commands, a list of
-   config keys).
+   config keys). When the workspace is another repo (`wf-lib.sh project-root`), search its tracked
+   documents too, only reading.
 3. Update what is now false or missing, in the same MR. A document that lives in the workspace, when
-   that is another repo, is not edited from here: it goes in the line as pending, and
-   the user is told.
+   that is another repo, is not edited from here: it goes in the line as pending, and as an
+   entry in the project's backlog (`guides/backlog.md`), so it outlives the session. With no backlog,
+   the user is told to note it.
 
 **It never asks for documentation the project does not have**: no new README, section or changelog
 only to satisfy this line. Working notes of a ticket and dated records (a decision, an old plan) are
