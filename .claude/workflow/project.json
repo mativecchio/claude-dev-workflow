@@ -3,6 +3,7 @@
   "language": "es",
   "tracker": { "kind": "none" },
   "backlog": { "files": ["docs/backlog.md"] },
+  "weight_docs": ["README.md", "CHANGELOG.md", "docs/*"],
   "checks": {
     "scripts": "bash tests/test-scripts.sh",
     "board": "bash tests/test-board.sh",

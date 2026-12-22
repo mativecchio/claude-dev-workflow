@@ -328,23 +328,16 @@ checked but never installed.
 
 The `project-manager` agent parses backlogs on its own; it could read `wf-board.sh --json`.
 
-### WF-28 — `wf-diff.sh --quick` counts documentation as production
+### WF-39 — Remember the size the user already accepted
 
-**Status:** to decide · **Horizon:** next · **Lane:** foundation
-**Depends on:** — · **Needs you:** whether docs count, and which files are docs in this repo
-**Area:** diff · **Opened:** 2026-12-17
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** how much a change may grow over an accepted size before asking again
+**Area:** diff · **Opened:** 2026-12-23
 
-A docs-only change (WF-1: a README section, this file, `.gitignore`; no code) measured
-weight_prod=361 and escalated the quick track; the user kept it on quick by override. With this
-measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
-in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
-
-Since WF-34 any quick change may update documents, after the only measure (`/wf-quick` Step 4), so a
-small one can end over the limit with no notice, and `/wf-mr-review` and `guides/review-rounds.md`
-then stop on the exit 3. A rule in prose was tried in WF-34 and removed: four review rounds kept
-finding cases. What they left: count docs apart in the script; measure again after the docs and the
-fixes; an accepted size needs its code numbers recorded, and room for small growth. Also, `*test*`
-takes `commands/wf-test.md` for a test.
+Left from WF-28. When the user keeps a change over the quick limit, only prose in `quick.md` says so:
+`/wf-quick`'s second measure, `/wf-mr-review` and `guides/review-rounds.md` see the exit 3 again. Record
+the accepted numbers and let the script compare against them, with room for small growth. A rule in
+prose was tried in WF-34 and removed after four review rounds.
 
 ### WF-38 — `wf-sessions restore` names each iTerm2 window after its project
 
@@ -447,3 +440,4 @@ Log entries and tech debt with no id, and why:
 | WF-19 — Base branch on any remote, and a stale local base | 2026-12-22 | PR #21 |
 | WF-30 — `wf-sessions` in iTerm2 | 2026-12-22 | PR #22 |
 | WF-34 — A final step that updates the documentation when the change needs it | 2026-12-22 | PR #24 |
+| WF-28 — Documentation weighed apart from production | 2026-12-23 | QUICK-20261223-quick-size-without-docs |

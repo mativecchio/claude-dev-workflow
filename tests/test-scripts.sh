@@ -167,6 +167,24 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 git checkout -q src/b.js; rm -rf "src/new dir" ignored.js .claude/scratch.js
 
+# Documentation is weighed apart, in the three modes, and no limit counts it.
+D0="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
+mkdir -p docs commands tests/fixtures
+seq 1 500 > docs/guide.txt; seq 1 40 > commands/wf-test.md; seq 1 6 > tests/fixtures/case.md
+for m in --weight --size --quick; do
+  D1="$(bash "$S/wf-diff.sh" $m 2>/dev/null)"
+  eq "$m counts docs apart" "$(w "$D0" weight_prod) 546" "$(w "$D1" weight_prod) $(w "$D1" weight_docs)"
+done
+bash "$S/wf-diff.sh" --size >/dev/null 2>&1; eq "docs do not cross the limit" "0" "$?"
+jq '.weight_docs=["docs/*"]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+D1="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
+eq "weight_docs replaces the default" "500" "$(w "$D1" weight_docs)"
+eq "a product .md named test is production" "$(( $(w "$D0" weight_prod) + 40 ))" "$(w "$D1" weight_prod)"
+eq "a product .md counts as a file" "$(( $(w "$D0" files_prod) + 1 ))" "$(w "$D1" files_prod)"
+eq "a .md in a fixtures folder is a test" "$(( $(w "$D0" weight_tests) + 6 ))" "$(w "$D1" weight_tests)"
+jq 'del(.weight_docs)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+rm -rf docs/guide.txt commands/wf-test.md tests/fixtures/case.md; rmdir docs commands tests/fixtures tests 2>/dev/null
+
 echo "═══ wf-checks ═══"
 J="$(bash "$S/wf-checks.sh" --json)"
 eq "detects that checks exist"  "true"  "$(printf '%s' "$J" | jq -r .configured)"

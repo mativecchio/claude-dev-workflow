@@ -58,7 +58,7 @@ top. The merge is deep (a repo can change `tracker.transitions.start` and keep t
 
 | `project.json` (shared) | `config.json` (the repo's own) |
 |---|---|
-| `tracker`, `ticket_pattern`, `branch_pattern`, `branch_pattern_no_key`, `language`, `models`, `ready`, `review_criteria`, `quick`, `mr_size`, `backlog`, `tech_debt_log`, `discovery_dir`, `prod_hosts` | `stack`, `checks`, `dod_checklist`, `base_branch`, `worktree`, `related_projects`, `workspace`, `specs_root`, `e2e`, `test_profile`, `weight_exclude`, `max_file_lines`, `notes`, `deploy` |
+| `tracker`, `ticket_pattern`, `branch_pattern`, `branch_pattern_no_key`, `language`, `models`, `ready`, `review_criteria`, `quick`, `mr_size`, `backlog`, `tech_debt_log`, `discovery_dir`, `prod_hosts` | `stack`, `checks`, `dod_checklist`, `base_branch`, `worktree`, `related_projects`, `workspace`, `specs_root`, `e2e`, `test_profile`, `weight_exclude`, `weight_docs`, `max_file_lines`, `notes`, `deploy` |
 
 In a single-repo project both columns may live in `project.json`: there is nothing to share
 them with, and `config.json` is then only for local, unversioned overrides.
