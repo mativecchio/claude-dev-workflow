@@ -83,13 +83,14 @@ def running():
 
 
 def resumed():
-    """{id: whether it started} of the claude processes told to resume one. One that has not is
+    """{id: whether it started} of the claude processes running the command restore types, plus the
+    flags an alias may add; not a prompt that names a session, nor claude -p. One that has not is
     stopped before it wrote its <pid>.json, by macOS asking for access to its folder for example.
     The file's content does not count, only that it is not older than the process: a crash leaves
     files behind, and pids come back. With no such folder at all, everything has started."""
     folder, found = CLAUDE / "sessions", {}
     for line in out("ps", "-Axo", "pid=,lstart=,command=", env={"TZ": "UTC", "LC_ALL": "C"}).splitlines():
-        m = re.match(r"\s*(\d+)\s+(\S+ +\S+ +\d+ +\S+ +\d+)\s+(?:\S*node\s(?:.*?\s)?)?(?:\S*/)?claude\s(?:.*?\s)?--resume[ =](\S+)", line)
+        m = re.match(r"\s*(\d+)\s+(\S+ +\S+ +\d+ +\S+ +\d+)\s+(?:\S*node )?(?:\S*/)?claude(?: --\S+)* --resume (\S+)\s*$", line)
         if m:
             try:
                 start = calendar.timegm(time.strptime(m[2]))
@@ -258,7 +259,7 @@ def restore(project, dry, at, app):
     failed = room = 0
     procs = {} if dry else resumed()  # what an earlier run left stuck goes first
     batch, late, stuck = {s["id"]: f"{s['project']} · {s['title']}" for s in chosen if procs.get(s["id"]) is False}, {}, set()
-    opened, idle = set(), 0
+    done = set()
     for s in chosen:
         label = f"{s['project']} · {s['title']}"
         if not os.path.isdir(s["launch"]):
@@ -277,16 +278,14 @@ def restore(project, dry, at, app):
                 time.sleep(float(os.environ.get("WF_SESSIONS_PAUSE", 15)))
                 missing, stuck = not_started(batch)
                 # One an earlier run left stuck, and gone since: it is opened below as any other.
-                late.update((i, missing[i]) for i in missing if i in opened or i in stuck)
-                idle = idle + len(opened & set(missing)) if len(missing) == len(batch) else 0
+                late.update((i, missing[i]) for i in missing if i in done or i in stuck)
                 batch = {}
-                # What holds a stuck one would hold the rest, and then all would start at once. So
-                # would two in a row that never began: slow shells, or no claude at all.
-                if stuck or idle > 1:
+                if stuck:  # what holds it would hold the rest, and then all would start at once
                     break
             room = int(out("bash", str(HERE / "wf-resources.sh"), "workers") or 1)
         if s["id"] in late:
             continue
+        done.add(s["id"])
         procs = resumed()
         if s["id"] in running() or s["id"] in procs:  # opened by hand, or by another restore
             if not procs.get(s["id"], True):
@@ -301,7 +300,6 @@ def restore(project, dry, at, app):
             windows[s["project"]] = r.stdout.strip()
         if r.returncode == 0:
             batch[s["id"]] = label
-            opened.add(s["id"])
         failed += r.returncode != 0
         print(f"  {'✓' if r.returncode == 0 else '✗'} {label}" + (f": {r.stderr.strip()}" if r.returncode else ""), flush=True)
     late.update(not_started(batch)[0])

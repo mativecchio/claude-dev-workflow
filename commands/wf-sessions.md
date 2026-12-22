@@ -47,7 +47,7 @@ The first time, macOS asks whether iTerm2 may read the Documents folder (or Desk
 sessions launched from there stay blank until the user allows it. `restore` waits for Claude to start in
 each batch and marks `?` the ones that did not, exiting 1. When one is stuck there, it opens no more: tell
 the user to look for that dialog and, once the session loads, run the same `restore --at` again for the
-rest. One that ended at once, with an error in its tab, does not hold the others; two in a row do. Before running it again,
+rest. One that ended at once, with an error in its tab, does not hold the others. Before running it again,
 have the user close any tab where Claude never began: a shell still loading is not seen, and it would be
 opened twice.
 

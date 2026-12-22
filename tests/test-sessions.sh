@@ -24,10 +24,11 @@ bash -c 'exec -a claude sleep 600' > /dev/null 2>&1 & STARTED=$!
 cat > "$SB/start" << EOF
 #!/bin/bash
 id="\${1##*resume }"; id="\${id%%;*}"
-if [ -e "$SB/hang" ]; then bash -c 'exec -a "\$1" sleep 60' _ "claude --resume \$id" > /dev/null 2>&1 & echo \$! >> "$SB/hang"; sleep 0.2; exit; fi
+if [ -e "$SB/hang" ]; then bash -c 'exec -a "\$1" cat' _ "claude --resume \$id" <> "$SB/fifo" > /dev/null 2>&1 & echo \$! >> "$SB/hang"; sleep 0.2; exit; fi
 printf '{"pid": $STARTED, "sessionId": "%s"}' "\$id" > "$HOME/.claude/sessions/s-\$id.json"
 EOF
 printf '#!/bin/bash\nshift 2\nprintf "%%s\\n" "$1" >> "%s/opened"\nbash "%s/start" "$1"\n' "$SB" "$SB" > "$SB/osascript"; chmod +x "$SB/osascript"
+mkfifo "$SB/fifo"
 forget() { rm -f "$HOME"/.claude/sessions/s-*.json; }
 
 NOW="$(date +%s)"
@@ -225,7 +226,8 @@ eq  "claude does not start: no batch after the first" "2" "$(wc -l < "$SB/opened
 has "each one is named" "HUNG-2: opened, but Claude has not started" "$R"
 eq  "and the run fails" "1" "$RC"
 kill $(cat "$SB/hang"); rm "$SB/hang"
-hung() { bash -c 'exec -a "$1" sleep 60' _ "$1" > /dev/null 2>&1 & HUNG=$!; sleep 0.3; }
+# cat, which needs no argument, on a fifo nobody writes to: the command line is the one given.
+hung() { bash -c 'exec -a "$1" cat' _ "$1" <> "$SB/fifo" > /dev/null 2>&1 & HUNG=$!; sleep 0.3; }
 unhang() { kill "$HUNG"; wait "$HUNG" 2>/dev/null; rm -f "$HOME/.claude/sessions/$HUNG.json"; }
 again() { forget; : > "$SB/opened"; R="$(bash "$SB/one/wf-sessions.sh" restore 2>&1)"; RC=$?; }
 hung "claude --resume hung-$$-1"; again
@@ -235,10 +237,14 @@ echo '{"other": "format"}' > "$HOME/.claude/sessions/$HUNG.json"; again
 eq  "one with a session file of its own has started, even if unreadable" "0/2" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
 touch -t 202001010000 "$HOME/.claude/sessions/$HUNG.json"; again
 eq  "a file older than the process is another one's, left by a crash" "1/" "$RC/$(cat "$SB/opened")"
-unhang; hung "node --flag /x/bin/claude --resume hung-$$-1"; again
+unhang; hung "node /x/bin/claude --resume hung-$$-1"; again
 has "a claude run by node counts too" "HUNG-1: opened, but" "$R"
-unhang; hung "claude --model x --resume hung-$$-1"; again
-eq  "and one with other options first" "1/" "$RC/$(cat "$SB/opened")"
+unhang; hung "claude --some-flag --resume hung-$$-1"; again
+eq  "and one with the flags of an alias" "1/" "$RC/$(cat "$SB/opened")"
+for c in "claude --resume other look at claude --resume hung-$$-1" "claude -p --output-format json --resume hung-$$-1"; do
+  unhang; hung "$c"; again
+  eq "but not: ${c%hung-*}" "0/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
+done
 unhang; hung "claude --resume hung-$$-1"
 (sleep 1; kill "$HUNG") & WF_SESSIONS_WAIT=4 again; wait "$HUNG" 2>/dev/null
 eq  "one stuck before that ends during the wait is opened again" "0/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
@@ -247,8 +253,19 @@ sed "s/^printf.*/[[ \$id == hung-$$-1 ]] || &/" "$SB/start" > "$SB/start2"; mv "
 again; mv "$SB/start1" "$SB/start"
 eq  "one that cannot start does not hold the rest" "1/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
 has "and is named" "HUNG-1: opened, but" "$R"; hasnt "alone" "HUNG-2: opened, but" "$R"
-mv "$SB/start" "$SB/start1"; : > "$SB/start"; again; mv "$SB/start1" "$SB/start"
-eq  "when Claude starts in no tab, it stops" "1/2" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
+mv "$SB/start" "$SB/start1"; sed "s/^printf.*/[[ \$id == *-3 ]] \&\& &/" "$SB/start1" > "$SB/start"; again
+eq  "nor do two in a row" "1/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
+# The second is opened elsewhere while the first is, gets stuck, and ends while the third opens.
+session "hung-$$-4" 7204 HUNG-4 "$SB/alpha"; printf '#!/bin/bash\necho 1\n' > "$SB/one/wf-resources.sh"
+{ cat "$SB/start1"; cat << EOF
+case "\$id" in
+  *-1) bash -c 'exec -a "claude --resume hung-$$-2" cat' <> "$SB/fifo" > /dev/null 2>&1 & echo \$! > "$SB/other"; sleep 0.3 ;;
+  *-3) kill \$(cat "$SB/other") ;;
+esac
+EOF
+} > "$SB/start"; again; mv "$SB/start1" "$SB/start"
+has "one found open that ends before the check is still named" "HUNG-2: opened, but" "$R"
+eq  "and the rest are opened" "1/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
 
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
