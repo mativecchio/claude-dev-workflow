@@ -200,7 +200,7 @@ a repo's own folder.
 
 When done, find where the ticket's branch goes: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes*
 for BC-XXXX, with the name from `wf-lib.sh branch-name BC-XXXX "<ticket title>"` and the base from
-`wf-lib.sh base`. When it stops (the code is elsewhere, the checkout is busy, the user declined),
+`wf-lib.sh base-start`. When it stops (the code is elsewhere, the checkout is busy, the user declined),
 say "open a session there for `/wf-analyze`" where it applies, and stop.
 
 When the work stays here:
@@ -210,17 +210,17 @@ When the work stays here:
   *otherwise*) or stop; any other failure stops.
 - **otherwise** → a new branch:
   ```bash
-  BASE=$(~/.claude/scripts/wf-lib.sh base)
+  START=$(~/.claude/scripts/wf-lib.sh base-start)   # fetches; the remote's base when the local one is behind
   NAME=$(~/.claude/scripts/wf-lib.sh branch-name BC-XXXX "<ticket title>")
   ```
   ```
-  🌿 Suggested branch: git checkout -b $NAME $BASE
+  🌿 Suggested branch: git checkout --no-track -b $NAME $START
   ```
   `branch-name` is the one naming rule: `<ticket>-<slug>` for a tracker key, `<type>/<slug>` for a
   QUICK ticket or a project without a tracker (both configurable: `branch_pattern`,
   `branch_pattern_no_key`), and the feature's branch for a workspace slice (`001-upload`, the same
   in every repo). If it refuses a name that another ticket or branch already has, ask for another
-  description. Show the exact command and ask: "Should I create the branch?" If the user confirms,
+  description. If `base-start` fails, show its message and stop. Show the exact command and ask: "Should I create the branch?" If the user confirms,
   run it and save the branch:
   ```bash
   WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""
