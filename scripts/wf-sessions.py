@@ -17,7 +17,8 @@ the times of the whole close instead of grouping again.
 None of this is a documented format: whatever cannot be read degrades, never fails.
 
 Environment (tests): WF_SESSIONS_OSASCRIPT replaces osascript, WF_SESSIONS_PAUSE the
-seconds between batches (15), WF_SESSIONS_ITERM where iTerm2 is looked for.
+seconds between batches (15), WF_SESSIONS_WAIT how long Claude may take to start after that (45),
+WF_SESSIONS_ITERM where iTerm2 is looked for.
 """
 import argparse, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
@@ -79,6 +80,22 @@ def running():
         except (OSError, ValueError, KeyError, TypeError):
             pass
     return ids
+
+
+def starting():
+    """Ids some claude process was told to resume: it may be there and not in running() yet, stopped
+    before it could register, by macOS asking for access to its folder for example."""
+    return set(re.findall(r"^(?:\S*/)?claude --resume (\S+)", out("ps", "-Axo", "command="), re.M))
+
+
+def not_started(batch):
+    """Of the {id: label} just opened, those Claude has not started after the wait."""
+    end = time.time() + float(os.environ.get("WF_SESSIONS_WAIT", 45))
+    while True:
+        left = {i: label for i, label in batch.items() if i not in running()} if batch else {}
+        if not left or time.time() >= end:
+            return left
+        time.sleep(1)
 
 
 def project_of(cwd, cache={}):
@@ -225,8 +242,8 @@ def restore(project, dry, at, app):
     ends = at or (group[-1]["mtime"], group[0]["mtime"])
     closed = "..".join(time.strftime(STAMP, time.localtime(t)) for t in ends)
     print(f'Closed together: {len(group)} sessions, {len(chosen)} to reopen in {where} (--at "{closed}")')
-    failed = opened = 0
-    room = 0
+    failed = room = 0
+    batch, late = {}, {}
     for s in chosen:
         label = f"{s['project']} · {s['title']}"
         if not os.path.isdir(s["launch"]):
@@ -241,10 +258,14 @@ def restore(project, dry, at, app):
             print(f"  {label}\n      {command}")
             continue
         if room == 0:  # a batch as big as the machine allows now, then a pause to let it settle
-            if opened:
+            if batch:
                 time.sleep(float(os.environ.get("WF_SESSIONS_PAUSE", 15)))
+                late = not_started(batch)
+                if late:  # whatever holds them would hold the rest, and then all start at once
+                    break
+                batch = {}
             room = int(out("bash", str(HERE / "wf-resources.sh"), "workers") or 1)
-        if s["id"] in running():  # opened by hand, or by another restore, since this one started
+        if s["id"] in running() | starting():  # opened by hand, or by another restore
             print(f"  - {label}: already open")
             continue
         room -= 1
@@ -253,9 +274,14 @@ def restore(project, dry, at, app):
                            capture_output=True, text=True)
         if iterm and r.returncode == 0:
             windows[s["project"]] = r.stdout.strip()
-        opened += r.returncode == 0
+        if r.returncode == 0:
+            batch[s["id"]] = label
         failed += r.returncode != 0
         print(f"  {'✓' if r.returncode == 0 else '✗'} {label}" + (f": {r.stderr.strip()}" if r.returncode else ""), flush=True)
+    late = late or not_started(batch)
+    for label in late.values():
+        print(f"  ? {label}: opened, but Claude has not started. Look at its tab, and for a macOS dialog asking for access to its folder")
+    failed += len(late)
     if len(chosen) < len(group) or failed:
         print(f'The rest of this close, later: wf-sessions.sh restore --at "{closed}" [project]')
     return 1 if failed else 0

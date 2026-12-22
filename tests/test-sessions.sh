@@ -17,8 +17,17 @@ hasnt() { if printf '%s' "$3" | grep -qF -- "$2"; then bad "$1" "without $2" "$3
 
 if [ -n "${PYTHON:-}" ]; then mkdir -p "$SB/bin"; ln -s "$PYTHON" "$SB/bin/python3"; PATH="$SB/bin:$PATH"; fi
 export HOME="$SB/home"; mkdir -p "$HOME/.claude/projects" "$HOME/.claude/sessions"
-export WF_SESSIONS_PAUSE=0 WF_SESSIONS_OSASCRIPT="$SB/osascript" WF_SESSIONS_ITERM="$SB/iTerm.app"
-printf '#!/bin/bash\nshift 2\nprintf "%%s\\n" "$1" >> "%s/opened"\n' "$SB" > "$SB/osascript"; chmod +x "$SB/osascript"
+export WF_SESSIONS_PAUSE=0 WF_SESSIONS_WAIT=0 WF_SESSIONS_OSASCRIPT="$SB/osascript" WF_SESSIONS_ITERM="$SB/iTerm.app"
+# Fake openers record what they open and, as a claude that starts, register it as running (a real
+# process named claude). With "$SB/hang" the claude process exists but never registers.
+bash -c 'exec -a claude sleep 600' > /dev/null 2>&1 & STARTED=$!
+cat > "$SB/start" << EOF
+#!/bin/bash
+id="\${1##*resume }"; id="\${id%%;*}"
+[ -e "$SB/hang" ] || printf '{"pid": $STARTED, "sessionId": "%s"}' "\$id" > "$HOME/.claude/sessions/s-\$id.json"
+EOF
+printf '#!/bin/bash\nshift 2\nprintf "%%s\\n" "$1" >> "%s/opened"\nbash "%s/start" "$1"\n' "$SB" "$SB" > "$SB/osascript"; chmod +x "$SB/osascript"
+forget() { rm -f "$HOME"/.claude/sessions/s-*.json; }
 
 NOW="$(date +%s)"
 session() {  # <id> <seconds ago> <title> <launch folder> [last cwd] [entrypoint]
@@ -97,6 +106,7 @@ eq  "restore of one project opens only its sessions" \
     "cd $SB/alpha && { update_terminal_cwd 2>/dev/null; claude --resume mass-a; }
 cd $HOME && { update_terminal_cwd 2>/dev/null; claude --resume mass-home; }" "$(cat "$SB/opened")"
 eq  "and succeeds" "0" "$RC"
+forget
 has "it says how to restore the rest" "restore --at \"$(at 3651)..$(at 3600)\"" "$R"
 has "an unknown project is said" "Nothing to restore for nope." "$(bash "$S" restore nope)"
 
@@ -117,13 +127,13 @@ has "what is left across a hole is found" "resume far-3" "$(bash "$S" restore --
 eq  "a wrong --at is a usage error" "2" "$(bash "$S" restore --dry-run --at yesterday >/dev/null 2>&1; echo $?)"
 
 # Opened by hand while the restore runs: the fake opener registers the second one as running.
-rm -rf "$HOME/.claude/projects"; rm "$SB/opened"; claude_as
+forget; rm -rf "$HOME/.claude/projects"; rm "$SB/opened"; claude_as
 session dup-1 7200 DUP-1 "$SB/alpha"; session dup-2 7201 DUP-2 "$SB/alpha"
 printf 'printf %s > "%s"\n' "'{\"pid\": $LIVE, \"sessionId\": \"dup-2\"}'" "$HOME/.claude/sessions/1.json" >> "$SB/osascript"
 R="$(bash "$S" restore)"
 has "a session opened during the restore is skipped" "DUP-2: already open" "$R"
 eq  "and only the other one was opened" "1" "$(grep -c resume "$SB/opened")"
-bye
+bye; forget
 
 rm -rf "$HOME/.claude/projects"
 session moved 7200 MOVED-1 "$SB/alpha" "$SB/removed-worktree"; session mixed 7201 MIXED-1 "$SB/alpha"
@@ -181,13 +191,14 @@ rm -rf "$HOME/.claude/projects" "$HOME/.git"; mkdir "$SB/iTerm.app"
 cat > "$SB/osascript" << EOF
 #!/bin/bash
 id="\${3##*resume }"; id="\${id%%;*}"
+bash "$SB/start" "\$3"
 [[ "\$2" == *iterm2* ]] || { echo "terminal \$id" >> "$SB/opened"; exit; }
 echo "[\$4] \$id" >> "$SB/opened"
 if [ -n "\$4" ] && [ ! -e "$SB/closed-\$4" ]; then echo "\$4"; else echo x >> "$SB/windows"; echo \$(wc -l < "$SB/windows"); fi
 EOF
 session it-1 7200 IT-1 "$SB/alpha"; session it-2 7201 IT-2 "$SB/gamma"
 session it-3 7202 IT-3 "$SB/alpha"; session it-4 7203 IT-4 "$SB/gamma"; session it-5 7204 IT-5 "$SB/alpha"
-opened() { rm -f "$SB/opened" "$SB/windows"; bash "$S" restore "$@" > "$SB/out" 2>&1; tr '\n' ' ' < "$SB/opened"; }
+opened() { forget; rm -f "$SB/opened" "$SB/windows"; bash "$S" restore "$@" > "$SB/out" 2>&1; tr '\n' ' ' < "$SB/opened"; }
 eq  "in iTerm2, interleaved sessions go to one window per project" \
     "[] it-1 [1] it-3 [1] it-5 [] it-2 [2] it-4 " "$(opened)"
 has "and it says where they open" "in iTerm2" "$(cat "$SB/out")"
@@ -196,12 +207,27 @@ eq  "a window closed meanwhile gives a new one, which the next tab uses" "[] it-
 rm "$SB/closed-1"
 T="terminal it-1 terminal it-2 terminal it-3 terminal it-4 terminal it-5 "
 eq  "--app terminal opens Terminal windows, in the order of the close" "$T" "$(opened --app terminal)"
+forget
 has "and the dry run says it" "in Terminal" "$(bash "$S" restore --dry-run --app terminal 2>&1)"
 rmdir "$SB/iTerm.app"
 eq  "without iTerm2, Terminal" "$T" "$(opened)"
 has "--app iterm uses iTerm2 wherever it is" "[1] it-3" "$(opened --app iterm)"
 
+# The tab opens but claude does not start: macOS is asking for the folder, for example.
+# Its process is looked for in the whole machine: ids of this run only.
+forget; rm -rf "$HOME/.claude/projects"; touch "$SB/hang"; rm "$SB/opened"
+for i in 1 2 3; do session "hung-$$-$i" $((7200 + i)) "HUNG-$i" "$SB/alpha"; done
+mkdir -p "$SB/one"; cp "$REPO"/scripts/* "$SB/one/" 2>/dev/null
+printf '#!/bin/bash\necho 2\n' > "$SB/one/wf-resources.sh"
+R="$(bash "$SB/one/wf-sessions.sh" restore 2>&1)"; RC=$?
+eq  "claude does not start: no batch after the first" "2" "$(wc -l < "$SB/opened" | tr -d ' ')"
+has "each one is named" "HUNG-2: opened, but Claude has not started" "$R"
+eq  "and the run fails" "1" "$RC"
+bash -c 'exec -a "claude --resume $1" sleep 60' _ "hung-$$-1" > /dev/null 2>&1 & HUNG=$!; sleep 0.3; rm "$SB/hang"
+eq  "one still starting is not opened twice; the rest are" "terminal hung-$$-2 terminal hung-$$-3 " "$(opened)"
+kill "$HUNG"; wait "$HUNG" 2>/dev/null
+
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
-cd /; rm -rf "$SB"
+kill "$STARTED"; wait "$STARTED" 2>/dev/null; cd /; rm -rf "$SB"
 [ "$FAIL" -eq 0 ]

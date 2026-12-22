@@ -43,9 +43,10 @@ one window per session. When the user wants the other one, add `--app terminal` 
 runs. Restoring more of a project later opens another window for it. When iTerm2 was not running, it also
 opens an empty window of its own.
 
-The first time, macOS asks whether iTerm2 may read the Documents folder (or Desktop, Downloads). Until the
-user allows it, the sessions launched from there stay blank, although the script marked them ✓: it only
-knows the tab opened. If `list` does not show them as `open now`, tell the user to look for that dialog.
+The first time, macOS asks whether iTerm2 may read the Documents folder (or Desktop, Downloads), and the
+sessions launched from there stay blank until the user allows it. `restore` waits for Claude to start in
+each batch: when one does not, it marks it `?`, opens no more and exits 1. Tell the user to look for that
+dialog; once the session loads, run the same `restore --at` again for the rest. It never opens one twice.
 
 macOS only. Sessions lost to a hard power-off never closed, so they carry no mark:
 they are in the list, to resume by hand.
