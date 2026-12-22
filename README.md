@@ -63,13 +63,13 @@ You can also invoke each command directly if you already know what you need:
 | Command | When to use it |
 |---|---|
 | `/wf-discover` | *(Trial)* Before the cycle, when you have a direction and not a ticket ("the match screens need work"): an area agent audits what exists, looks at comparable products and proposes three variants — safe, ambitious, disruptive — in `docs/discovery/`; you choose or mix them; the `product-owner` shapes the choice into a backlog item or a `/speckit-specify` input. Areas: `ux` today; `arch`, `platform` and `ml` planned — see `docs/plan-discovery.md` |
-| `/wf-quick` | A small, well-understood change (a bug with a clear repro, a copy or style fix): triage against three criteria (no risk surface, ≤ 100 production lines / 3 files by default via `quick` in `config.json`, unambiguous behaviour), a short `quick.md` written before the code, the fix with a regression test, and the project's checks. Escalates to `/wf-refine` with `quick.md` as input when it outgrows the track |
+| `/wf-quick` | A small, well-understood change (a bug with a clear repro, a copy or style fix): triage against three criteria (no risk surface, ≤ 100 production lines / 3 files by default via `quick` in `config.json`, unambiguous behaviour), a short `quick.md` written before the code, the fix with a regression test, the project's checks, and the documents the change leaves outdated. Escalates to `/wf-refine` with `quick.md` as input when it outgrows the track |
 | `/wf-refine` | Starting a new feature or ticket |
 | `/wf-analyze` | When you need the technical plan |
 | `/wf-review-plan` | To verify the plan before writing code |
 | `/wf-implement` | To implement (also handles bugs/debugging) |
 | `/wf-validate` | Post-implementation, before tests (includes a runtime validator over MCP) |
-| `/wf-test` | To write tests and run the pre-MR checklist |
+| `/wf-test` | To write tests, update the documents the change leaves outdated and run the pre-MR checklist |
 | `/wf-test-env` | To test the running change like a QA with database access — in a test environment, the local stack or, read-only by default, production: a plan of cases to approve, data and permissions prepared with a way back, the browser with screenshots, and a numbered report by severity; then fixes and verification if asked. `--explain` and `--step` narrate it like `/wf-demo`. What each environment is comes from the project's `.claude/workflow/test-profile.md` |
 | `/wf-commit` | To generate the commit message with ticket context |
 | `/wf-deploy` | For commit+push, release branch and deploy |
@@ -87,7 +87,7 @@ You can also invoke each command directly if you already know what you need:
 ### Quick flow (small changes)
 
 ```
-/wf-quick   → triage (3 criteria) → quick.md → CHECKPOINT → fix + regression test → checks
+/wf-quick   → triage (3 criteria) → quick.md → CHECKPOINT → fix + regression test → checks → docs
      ↓                       ↘ outgrows it (size, risk surface, open question) → /wf-refine
 /wf-commit → /wf-deploy or /wf-mr-desc
 ```
