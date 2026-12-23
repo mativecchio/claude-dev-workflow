@@ -68,7 +68,7 @@ The status line for a session that works a ticket from another folder is WF-44.
 
 ### WF-44 — Status line: show the ticket's worktree when the session is in another folder
 
-**Status:** ready · **Horizon:** later · **Lane:** product
+**Status:** ready · **Horizon:** next · **Lane:** product
 **Depends on:** WF-7 (soft) · **Needs you:** —
 **Area:** sessions · **Opened:** 2026-12-23
 
@@ -79,6 +79,14 @@ on. When the ticket the session is tied to has a worktree elsewhere (`wf-lib.sh 
 session's folder (dimmed) and that worktree with its branch (`→ .worktrees/<ticket> <branch>`), without the
 ⚠. A session that moves to the worktree already shows the right branch, so WF-7 does not need this; it
 matters for sessions that do not move, and for WF-9.
+
+Extended on 2026-12-23 from the QUICK-20261223-update-command session; to be done right after WF-7:
+
+- Starting another ticket in the same session moves the label and the tab to it. That session, tied to
+  QUICK-20261222-TITLE-AFTER-CLEAR, started its ticket through `wf-session.sh allow`, and both kept the first
+  ticket until `wf-session.sh bind` was run by hand. WF-7 covers only the move with `/cd`.
+- With no ticket (`main`, `master`, `develop`), show only the repo and the branch, without the grey "no ticket".
+  A session tied to a ticket keeps its label there.
 
 ### WF-35 — Keep the main checkout on its base branch
 
@@ -95,6 +103,8 @@ line change to `feat/sessions-iterm2`, which another session had checked out the
 An opt-in config key, per project: every ticket goes to its own worktree (`worktree-new`) even when
 the main checkout is free, and `/wf`, `/wf-quick` and `/wf-refine` never switch its branch. Off by
 default, since a worktree costs an install in repos such as React Native ones; on in this repo.
+Seen again on 2026-12-23: `checkout-busy` said `free` for a main checkout where another session had
+just created its branch, with nothing committed yet.
 Without WF-7 each ticket would need a new session, so WF-7 goes first or with it.
 
 ### WF-8 — Product agents read only their own project
@@ -135,6 +145,9 @@ names as the candidate; the guard asks before binding when it differs from the b
 none; a write to shared workflow files does not bind; the unit may be an epic or feature
 (`wf-session.sh feature`). Cost: one question per session when the first message names nothing.
 Untried: a hook's "ask" in auto mode.
+
+Done in WF-7 (2026-12-23): an edit inside a ticket's folder neither binds nor asks. Left: the files
+directly under the tickets root, the improvement log included, and any write made by Bash.
 
 Also: the status line suggests `(/rename <ticket>)` whenever the session's name is not the ticket
 in upper case, so a name the user chose ("repo-backlog") is flagged as wrong.

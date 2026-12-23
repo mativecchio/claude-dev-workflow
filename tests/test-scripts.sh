@@ -510,6 +510,29 @@ for c in wf-test wf-quick; do
 done
 
 echo ""
+echo "═══ continue here or open another session ═══"
+# One rule, in the guide. The three commands follow it and repeat none of it.
+GUIDE="$REPO/guides/ticket-resolution.md"
+EXITS="$(sed -n '/^### Continue here or open another session$/,/^## /p' "$GUIDE")"
+has "the guide offers to continue here"        "continue here (recommended)" "$EXITS"
+has "and to open another session"              "open another session in" "$EXITS"
+has "the session moves with /cd"               '`/cd <path>`' "$EXITS"
+has "and is tied to the ticket"                'wf-session.sh bind <ticket>' "$EXITS"
+has "the pointer is only for the main checkout" "From a worktree, never" "$(cat "$GUIDE")"
+for c in wf wf-quick wf-refine; do
+  BODY="$(tr '\n' ' ' < "$REPO/commands/$c.md")"
+  eq "/$c follows where a ticket's work goes" "yes" \
+    "$(printf '%s' "$BODY" | grep -qF "guides/ticket-resolution.md\` → *Where a ticket's work goes*" && echo yes)"
+  eq "/$c does not decide the exit itself" "" "$(printf '%s' "$BODY" | grep -o "open a session")"
+  # A relative path is the worktree's own .claude once the session has moved.
+  eq "/$c writes no ticket file by a relative path" "" "$(grep -nE '`\.claude/workflow/(BC-XXXX|\{ticketId\})' "$REPO/commands/$c.md")"
+done
+for c in wf wf-refine; do
+  eq "/$c reads the session's ticket before anything else" "1" "$(awk '/^## Step 0/ { on = 1 }
+    on && /wf-session.sh whoami/ { print 1; exit } on && /wf-lib.sh|activeTicket/ { print 0; exit }' "$REPO/commands/$c.md")"
+done
+
+echo ""
 echo "═══ stage vocabulary ═══"
 # `commit` carries a model default without being a pipeline stage; validating
 # model lookups against WF_STAGES alone used to reject it.

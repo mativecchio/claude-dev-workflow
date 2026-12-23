@@ -31,10 +31,10 @@ ticket on its own.
   a central specs repository). They are keyed by ticket, never by project.
 - The user remembers the ticket, not the folder. `wf-lib.sh worktree <ticket>` gives the checkout
   its code is in, found by its folder (`.worktrees/<ticket>/`) first, then by the branch the ticket
-  records, then by the key in a branch. Work on a ticket **from a session opened in that
+  records, then by the key in a branch. Work on a ticket **from a session that is in that
   checkout**: every script resolves the ticket, the branch and the diff from the directory it runs
-  in, and a session sitting in another checkout would describe the wrong one. A session of another
-  ticket does not `cd` there: it tells the user "open a session in <path>".
+  in, and a session sitting in another checkout would describe the wrong one. A session elsewhere
+  never works it with `cd`: see *Continue here or open another session*.
 - `context` warns when the ticket records a branch other than the one checked out, and names the
   ticket's worktree.
 - `wf-lib.sh checkout-busy <ticket>` says whether this checkout holds other work, so that switching
@@ -75,9 +75,15 @@ ticket on its own.
 `/wf`, `/wf-quick` and `/wf-refine` decide it the same way, in this order:
 
 1. **Its code is elsewhere.** `wf-lib.sh worktree <ticket>` prints a checkout other than this one →
-   relay every ⚠ line it prints, say "<ticket> is in <path> — open a session there", and stop.
-2. **It is here.** The current branch is the ticket's → work here.
+   relay every ⚠ line it prints, then *Continue here or open another session* with that path.
+2. **It is here.** The current branch is the ticket's → work here. In a worktree, when
+   `wf-session.sh whoami` says `none`, run `wf-session.sh bind <ticket>`: the session was opened
+   there, or moved there and was never tied.
 3. **Otherwise**, `wf-lib.sh checkout-busy <ticket>`:
+   - **This checkout is a worktree** (`git rev-parse --show-toplevel` is not `wf-lib.sh main-root`)
+     → as `busy` below, whatever `checkout-busy` says: it was made for other work, merged or not. If
+     it is this ticket's own worktree on another branch, don't create a second one: say which branch
+     it is on and ask.
    - **exit 1** (`free`) → work here, after the user agrees:
      - the ticket records a branch → `git fetch <remote> <branch>` (a failure is fine: it may
        exist only here), then `git checkout <branch>`; if it has an upstream and is behind it
@@ -99,17 +105,58 @@ ticket on its own.
      - It exits `0` ready, or `3` created with something pending → relay every ⚠ line verbatim. If
        one is "install pending", start `wf-lib.sh worktree-new <ticket> --install` in the background
        from here, within `WF_MAX_BACKGROUND` (`wf-resources.sh background`), and report when it
-       ends. Then say "<ticket> is in <path> — open a session there", and stop.
+       ends: it does not hold the move, only the tests wait for it. Then *Continue here or open
+       another session* with the path it printed.
      - It exits `1` → show its message and stop.
      - **The user declines** → don't switch branch and don't create one here. Say the ticket can
        start once this checkout is free (its work committed, stashed or moved), and stop.
-4. **The pointer** (`activeTicket`) is written only when the work stays here: 2, or 3 on `free`
-   (or on exit 2 when the user chose here), whether or not a branch was created. One exception:
-   the user declined the switch or the new branch while the current branch belongs to another
-   ticket → stop and say so; that branch wins over the pointer, and the next stage would write
-   into the other ticket.
-   Stopping at 1 or 3 means no `cd` there, no pointer, and no "now active": a session works one
-   ticket, so the work goes on in a session opened in that checkout.
+4. **The pointer** (`activeTicket`) is written only from the main checkout (`git rev-parse
+   --show-toplevel` is `wf-lib.sh main-root`, and the file is `<main-root>/.claude/workflow/state.json`)
+   and only when the work stays there: 2, or 3 on `free` (or on exit 2 when the user chose here),
+   whether or not a branch was created. From a worktree, never: its branch names the ticket. One
+   exception: the user declined the switch or the new branch while the current branch belongs to
+   another ticket → stop and say so; that branch wins over the pointer, and the next stage would
+   write into the other ticket.
+
+### Continue here or open another session
+
+The ticket's code is in a worktree, `<path>`. The session moves there with `/cd`, which only the user
+can type.
+
+1. **Which ticket this session is tied to**: `wf-session.sh whoami`, as it was *before this command
+   wrote anything* (a change made by Bash in a checkout on another ticket's branch ties the session
+   to that one). Ignore case: it prints upper case. If it fails, treat the session as tied to another
+   ticket. If the first reading was lost (a compaction), ask the user.
+2. **Who else is on it**: `wf-sessions.sh on <ticket> <path>`. If it names a session, say "<name>
+   already has <ticket> open", recommend going on there, and move only if the user insists. If it
+   cannot tell (exit 2, or a reason on stderr), say so and go on.
+3. **What to offer**:
+
+   | Tied to | Offer |
+   |---|---|
+   | nothing | Ask: **1. continue here (recommended)**, 2. open another session in `<path>` |
+   | this ticket | Continue here, without asking which exit: go to 4 |
+   | another ticket, even a closed one | Don't move. Say "This session works on <other>: open a session in `<path>` and type `<command>`, or type `/clear` here and then `<command>`", and stop |
+
+4. **Move**:
+   1. Before moving, the ticket's branch is recorded (`worktree-new` does it) and a pending install
+      is started.
+   2. Show the line alone in a code block, `/cd <path>`, ask the user to paste it and then say "go
+      on", and wait. Do not use `EnterWorktree` instead: it isolates the session, which then cannot
+      write the ticket's files in the main checkout. A session already moved with it leaves first
+      with `ExitWorktree` (`action: "keep"`).
+   3. When they are back, check it: `git rev-parse --show-toplevel` is `<path>`. If not, say where the
+      session is and show the line again. If the user prefers the other exit, give it.
+   4. `wf-session.sh bind <ticket>`. If it fails, try once more, then say so and go on: the first
+      change in the worktree ties the session.
+   5. Say `→ <ticket> (branch <branch>), in <path>` and go on with the command that brought you here.
+
+"Open another session" says the path and the `<command>` to type there, and stops. Until the session
+has moved, never work the ticket from the folder it is in, and don't say it is active here.
+
+`<command>` is the full line that resumes the work: `/wf <ticket>` from `/wf`; `/wf-analyze` at the end
+of `/wf-refine`, or `/wf <ticket>` after a `/clear`; and `/wf-quick <ticket> <description>` from
+`/wf-quick`, whose description is not written anywhere yet.
 
 ## Before writing code
 

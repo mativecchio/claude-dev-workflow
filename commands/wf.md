@@ -7,6 +7,16 @@ You are the orchestrator of the development system. Your role is to detect which
 
 ## Step 0 — Update notice, then verify the project is initialized
 
+First of all, before anything is written, see which ticket this session is tied to and keep the
+answer, also for the command you route to: a later write can tie the session to this checkout's
+ticket, and `guides/ticket-resolution.md` → *Continue here or open another session* needs it as it was.
+
+```bash
+~/.claude/scripts/wf-session.sh whoami
+```
+
+Then the update notice:
+
 ```bash
 ~/.claude/scripts/wf-lib.sh version-notice
 ```
@@ -50,7 +60,7 @@ Ask: "Should we run `/wf-init` first?"
 
 Check `$ARGUMENTS`:
 - Empty or "resume" → go to Step 2 (check the active state)
-- "reset" → delete `.claude/workflow/state.json` and confirm to the user
+- "reset" → delete `.claude/workflow/state.json` of the main checkout (`wf-lib.sh main-root`) and confirm to the user
 - "quick" (optionally followed by a ticket and/or description) → read `~/.claude/commands/wf-quick.md` and follow it, passing the rest of the arguments
 - An exact stage name ("refine", "analyze", "review-plan", "implement", "validate", "test", "retro", "mr-review", "mr-desc", "jira", "improve") → force that stage, go to Step 4
 - Free-form text → go to Step 3 (detect from the text)
@@ -71,11 +81,12 @@ Show the dashboard:
 If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
 1. **Where its work goes** — follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* for BC-1522, with the
    recorded branch, else a name from `wf-lib.sh branch-name BC-1522 "<ticket title>"`. When it
-   stops (its code is elsewhere, the checkout is busy, the user declined), stop here too: don't
-   write the pointer, don't say it is active here.
+   stops (the user goes on in another session, or declined), stop here too: don't write the
+   pointer, don't say it is active here. When the session moved to the ticket's worktree, go on
+   with 5.
 2. **Work stays here** → go on with 3.
-3. Save `{ "activeTicket": "BC-1522" }` to `.claude/workflow/state.json` — the pointer only matters
-   on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
+3. Save `{ "activeTicket": "BC-1522" }` in the main checkout's pointer, when the guide's step 4 says
+   so — the pointer only matters on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
 4. Confirm: "🎯 Now active: BC-1522"
 5. Read `{workflowDir}/state.json` and show the current stage
 
@@ -98,7 +109,7 @@ shows it after its stage (`⏳ install pending`, `⏳ installing`).
 ```
 Don't block — report it and offer a concrete action, not just a warning:
 - If `{workflowDir}/state.json` already has a `branch` field saved from a previous session → follow `guides/ticket-resolution.md` → *Where a ticket's work goes*, step 3: `wf-lib.sh checkout-busy` first, and only when it is free, switch to the recorded branch as that step says.
-- If there's no saved branch and this is the first time this ticket is activated → offer to create a new one: `git checkout --no-track -b <name> <start>`, with `<start>` from `wf-lib.sh base-start` (it fetches, so a stale local base is not used; if it fails, show its message and stop) and `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `set-state branch`.
+- If there's no saved branch and this is the first time this ticket is activated → the same step 3, and when the work stays here, offer to create a new one: `git checkout --no-track -b <name> <start>`, with `<start>` from `wf-lib.sh base-start` (it fetches, so a stale local base is not used; if it fails, show its message and stop) and `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `set-state branch`.
 - If the user prefers to stay on the current branch as-is → continue without forcing anything.
 
 Ask: "Continue from here, switch branches, or reset with `/wf reset`?"
@@ -141,18 +152,12 @@ Then read the `~/.claude/commands/wf-[command].md` file and follow its instructi
 
 When starting a stage for a ticket:
 
-1. Update `.claude/workflow/state.json` (only the active one):
-```json
-{ "activeTicket": "BC-XXXX" }
-```
+1. The pointer, `{ "activeTicket": "BC-XXXX" }`, only where and when step 4 of
+   `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* says: never from a worktree.
 
-2. Update `.claude/workflow/{ticketId}/state.json` (the ticket's state):
-```json
-{
-  "stage": "[current stage]",
-  "completed": ["[stages already completed]"],
-  "started_at": "[ISO timestamp]"
-}
+2. The ticket's state, which lives in the main checkout wherever the session is:
+```bash
+WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh enter-stage <stage>
 ```
 
 ## Step 6 — Post-stage suggestions

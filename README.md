@@ -361,6 +361,8 @@ To start from scratch (deletes the root `state.json`):
 
 **Branch mismatch:** if the current branch doesn't match the active ticket, `/wf` doesn't just warn — it offers to `git checkout` the branch saved from a previous session, or to create a new one (`{ticketId}-{slug}` from the base branch), with confirmation before running anything.
 
+**Ticket in a worktree:** when the ticket's code is in a worktree, or this checkout holds other work and a worktree is created, `/wf`, `/wf-quick` and `/wf-refine` offer two exits: continue in this session, by typing the `/cd <path>` they show, or open another one there. A session that already works on another ticket is not moved. `~/.claude/scripts/wf-sessions.sh on <ticket>` says which other open sessions are on a ticket.
+
 ---
 
 ## Continuous improvement
