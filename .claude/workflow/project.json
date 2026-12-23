@@ -13,6 +13,6 @@
     "deps": "bash tests/test-deps.sh",
     "install": "bash tests/test-install.sh",
     "review": "bash tests/test-review.sh",
-    "clean": "bash tests/test-clean.sh"
+    "clean": "bash tests/test-clean.sh && bash tests/test-clean-remove.sh"
   }
 }

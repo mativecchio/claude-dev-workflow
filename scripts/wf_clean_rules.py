@@ -188,9 +188,26 @@ def classify(f):
     return (DOUBTFUL, doubt) if doubt else (SAFE, [(code, text)])
 
 
+def fate(f, everything=False):
+    """(whether its remote branch goes, whether its local one does) with the worktree. Only a merged
+    ticket's branch, unless the user also gave up the branch (everything). A long-lived one, or one
+    in use in another checkout, never goes."""
+    if not f.get("branch") or f.get("long_lived") or f.get("elsewhere"):
+        return False, False
+    if not everything and not (f["merge"][0] == "merged" and f.get("is_ticket")):
+        return False, False
+    held = f.get("remote_extra") or f.get("targeted_by") or f.get("targets_unknown")
+    return bool(f.get("remote_tip")) and (everything or not held), bool(f.get("tip"))
+
+
+def given_up(f):
+    """What a doubtful row loses with its worktree and is nowhere else: each needs its own yes."""
+    return [h[0] for h in f.get("hidden") or []] + [r[0] for r in f.get("at_risk") or []] + list(f.get("nested") or [])
+
+
 def token(f, cls, reasons):
     """12 digits over what the row was judged on: a different one means it changed since. Codes
     and not texts, so the same answer from git or from the PR gives the same token."""
     seen = [cls, sorted({c for c, _ in reasons}), f.get("branch"), f.get("head"), f.get("tip"), f.get("remote_tip"),
-            f.get("hidden") or [], f.get("at_risk") or [], f.get("nested") or [], sorted(map(str, f.get("targeted_by") or []))]
+            fate(f), f.get("lost"), f.get("hidden") or [], f.get("at_risk") or [], f.get("nested") or [], sorted(map(str, f.get("targeted_by") or []))]
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:12]

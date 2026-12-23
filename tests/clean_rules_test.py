@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from wf_clean_rules import (classify, decide_merge, long_lived, match_pr, merged_by_git, own_commits,  # noqa: E402
+from wf_clean_rules import (classify, decide_merge, fate, long_lived, match_pr, merged_by_git, own_commits,  # noqa: E402
                             python_pattern, ticket_of, token)
 
 MERGED = ("merged", "merged", "merged")
@@ -214,6 +214,34 @@ class Classes(unittest.TestCase):
         self.assertEqual(codes(at_risk=[[".env", 1, 1]], changes=2), ("in-use", ["changes"]))
 
 
+class Fate(unittest.TestCase):
+    """(remote branch, local branch) that go with the worktree."""
+
+    def of(self, everything=False, **facts):
+        return fate(row(**dict({"tip": "t", "remote_tip": "t"}, **facts)), everything)
+
+    def test_a_merged_tickets_branch_goes(self):
+        self.assertEqual(self.of(), (True, True))
+        self.assertEqual(self.of(remote_tip=""), (False, True))
+        self.assertEqual(self.of(remote_tip=None), (False, True))
+        self.assertEqual(self.of(tip=""), (True, False))
+
+    def test_the_rest_stay_unless_the_user_says_so(self):
+        for facts in ({"is_ticket": False}, {"merge": ("no", "not-merged", "x")}, {"merge": ("unknown", "x", "x")},
+                      {"merge": ("not-started", "not-started", "x")}):
+            self.assertEqual(self.of(**facts), (False, False), facts)
+            self.assertEqual(self.of(True, **facts), (True, True), facts)
+
+    def test_what_others_have_on_the_remote_stays(self):
+        for facts in ({"remote_extra": 1}, {"remote_extra": -1}, {"targeted_by": [4]}, {"targets_unknown": True}):
+            self.assertEqual(self.of(**facts), (False, True), facts)
+            self.assertEqual(self.of(True, **facts), (True, True), facts)
+
+    def test_never(self):
+        for facts in ({"long_lived": True}, {"elsewhere": True}, {"branch": ""}):
+            self.assertEqual(self.of(True, **facts), (False, False), facts)
+
+
 class Token(unittest.TestCase):
     def of(self, **facts):
         f = row(head="h", tip="t", remote_tip="r", **facts)
@@ -231,6 +259,7 @@ class Token(unittest.TestCase):
                       dict(nested=["r"], at_risk=[[".env", 1, 2]], hidden=[["f", 1, 1]]),
                       dict(nested=["r"], at_risk=[[".env", 1, 1]], hidden=[["f", 2, 1]])):
             self.assertNotEqual(base, self.of(**other))
+        self.assertNotEqual(self.of(), self.of(targets_unknown=True))  # the remote branch would stay
         moved = row(head="h", tip="t2", remote_tip="r")
         self.assertNotEqual(self.of(), token(moved, *classify(moved)))
 

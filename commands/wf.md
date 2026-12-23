@@ -14,7 +14,12 @@ You are the orchestrator of the development system. Your role is to detect which
 Print whatever it outputs verbatim, before anything else. `/wf` is the system's entry point and
 runs before there is an active ticket, so it cannot get this notice through `context` the way the
 stage commands do. The command is silent when the installation is current and silent on every
-error, so no output means there is nothing to report — never a reason to investigate.
+error, so no output means there is nothing to report — never a reason to investigate. The same goes
+for the line that offers `/wf-clean` when merged worktrees are left:
+
+```bash
+~/.claude/scripts/wf-clean.sh hint
+```
 
 Then the project config:
 
