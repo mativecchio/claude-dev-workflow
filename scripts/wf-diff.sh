@@ -207,7 +207,8 @@ case "$MODE" in
       [ "$skip" -eq 1 ] && { docs=$((docs + add + del)); continue; }
       # A .md is a test for a whole folder name, never for a word in its path:
       # commands/wf-test.md and specs/001-login/spec.md can be the product. A
-      # project with test data under another name lists it in `weight_exclude`.
+      # project with test data under another name lists it in `weight_exclude`,
+      # repeating the defaults it still wants: the key replaces them.
       kind="$path"
       case "/$path" in
         */test/*.md|*/tests/*.md|*/__tests__/*.md|*/spec/*.md|*/testdata/*.md|*/test-data/*.md|*/test_data/*.md|\
