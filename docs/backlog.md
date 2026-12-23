@@ -389,16 +389,15 @@ The last steps of a ticket (`commands/wf-clean.md`, *After a merge*) still ask t
 and `/clear`. No hook output does it. A mod may: the API of 2.1.355 declares `$.command.run`, "as if the person typed
 `/command args`". Not tried.
 
-### WF-40 — A new branch lets `wf-lib.sh set-state` write in another ticket
+### WF-43 — `enter-stage` can still write in another ticket through the pointer
 
-**Status:** ready · **Horizon:** next · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** whether `/wf-retro` from the base branch must name its ticket
 **Area:** ticket resolution · **Opened:** 2026-12-23
 
-On a branch no ticket records yet, `wf-lib.sh set-state branch …` without `WF_TICKET` falls back to `activeTicket`, which
-may be another session's ticket, and overwrites its branch without a word. It happened on 2026-12-23, from the
-worktree of `/wf-clean`, to the ticket of PR #25. Writing through the pointer should refuse, or ask, when that ticket
-records another branch or the worktree is filed under another ticket.
+`set-state` refuses a pointer whose ticket records another branch (WF-40); `enter-stage` has the same fallback and
+still writes. Refusing there too would stop `/wf-retro` run from the base branch after a merge, where the pointer is the
+only source.
 
 ### WF-41 — `tests/test-scripts.sh` depends on how it is run
 
@@ -437,3 +436,4 @@ Log entries and tech debt with no id, and why:
 | WF-32 — Clean up a ticket's worktree and branches after its merge | 2026-12-23 | PRs #26, #29 |
 | WF-28 — Documentation weighed apart from production | 2026-12-23 | PR #25 |
 | WF-33 — `wf-board.sh` finds branches on any remote | 2026-12-23 | PR #28 |
+| WF-40 — `set-state` never writes in another ticket through the pointer | 2026-12-23 | PR #30 |

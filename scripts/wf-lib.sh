@@ -1787,6 +1787,28 @@ wf_state() {
   jq -r "${1:-.} // empty" "$d/state.json" 2>/dev/null
 }
 
+# Refuses a write whose ticket comes only from the activeTicket pointer when the
+# facts say the work is another's: the ticket records another branch, or this
+# worktree is filed under another ticket (.worktrees/<ticket>/). The pointer may
+# be another session's, and the write would land in its ticket without a word.
+wf_pointer_write_check() {  # <key> <json value>
+  local r t cur rec dir filed="" why=""
+  r="$(wf_ticket_resolve)" || return 0     # no ticket: wf_dir fails on its own
+  [ "${r##* }" = pointer ] || return 0
+  t="${r%% *}"
+  cur="$(git branch --show-current 2>/dev/null)"
+  dir="$(dirname "$(wf_repo_root)")"
+  [ "$(basename "$(dirname "$dir")")" = ".worktrees" ] && filed="$(basename "$dir")"
+  [ "$(printf '%s' "$filed" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')" ] && filed=""
+  rec="$(jq -r '.branch // empty' "$(wf_tickets_root)/$t/state.json" 2>/dev/null)"
+  if [ -n "$filed" ]; then why="this worktree is filed under $filed"
+  elif [ -n "$rec" ] && [ "$rec" != "$cur" ]; then why="$t records branch '$rec', not '${cur:-detached HEAD}'"
+  else return 0; fi
+  printf "wf-lib: nothing written: %s is only the activeTicket pointer, and %s.\n   Name the ticket: WF_TICKET=%s wf-lib.sh set-state %s '%s'\n" \
+    "$t" "$why" "${filed:-<ticket>}" "$1" "$2" >&2
+  return 1
+}
+
 # Writes a key, preserving the rest of the file.
 # Usage: wf_set_state approved true   |   wf_set_state branch '"MA-123-fix"'
 wf_set_state() {
@@ -1798,6 +1820,7 @@ wf_set_state() {
     bare="${val%\"}"; bare="${bare#\"}"
     wf_is_stage "$bare" || { wf_reject_stage "$bare"; return 1; }
   fi
+  wf_pointer_write_check "$key" "$val" || return 1
   d="$(wf_dir)" || return 1
   f="$d/state.json"
   [ -f "$f" ] || echo '{}' > "$f"

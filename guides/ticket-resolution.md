@@ -21,8 +21,9 @@ No source → `context` fails and asks for the ticket. Never guess one.
 
 Until a new ticket has its branch, pass it explicitly: `wf-lib.sh context <ticket>`, and prefix
 the later `wf-lib.sh` calls with `WF_TICKET=<ticket>`. Once the branch exists, record it with
-`wf-lib.sh set-state branch '"<branch>"'`; from then on any checkout of that branch resolves the
-ticket on its own.
+`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<branch>"'`; from then on any checkout of that branch
+resolves the ticket on its own. `set-state` refuses to write through the `pointer` when that ticket
+records another branch, or when the worktree is filed under another ticket.
 
 ## Where the work happens
 
