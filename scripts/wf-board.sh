@@ -49,28 +49,42 @@ cfg() {  # <repo> <jq filter>: a key of the repo's config, both levels merged (t
 
 # What git says about one repo's ticket branches, as raw facts; the rule that
 # turns them into "finished" is wf_board_tickets.py's. Per repo: every local and
-# origin branch, listed once; the base's tip (origin's when the local base is
+# remote branch, listed once; the base's tip (the remote's when the local base is
 # behind it: a merge on the host counts before anyone pulls); and the base's
 # first-parent line. Per ticket: one jq read and, when the branch exists, one
 # merge-base and one lookup. Writes one line per ticket to $TMP/tickets.tsv:
 # <state> <repo> <exists> <ancestor> <first_parent>, each fact true, false or
 # null (git could not tell).
-ref_sha() {  # <branch>: its sha from $TMP/refs, local first, else origin's
-  awk -v a="refs/heads/$1" -v b="refs/remotes/origin/$1" \
-    '$1 == a { print $2; f = 1; exit } $1 == b { o = $2 } END { if (!f && o) print o }' "$TMP/refs"
+sha_of() {  # <full ref>: its sha from $TMP/refs; exit 1 when it is not there
+  awk -v r="$1" '$1 == r { print $2; f = 1; exit } END { exit !f }' "$TMP/refs"
+}
+
+# A branch's sha: the local one, else the one on the remote git would pick, else
+# origin's, else any remote's. All of them, because the config can name a remote
+# this repo lacks, and a branch read as gone shows its ticket as Done.
+branch_sha() {  # <repo> <branch>
+  local repo="$1" b="$2" r
+  sha_of "refs/heads/$b" && return 0
+  while IFS= read -r r; do
+    [ -n "$r" ] && sha_of "refs/remotes/$r/$b" && return 0
+  done < <(lib "$repo" remote-of "$b"; printf '\norigin\n'; git -C "$repo" remote 2>/dev/null)
+  return 1
 }
 
 ticket_facts() {  # <repo>
-  local repo="$1" base bsha osha s br sha ex an fp git_ok=1
+  local repo="$1" base bsha="" rsha="" s br sha ex an fp git_ok=1
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || git_ok=""
   : > "$TMP/fp"
   if [ -n "$git_ok" ]; then
-    git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/remotes/origin > "$TMP/refs" 2>/dev/null
-    base="$(lib "$repo" base)"
-    bsha="$(ref_sha "$base")"
-    osha="$(awk -v b="refs/remotes/origin/$base" '$1 == b { print $2; exit }' "$TMP/refs")"
-    if [ -n "$osha" ] && [ "$osha" != "$bsha" ] && git -C "$repo" merge-base --is-ancestor "$bsha" "$osha" 2>/dev/null; then
-      bsha="$osha"
+    git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/remotes > "$TMP/refs" 2>/dev/null
+    while IFS= read -r base; do
+      case "$base" in
+        refs/heads/*) bsha="$(sha_of "$base")" ;;
+        refs/remotes/*) rsha="$(sha_of "$base")" ;;
+      esac
+    done < <(lib "$repo" base-refs 2>/dev/null)
+    if [ -z "$bsha" ] || { [ -n "$rsha" ] && git -C "$repo" merge-base --is-ancestor "$bsha" "$rsha" 2>/dev/null; }; then
+      bsha="$rsha"
     fi
     [ -n "$bsha" ] && git -C "$repo" rev-list --first-parent "$bsha" > "$TMP/fp" 2>/dev/null
   fi
@@ -79,7 +93,7 @@ ticket_facts() {  # <repo>
     br="$(jq -r '.branch // empty | tostring' "$s" 2>/dev/null)"
     ex=null; an=null; fp=null
     if [ -n "$br" ] && [ -n "$git_ok" ]; then
-      sha="$(ref_sha "$br")"
+      sha="$(branch_sha "$repo" "$br")"
       if [ -z "$sha" ]; then ex=false
       else
         ex=true

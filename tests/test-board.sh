@@ -370,6 +370,29 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 chmod 644 "$X/docs/backlog/locked.md"
 
+echo "═══ wf-board: a remote not called origin ═══"
+RU="$SB/up"; RA="$SB/remote-app"; mkdir -p "$RU"; cd "$RU" || exit 1
+g init -q -b main .; echo x > a; g add a; g commit -qm base
+for b in R-1 R-2; do g checkout -qb "feat/$b"; echo "$b" > "$b"; g add "$b"; g commit -qm "$b"; g checkout -q main; done
+g clone -q -o upstream "$RU" "$RA"
+g merge -q --no-ff -m "merge R-2 on the host" feat/R-2
+cd "$RA" && g fetch -q upstream           # the local base is behind upstream's
+g branch -q --track feat/R-2 upstream/feat/R-2   # local too: only the base can say it is merged
+mkdir -p .claude/workflow/R-1 .claude/workflow/R-2 .claude/workflow/R-3
+echo '{ "base_branch": "main" }' > .claude/workflow/config.json
+for b in R-1 R-2 R-3; do echo "{\"stage\":\"implement\",\"branch\":\"feat/$b\"}" > ".claude/workflow/$b/state.json"; done
+cd "$SB" || exit 1
+cols() { jq -c '[.items[] | {key: .id, value: .col}] | sort_by(.key) | map(.value)' "$SB/m.json"; }
+board "$RA" > "$SB/m.json"
+eq  "open only on the remote → In progress; merged there → Done; on no remote → Done" '["doing","done","done"]' "$(cols)"
+g -C "$RA" config checkout.defaultRemote nowhere
+board "$RA" > "$SB/m.json"
+eq  "a checkout.defaultRemote the repo lacks changes nothing" '["doing","done","done"]' "$(cols)"
+g -C "$RA" config --unset checkout.defaultRemote
+g -C "$RA" remote add origin "$SB/never-fetched"
+board "$RA" > "$SB/m.json"
+eq  "a branch only on a second remote exists, beside origin" '["doing","done","done"]' "$(cols)"
+
 echo "═══ wf-board: a workspace that is not a git repo ═══"
 N="$SB/ws4"; mkdir -p "$N/specs/T-9" "$N/.claude/workflow" "$N/repos/api/.claude/workflow"
 echo '{ "specs_root": "specs", "related_projects": [ { "name": "api", "path": "repos/api" } ] }' > "$N/.claude/workflow/config.json"
