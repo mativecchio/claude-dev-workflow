@@ -35,7 +35,7 @@ Follow the full flow below.
 
 If the state's `branch` is empty, ask "Which branch are you working on?" and save it:
 ```bash
-~/.claude/scripts/wf-lib.sh set-state branch '"[name]"'
+WF_TICKET=<ticket> ~/.claude/scripts/wf-lib.sh set-state branch '"[name]"'
 ```
 
 When a command prints a `📌 Move <ticket> to "<status>"` line, move the ticket in the tracker at

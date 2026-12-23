@@ -737,6 +737,28 @@ eq  "a branch without a key falls back to the pointer" "MA-800" "$(bash "$S/wf-l
 eq  "flagged as the pointer" "pointer" "$(bash "$S/wf-lib.sh" ticket-source)"
 has "context warns when the ticket is only the pointer" "comes from the activeTicket pointer" "$(bash "$S/wf-lib.sh" context 2>&1)"
 
+# set-state through the pointer: never into a ticket whose work is elsewhere.
+bash "$S/wf-lib.sh" set-state notes '"n"'
+eq  "set-state writes through the pointer when the ticket records no branch" "n" "$(jq -r .notes .claude/workflow/MA-800/state.json)"
+echo '{"branch":"feat/other-session"}' > .claude/workflow/MA-800/state.json
+OUT="$(bash "$S/wf-lib.sh" set-state branch '"release/1.3.1"' 2>&1)"; RC=$?
+eq  "set-state refuses a pointer ticket that records another branch" "1" "$RC"
+eq  "and leaves its branch alone" "feat/other-session" "$(jq -r .branch .claude/workflow/MA-800/state.json)"
+has "and shows how to name the ticket" "WF_TICKET=<ticket> wf-lib.sh set-state branch '\"release/1.3.1\"'" "$OUT"
+WF_TICKET=MA-800 bash "$S/wf-lib.sh" set-state notes '"named"'
+eq  "naming the ticket writes" "named" "$(jq -r .notes .claude/workflow/MA-800/state.json)"
+rm -r .claude/workflow/MA-800
+git worktree add -q -b fix/filed "$TRP/.worktrees/ma-77/repo"
+OUT="$(cd "$TRP/.worktrees/ma-77/repo" && bash "$S/wf-lib.sh" set-state branch '"fix/filed"' 2>&1)"; RC=$?
+eq  "set-state refuses from a worktree filed under another ticket" "1" "$RC"
+has "and names that ticket" "WF_TICKET=ma-77 wf-lib.sh set-state" "$OUT"
+if [ -e .claude/workflow/MA-800 ]; then bad "and creates no folder for the pointer's ticket" "none" "MA-800"; else ok "and creates no folder for the pointer's ticket"; fi
+echo '{"activeTicket":"MA-77"}' > .claude/workflow/state.json
+(cd "$TRP/.worktrees/ma-77/repo" && bash "$S/wf-lib.sh" set-state notes '"own"')
+eq  "a worktree filed under the pointer's ticket writes, whatever the case" "own" "$(jq -r .notes .claude/workflow/MA-77/state.json)"
+rm -r .claude/workflow/MA-77; echo '{"activeTicket":"MA-800"}' > .claude/workflow/state.json
+git worktree remove --force "$TRP/.worktrees/ma-77/repo"; git branch -qD fix/filed; rm -r "$TRP/.worktrees"
+
 mkdir -p .claude/workflow/QUICK-20261123-copy
 echo '{"branch":"release/1.3.1"}' > .claude/workflow/QUICK-20261123-copy/state.json
 eq  "a ticket that records the branch wins" "QUICK-20261123-copy" "$(bash "$S/wf-lib.sh" ticket)"
