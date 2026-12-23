@@ -267,6 +267,36 @@ EOF
 has "one found open that ends before the check is still named" "HUNG-2: opened, but" "$R"
 eq  "and the rest are opened" "1/3" "$RC/$(wc -l < "$SB/opened" | tr -d ' ')"
 
+echo "═══ on ═══"
+# The sessions of whoever runs the suite are real processes: ps must not show them.
+mkdir -p "$SB/bin"; printf '#!/bin/bash\n/bin/ps "$@" | grep -v -- "--resume"\nexit 0\n' > "$SB/bin/ps"; chmod +x "$SB/bin/ps"
+rm -f "$HOME"/.claude/sessions/*.json; mkdir -p "$HOME/.claude/workflow/session-tickets" "$SB/wt/sub" "$SB/wt-2"
+open_as() {  # <id> <name> <folder> [pid]
+  printf '{"pid": %s, "sessionId": "%s", "name": "%s", "cwd": "%s"}' "${4:-$STARTED}" "$1" "$2" "$3" > "$HOME/.claude/sessions/s-$1.json"; }
+tied() { printf '%s' "$2" > "$HOME/.claude/workflow/session-tickets/$1.json"; }
+on() { OUT="$(PATH="$SB/bin:$PATH" WF_SESSION_ID=me bash "$S" on "$@" 2>"$SB/err")"; RC=$?; }
+on MA-50 "$SB/wt"; eq "on: nobody" "1/" "$RC/$OUT"
+open_as a "Copy fix" "$SB/alpha"; tied a '{"ticket":"MA-50"}'
+on MA-50; eq "on: a session tied to the ticket is named" "0/Copy fix" "$RC/$OUT"
+on ma-50; eq "on: in any case" "0/Copy fix" "$RC/$OUT"
+tied a '{"ticket":"MA-12","also":["MA-50"]}'
+on MA-50; eq "on: one only allowed on it is not" "1/" "$RC/$OUT"
+open_as b "In it" "$SB/wt/sub"; open_as c "Beside" "$SB/wt-2"
+on MA-50 "$SB/wt"; eq "on: one standing in the worktree is, and not in a folder that starts alike" "0/In it" "$RC/$OUT"
+printf 'broken{' > "$HOME/.claude/sessions/$STARTED.json"
+on MA-50 "$SB/wt"; eq "on: named even with a doubt" "0/In it" "$RC/$OUT"
+has "on: and the doubt is said" "cannot read the session file" "$(cat "$SB/err")"
+rm "$HOME/.claude/sessions/s-b.json"
+on MA-50 "$SB/wt"; eq "on: nobody found, but it cannot tell" "2/" "$RC/$OUT"
+rm "$HOME/.claude/sessions/$STARTED.json"; open_as me "Me" "$SB/wt"; tied me '{"ticket":"MA-50"}'
+on MA-50 "$SB/wt"; eq "on: the session that asks is left out" "1/" "$RC/$OUT"
+sleep 0 & GONE=$!; wait "$GONE"; open_as d "Closed" "$SB/wt" "$GONE"
+on MA-50 "$SB/wt"; eq "on: a closed one is left out" "1/" "$RC/$OUT"
+on; eq "on: no ticket is a usage error" "2" "$RC"
+mv "$HOME/.claude/sessions" "$SB/no-sessions"
+on MA-50; eq "on: without the sessions folder it cannot tell" "2/" "$RC/$OUT"
+mv "$SB/no-sessions" "$HOME/.claude/sessions"
+
 echo "═══════════════════════════"
 echo "  ✅ $PASS   ❌ $FAIL"
 kill "$STARTED"; wait "$STARTED" 2>/dev/null; cd /; rm -rf "$SB"

@@ -194,6 +194,33 @@ git -C "$SB/app" worktree remove --force "$SB/.worktrees/ma-77/app"
 rm -f "$WF_HOME/config.json" "$SB/app/.claude/workflow/project.json"
 mv "$SB/app/.claude/workflow/config.json.off" "$SB/app/.claude/workflow/config.json"
 
+# A session that moved to its ticket's worktree with /cd and was tied with bind.
+Q="$SB/.worktrees/QUICK-20261207-copy-fix/app"
+WF_SESSION_ID=m1 bash "$S" bind QUICK-20261207-copy-fix >/dev/null
+eq  "moved and tied: an edit in its worktree is silent" "" "$(edit m1 "$Q" "$Q/a.ts")"
+eq  "moved and tied: and a commit" "" "$(bashc m1 "$Q" "git commit -m x")"
+has "moved and tied: another ticket's checkout still asks" "ask" "$(edit m1 "$Q" "$SB/.worktrees/MA-40/app/a.ts")"
+# The main checkout is on MA-12's branch; every ticket's folder is in it.
+git -C "$SB/app" checkout -q -b MA-12-main
+TR="$SB/app/.claude/workflow"; mkdir -p "$TR/MA-50"
+WF_SESSION_ID=m2 bash "$S" bind MA-50 >/dev/null
+eq  "a ticket's folder: writing in it is silent" "" "$(edit m2 "$SB/app" "$TR/MA-50/plan.md")"
+eq  "also from a worktree"                      "" "$(edit m2 "$Q" "$TR/MA-50/plan.md")"
+eq  "also when the folder does not exist yet"   "" "$(edit m2 "$Q" "$TR/MA-51/notes/plan.md")"
+edit m3 "$Q" "$TR/MA-50/plan.md" >/dev/null
+eq  "and does not tie an untied session"        "none" "$(jq -r '.ticket // "none"' "$WF_HOME/session-tickets/m3.json" 2>/dev/null || echo none)"
+has "a file shared by the tickets still asks"   "ask" "$(edit m2 "$Q" "$TR/project.json")"
+has "code in the main checkout still asks"      "ask" "$(edit m2 "$Q" "$SB/app/a.ts")"
+has "so does a path that leaves the folder"     "ask" "$(edit m2 "$Q" "$TR/MA-50/../../../a.ts")"
+has "or leaves one that does not exist"         "ask" "$(edit m2 "$Q" "$TR/MA-52/../../../a.ts")"
+ln -s "$SB/app" "$TR/MA-50/out"
+has "or through a link"                         "ask" "$(edit m2 "$Q" "$TR/MA-50/out/a.ts")"
+bashc m4 "$SB/app" "mkdir -p x" >/dev/null
+eq  "a change in Bash there ties to that branch's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/session-tickets/m4.json")"
+WF_SESSION_ID=m4 bash "$S" bind QUICK-20261207-copy-fix >/dev/null
+eq  "and bind replaces it" "" "$(edit m4 "$Q" "$Q/a.ts")"
+git -C "$SB/app" checkout -q develop; rm -rf "$TR/MA-50"
+
 echo "═══ session title ═══"
 prompt() { printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"hi"}' "$1" "$SB" | hook; }
 eq  "names the session after its ticket" "MA-12" "$(prompt g1 | jq -r .hookSpecificOutput.sessionTitle)"
