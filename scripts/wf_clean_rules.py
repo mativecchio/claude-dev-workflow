@@ -46,12 +46,16 @@ def merged_by_git(in_base, in_local, own):
     return ("merged", "merged", "merged") if own else ("not-started", "not-started", "not started: no commits of its own")
 
 
+def not_strangers(prs, tip):
+    """Without a fork's PRs, whose branch may just share the name, unless at this very commit."""
+    return [p for p in prs if not p["fork"] or p["head"] == tip]
+
+
 def match_pr(prs, tip, base, reached, anc, parent, count):
     """What the branch's PRs say -> ((state, code, text) or None to ask git, the PR that confirms,
     a note for when git does not confirm either). An open PR wins whatever its target; a merged
-    one counts only when it reached the base; a closed one says no unless git knows better. A
-    fork's counts only at this very commit: its branch may just share the name."""
-    prs = [p for p in prs if not p["fork"] or p["head"] == tip]
+    one counts only when it reached the base; a closed one says no unless git knows better."""
+    prs = not_strangers(prs, tip)
     for p in prs:
         if p["state"] == "open":
             return ("no", "pr-open", "PR #%s is open" % p["number"]), None, None

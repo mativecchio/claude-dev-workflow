@@ -218,7 +218,8 @@ class Look:
         if follows != theirs and not stays(follows):  # maybe pushed under that name: doubts, never proof
             names.append(follows)
             f["remote_extra"] = f["remote_extra"] or self.extra(f["remote"], follows, tip, hit)
-            active = [p["number"] for p in self.ask_host(host.prs_of, follows, self.owners) or [] if p["state"] == "open"]
+            prs = self.ask_host(host.prs_of, follows, self.owners) or []
+            active = [p["number"] for p in rules.not_strangers(prs, tip) if p["state"] == "open"]
             if active and f["merge"][0] == "merged":
                 f["merge"] = ("no", "pr-open", "PR #%s is open, from %s" % (active[0], follows))
         if f["merge"][0] == "merged":
