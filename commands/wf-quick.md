@@ -9,8 +9,8 @@ exists to settle decisions before code; a small fix has almost none to settle, a
 whole cycle for it costs more than the fix. What it must not lose is the record: what was wrong,
 why, what changed, and how it was verified. That record is `quick.md`.
 
-The track is only for changes that really are small. Its limits are checked twice — before the
-code (triage) and after it (measured size) — and crossing them sends the change to the full flow
+The track is only for changes that really are small. Its limits are checked before the code
+(triage), after it and at the close (measured size), and crossing them sends the change to the full flow
 with `quick.md` as its starting point, never quietly keeps it here.
 
 ## Step 0 — Ticket and context

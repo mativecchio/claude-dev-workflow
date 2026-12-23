@@ -176,13 +176,40 @@ for m in --weight --size --quick; do
   eq "$m counts docs apart" "$(w "$D0" weight_prod) 546" "$(w "$D1" weight_prod) $(w "$D1" weight_docs)"
 done
 bash "$S/wf-diff.sh" --size >/dev/null 2>&1; eq "docs do not cross the limit" "0" "$?"
+eq "docs are not production files" "$(w "$D0" files_prod)" "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" files_prod)"
+jq '.quick={"max_prod_files":10}' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+bash "$S/wf-diff.sh" --quick >/dev/null 2>&1; eq "docs do not leave the quick track" "0" "$?"
+jq 'del(.quick)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+seq 1 9 > docs/guía.md; seq 1 30 > docs/app.js
+D1="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
+eq "a name with an accent is still docs" "555" "$(w "$D1" weight_docs)"
+eq "code under docs/ is production" "$(( $(w "$D0" weight_prod) + 30 ))" "$(w "$D1" weight_prod)"
+rm -f docs/guía.md docs/app.js
 jq '.weight_docs=["docs/*"]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 D1="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
 eq "weight_docs replaces the default" "500" "$(w "$D1" weight_docs)"
 eq "a product .md named test is production" "$(( $(w "$D0" weight_prod) + 40 ))" "$(w "$D1" weight_prod)"
 eq "a product .md counts as a file" "$(( $(w "$D0" files_prod) + 1 ))" "$(w "$D1" files_prod)"
 eq "a .md in a fixtures folder is a test" "$(( $(w "$D0" weight_tests) + 6 ))" "$(w "$D1" weight_tests)"
+mkdir -p src/__fixtures__; seq 1 8 > src/__fixtures__/c.md
+eq "a .md in __fixtures__ is a test" "$(( $(w "$D1" weight_tests) + 8 ))" \
+   "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_tests)"
+rm -rf src/__fixtures__
+jq '.weight_docs=[]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq "weight_docs [] means nothing is docs" "0" "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_docs)"
 jq 'del(.weight_docs)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+# A rename is weighed by its new path: only the edited lines, in the new class.
+RN="$(mktemp -d)"; ( cd "$RN"; git init -q -b main; git config user.email t@t; git config user.name t
+  mkdir commands guides; seq 1 200 > commands/wf-a.md; seq 1 200 > guides/old.md
+  git add -A; git commit -qm base; git checkout -qb x
+  git mv commands/wf-a.md commands/wf-test.md; git mv guides/old.md guides/new.md
+  seq 1 5 >> commands/wf-test.md; seq 1 7 >> guides/new.md; git add -A; git commit -qm rename )
+D1="$(cd "$RN" && bash "$S/wf-diff.sh" --weight 2>/dev/null)"
+eq "a renamed document is docs" "0 0 12" "$(w "$D1" weight_prod) $(w "$D1" weight_tests) $(w "$D1" weight_docs)"
+mkdir -p "$RN/.claude/workflow"; echo '{"weight_docs":["guides/*"]}' > "$RN/.claude/workflow/config.json"
+D1="$(cd "$RN" && bash "$S/wf-diff.sh" --weight 2>/dev/null)"
+eq "a renamed product .md is production" "5 0 7" "$(w "$D1" weight_prod) $(w "$D1" weight_tests) $(w "$D1" weight_docs)"
+rm -rf "$RN"
 rm -rf docs/guide.txt commands/wf-test.md tests/fixtures/case.md; rmdir docs commands tests/fixtures tests 2>/dev/null
 
 echo "═══ wf-checks ═══"

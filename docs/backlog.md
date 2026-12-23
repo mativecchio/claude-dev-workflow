@@ -440,4 +440,4 @@ Log entries and tech debt with no id, and why:
 | WF-19 — Base branch on any remote, and a stale local base | 2026-12-22 | PR #21 |
 | WF-30 — `wf-sessions` in iTerm2 | 2026-12-22 | PR #22 |
 | WF-34 — A final step that updates the documentation when the change needs it | 2026-12-22 | PR #24 |
-| WF-28 — Documentation weighed apart from production | 2026-12-23 | QUICK-20261223-quick-size-without-docs |
+| WF-28 — Documentation weighed apart from production | 2026-12-23 | PR #25 |
