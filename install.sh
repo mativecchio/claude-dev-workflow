@@ -425,7 +425,7 @@ Slash commands are available for the full development cycle. Use them whenever t
 | `/wf-board` | Read-only task board of the project (backlogs + wf tickets) as a page; reprioritise by asking to edit the backlog |
 | `/wf-deps` | Read-only dependency audit of one or more projects: what can be updated now, with care, or not yet and why, vulnerabilities, and whether the tests would notice |
 | `/wf-sessions` | Claude Code sessions by project; reopens the ones closed together (a reboot), in iTerm2 (a window per project) or Terminal |
-| `/wf-clean` | Lists the worktrees tickets left behind: merged with nothing pending, to look at and why, or in use |
+| `/wf-clean` | Cleans up the worktrees tickets left behind, and their branches: merged with nothing pending, to look at and why, or in use; removes only with the user's yes |
 | `/wf-ready` | Take a ticket's MRs out of draft and announce them in the team's chat |
 | `/wf-test-env` | Test a change running in an environment like a QA (plan, data with a way back, browser, report by severity), or validate it in production |
 | `/wf-demo` | Live demo of a change, step by step, narrated like test-in-env's --explain --step; optional voice into a call (--voice) and spoken commands (--listen) |
@@ -512,6 +512,10 @@ After fixing findings of `/code-review`, `/wf-mr-review` or `/wf-validate` on th
 review the fixes without being asked: follow `~/.claude/workflow/guides/review-rounds.md` from
 before the first fix. It commits each round by itself and asks once, at the end, before any push or
 merge. `~/.claude/scripts/wf-review.sh next` says where an open cycle was left.
+
+### After merging a ticket's PR
+Whenever you merge one, asked in chat or by a command, offer to clean up its worktree and branches:
+*After a merge* in `~/.claude/commands/wf-clean.md`. Never remove them without the user's yes.
 
 ### One session per ticket
 Each Claude Code session works on one ticket. `wf-session-guard.sh` ties the session to the

@@ -109,7 +109,9 @@ def tickets_bound(sid):
 
 def open_folders():
     """([(folder, session name, its tickets)] of the sessions open now, why it could not be told or "").
-    Unlike running(), a doubt counts as open: whoever asks is about to delete the folder."""
+    Unlike running(), a doubt counts as open: whoever asks is about to delete the folder. The session
+    that asks counts by its folder alone: it cleans up its own ticket after leaving the worktree."""
+    me = os.environ.get("WF_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID")
     folder, found, doubt = CLAUDE / "sessions", [], ""
     if not folder.is_dir():
         return [], "no ~/.claude/sessions"
@@ -136,7 +138,8 @@ def open_folders():
         if pid not in procs or (len(start) == 5 and start != procs[pid]):
             continue
         if isinstance(d.get("cwd"), str) and d["cwd"]:
-            found.append((d["cwd"], str(d.get("name") or d.get("sessionId") or pid), tickets_bound(d.get("sessionId"))))
+            found.append((d["cwd"], str(d.get("name") or d.get("sessionId") or pid),
+                          set() if me and d.get("sessionId") == me else tickets_bound(d.get("sessionId"))))
         else:
             doubt = f"the session file {f.name} names no folder"
     for sid, started in resumed().items():

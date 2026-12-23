@@ -200,6 +200,7 @@ echo "═══ one ticket, other answers ═══"
 one() { bash "$C" --json "$1" | jq -r '[.rows[] | .id + " " + .class] | join(",")'; }
 eq "one ticket, whatever the case" "MA-1/repo safe" "$(one ma-1)"
 eq "from inside a worktree, that one is in use" "MA-1/repo in-use" "$(cd "$W/MA-1/repo" && one MA-1)"
+has "a folder that is gone is said" "feat/MA-27, its folder is gone: merged" "$(bash "$C" MA-27)"
 has "nothing to show" "No worktrees to clean." "$(bash "$C" MA-999)"
 echo 'echo "{\"error\": \"x\"}"; exit 0' > "$SB/gh-fails"; : > "$SB/gh-calls"
 OUT="$(bash "$C" MA-1)"; has "an answer in another shape falls back to git" "decided from git only" "$OUT"
@@ -207,6 +208,10 @@ eq "and is asked once" "1" "$(wc -l < "$SB/gh-calls" | tr -d ' ')"; rm "$SB/gh-f
 mv "$SB/remote" "$SB/away"; OUT="$(bash "$C" MA-1)"; mv "$SB/away" "$SB/remote"
 has "a remote that does not answer is said" "the base may be stale" "$OUT"
 has "and the row is not given as clean" "origin did not answer: it may have" "$OUT"
+printf '#!/bin/bash\ncase "$*" in *ls-remote*|*fetch*) sleep 60 ;; esac\nexec %s "$@"\n' "$(command -v git)" > "$SB/bin/git"; chmod +x "$SB/bin/git"
+: > "$SB/gh-calls"; T0=$SECONDS; OUT="$(bash "$C" MA-1)"; T1=$((SECONDS - T0)); rm "$SB/bin/git"; hash -r
+eq "a server that hangs is waited for once" "yes" "$([ "$T1" -lt 20 ] && echo yes || echo "$T1 s")"
+eq "and its host is not asked either" "0 1" "$(wc -l < "$SB/gh-calls" | tr -d ' ') $(printf '%s' "$OUT" | grep -c 'decided from git only')"
 printf '#!/bin/bash\ncase "$*" in *branch.feat/MA-1.merge*) sleep 30 ;; esac\nexec %s "$@"\n' "$(command -v git)" > "$SB/bin/git"; chmod +x "$SB/bin/git"
 OUT="$(bash "$C" --json MA-1 | jq -r '.rows[].class')"; rm "$SB/bin/git"; hash -r
 eq "a git call that hangs leaves that row to look at" "doubtful" "$OUT"
@@ -223,6 +228,10 @@ except g.Failed: print("stopped" if time.time() - t < 5 else "late")' "$REPO/scr
 eq "the CLI comes from the host, not from the owner" "gh gh glab glab  gh" "$(python3 -I -B -c '
 import sys; sys.path.insert(0, sys.argv[1]); from wf_clean_host import tool_for as t
 print(t("https://github.com/o/r.git"), t("git@github-work:o/r"), t("git@gitlab.x.com:github/r.git"), t("https://u:p@gitlab.com/o/r"), t("/srv/github/r"), t("x", "github"))' "$REPO/scripts")"
+printf '#!/bin/bash\n[ "$*" != "config get api_host --host git.own.com" ] || echo git.own.com\n' > "$SB/bin/glab"; chmod +x "$SB/bin/glab"
+eq "a GitLab with another name, when glab knows it" "glab  " "$(python3 -I -B -c '
+import sys; sys.path.insert(0, sys.argv[1]); from wf_clean_host import tool_for as t
+print(t("https://me@git.own.com/o/r"), t("https://git.other.com/o/r"), t("/srv/r"))' "$REPO/scripts")"
 eq "glab in the same shape; an open one from a fork may be the user's" "3 merged h main m False|4 open h x  False" "$(python3 -I -B -c '
 import sys; sys.path.insert(0, sys.argv[1]); import wf_clean_host as h
 print("|".join("%s %s %s %s %s %s" % (p["number"], p["state"], p["head"], p["target"], p["merge"], p["fork"]) for p in h._shaped("glab", [

@@ -15,12 +15,23 @@ class NoLogin(Failed):
 
 
 def tool_for(url, configured=""):
-    """The CLI of a remote's host, or "" when its name does not say which it is."""
+    """The CLI of a remote's host, or "" when neither its name nor glab's own config says which it is."""
     for kind, tool in (("github", "gh"), ("gitlab", "glab")):
         if configured == kind:
             return tool
     host = re.split("[/:]", re.sub(r"^([a-z+]+://)?([^/@]*@)?", "", url))[0].lower()
-    return "gh" if "github" in host else "glab" if "gitlab" in host else ""
+    if "github" in host:
+        return "gh"
+    return "glab" if "gitlab" in host or host and _glab_knows(host) else ""
+
+
+def _glab_knows(host):
+    """A self-hosted GitLab seldom has it in its name, but glab was set up for it. No network."""
+    try:
+        code, out, _ = run(["glab", "config", "get", "api_host", "--host", host], timeout=5)
+    except Failed:
+        return False
+    return code == 0 and bool(out.strip())
 
 
 def _ask(cmd, cwd):
