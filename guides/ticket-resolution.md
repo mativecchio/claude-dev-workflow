@@ -65,6 +65,8 @@ ticket on its own.
   command that completes it), 1 refused. The setup state lives in the worktree's git dir
   (`wf-setup`), so `wf-lib.sh worktree` can say "install pending" or "install running". Config,
   base and state are always the main checkout's.
+- `/wf-clean [ticket]` (`wf-clean.sh`) lists the worktrees tickets left behind and says which are merged with
+  nothing pending, which need a look and why, and which are in use.
 
 ### Where a ticket's work goes
 

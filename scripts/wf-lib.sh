@@ -363,6 +363,10 @@ _wf_not_base() {  # <base>
   return "$found"
 }
 
+# The refs of the base, one per line: what _wf_not_base leaves out. The remote's,
+# when there is one, is the only one that proves a merge others can see.
+wf_base_refs() { _wf_not_base "$(wf_base)" | sed 's/^^//'; }
+
 # git on the network without ever waiting on a prompt: a Bash call that asks
 # for a password just hangs.
 _wf_git_net() {
@@ -2051,7 +2055,8 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   # they read without the choice).
   case "${1:-}" in
     ''|config-main|project-files|project-root|version-notice|resolve-path|branch-name|\
-    ticket|ticket-source|tickets-root|main-root) ;;   # hooks call these on every tool use
+    ticket|ticket-source|tickets-root|main-root|\
+    remote-of|install-running) ;;   # hooks call these on every tool use; the last two read no config
     context) _wf_project_sources 2>/dev/null || true ;;   # the choice waits for the ticket
     *) wf_config_prime ;;
   esac
@@ -2074,6 +2079,9 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     dir)         wf_dir ;;
     base)        wf_base ;;
     base-start)  wf_base_start ;;
+    base-refs)   wf_base_refs ;;
+    remote-of)   _wf_remote "${2:-}" ;;
+    install-running) _wf_install_running "${2:-.}" ;;
     language)    wf_language ;;
     model)       wf_model "$2" ;;
     implement-advice) wf_implement_advice ;;
@@ -2160,7 +2168,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       fi
       ;;
     *)
-      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|base-start|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
+      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|base-start|base-refs|remote-of [branch]|install-running [worktree]|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
       exit 1 ;;
   esac
 fi
