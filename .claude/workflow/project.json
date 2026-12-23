@@ -3,6 +3,7 @@
   "language": "es",
   "tracker": { "kind": "none" },
   "backlog": { "files": ["docs/backlog.md"] },
+  "weight_docs": ["README.md", "CHANGELOG.md", "docs/*"],
   "checks": {
     "scripts": "bash tests/test-scripts.sh",
     "board": "bash tests/test-board.sh",
@@ -11,6 +12,7 @@
     "events": "bash tests/test-events.sh",
     "deps": "bash tests/test-deps.sh",
     "install": "bash tests/test-install.sh",
-    "review": "bash tests/test-review.sh"
+    "review": "bash tests/test-review.sh",
+    "clean": "bash tests/test-clean.sh && bash tests/test-clean-remove.sh"
   }
 }

@@ -241,16 +241,6 @@ them `wf-session.sh`, `wf-daily.sh`, `wf-resources.sh`, `wf-session-guard.sh`, `
 The README's *Repo structure* leaves out `guides/`, the team agents, several hooks and `wf-session`,
 `wf-daily` and `wf-voice`, and the README never mentions the `mr_size` config key.
 
-### WF-33 — `wf-board.sh` finds branches only on `origin`
-
-**Status:** ready · **Horizon:** later · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
-**Area:** git · **Opened:** 2026-12-22
-
-`ref_sha` and `ticket_facts` read `refs/remotes/origin` only, so in a repo whose remote has another
-name the board cannot see merged or remote ticket branches. Use `_wf_remote`, as `wf-diff.sh` does
-since WF-19.
-
 ### WF-36 — `base_branch` written as `<remote>/<name>`
 
 **Status:** to decide · **Horizon:** later · **Lane:** foundation
@@ -328,23 +318,16 @@ checked but never installed.
 
 The `project-manager` agent parses backlogs on its own; it could read `wf-board.sh --json`.
 
-### WF-28 — `wf-diff.sh --quick` counts documentation as production
+### WF-39 — Remember the size the user already accepted
 
-**Status:** to decide · **Horizon:** next · **Lane:** foundation
-**Depends on:** — · **Needs you:** whether docs count, and which files are docs in this repo
-**Area:** diff · **Opened:** 2026-12-17
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** how much a change may grow over an accepted size before asking again
+**Area:** diff · **Opened:** 2026-12-23
 
-A docs-only change (WF-1: a README section, this file, `.gitignore`; no code) measured
-weight_prod=361 and escalated the quick track; the user kept it on quick by override. With this
-measure any documentation change of some size leaves the quick track. Count docs apart, like tests;
-in this repo `commands/`, `guides/` and `agents/` are the product, so they would still count.
-
-Since WF-34 any quick change may update documents, after the only measure (`/wf-quick` Step 4), so a
-small one can end over the limit with no notice, and `/wf-mr-review` and `guides/review-rounds.md`
-then stop on the exit 3. A rule in prose was tried in WF-34 and removed: four review rounds kept
-finding cases. What they left: count docs apart in the script; measure again after the docs and the
-fixes; an accepted size needs its code numbers recorded, and room for small growth. Also, `*test*`
-takes `commands/wf-test.md` for a test.
+Left from WF-28. When the user keeps a change over the quick limit, only prose in `quick.md` says so:
+`/wf-quick`'s second measure, `/wf-mr-review` and `guides/review-rounds.md` see the exit 3 again. Record
+the accepted numbers and let the script compare against them, with room for small growth. A rule in
+prose was tried in WF-34 and removed after four review rounds.
 
 ### WF-38 — `wf-sessions restore` names each iTerm2 window after its project
 
@@ -396,31 +379,35 @@ halfway (uncommitted changes, background tasks that died, the ticket's stage and
 briefly and wait for the user before changing anything. By default, every reopened session would start
 working at once, using tokens and CPU; opt-in looks safer.
 
-### WF-32 — Clean up a ticket's worktree and branches after its merge
+### WF-42 — Type `/cd` and `/clear` for the user after a merge
 
-**Status:** ready · **Horizon:** next · **Lane:** product
-**Depends on:** — · **Needs you:** whether the proposed horizon is right
-**Area:** worktrees · **Opened:** 2026-12-22
+**Status:** to decide · **Horizon:** later · **Lane:** product
+**Depends on:** — · **Needs you:** whether to turn mods on
+**Area:** worktrees · **Opened:** 2026-12-23
 
-`worktree-new` creates worktrees and no command removes them. On 2026-12-22, 7 of 10 were clean with
-their HEAD already in `origin/main`. After a merge, offer to remove the worktree and the local and
-remote branch, only with the user's yes; and a listing mode for the ones already piled up.
+The last steps of a ticket (`commands/wf-clean.md`, *After a merge*) still ask the user to type `/cd <main checkout>`
+and `/clear`. No hook output does it. A mod may: the API of 2.1.355 declares `$.command.run`, "as if the person typed
+`/command args`". Not tried.
 
-- "HEAD is in main" is not enough: a worktree with no commits yet passes it too, and one of those held
-  3 uncommitted changes. Never remove one with uncommitted or untracked files, and tell a merged branch
-  from one not started.
-- Never remove a worktree an open session is in. Closed sessions launched from it are resumed from that
-  folder: warn that they may not resume once it is gone.
-- The last step of a ticket, automated as far as it goes. Done by hand on 2026-12-22, closing
-  QUICK-20261222-restore-sessions, in the same tab: `/cd <main checkout>`, remove the worktree and the
-  branches, `/clear`, `/wf <next item>`. Only the removal can be Claude's today: the session stands in the
-  folder to delete, `EnterWorktree` refuses the main checkout, and `/cd` and `/clear` are typed by the
-  user. To find out: whether a hook or a mod can do either. Rule: Claude does every step it
-  can; for one it cannot, it sends the user that exact instruction, one at a time and at its moment, and
-  goes on by itself once it is done.
-- Before the `/clear`, what the next session must know goes to the backlog or to memory, so that
-  `/wf <next item>` is enough. A prompt to paste was tried first and was uncomfortable.
-- After the `/clear` the tab may keep the old ticket's name: QUICK-20261222-title-after-clear.
+### WF-40 — A new branch lets `wf-lib.sh set-state` write in another ticket
+
+**Status:** ready · **Horizon:** next · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** ticket resolution · **Opened:** 2026-12-23
+
+On a branch no ticket records yet, `wf-lib.sh set-state branch …` without `WF_TICKET` falls back to `activeTicket`, which
+may be another session's ticket, and overwrites its branch without a word. It happened on 2026-12-23, from the
+worktree of `/wf-clean`, to the ticket of PR #25. Writing through the pointer should refuse, or ask, when that ticket
+records another branch or the worktree is filed under another ticket.
+
+### WF-41 — `tests/test-scripts.sh` depends on how it is run
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** tests · **Opened:** 2026-12-23
+
+Two runs at once collide on a `sibling` folder next to the temporary one, and its trap case fails when it is started in
+the background, where INT is ignored.
 
 ## Dropped
 
@@ -447,3 +434,6 @@ Log entries and tech debt with no id, and why:
 | WF-19 — Base branch on any remote, and a stale local base | 2026-12-22 | PR #21 |
 | WF-30 — `wf-sessions` in iTerm2 | 2026-12-22 | PR #22 |
 | WF-34 — A final step that updates the documentation when the change needs it | 2026-12-22 | PR #24 |
+| WF-32 — Clean up a ticket's worktree and branches after its merge | 2026-12-23 | PRs #26, #29 |
+| WF-28 — Documentation weighed apart from production | 2026-12-23 | PR #25 |
+| WF-33 — `wf-board.sh` finds branches on any remote | 2026-12-23 | PR #28 |

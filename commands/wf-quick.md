@@ -9,8 +9,8 @@ exists to settle decisions before code; a small fix has almost none to settle, a
 whole cycle for it costs more than the fix. What it must not lose is the record: what was wrong,
 why, what changed, and how it was verified. That record is `quick.md`.
 
-The track is only for changes that really are small. Its limits are checked twice — before the
-code (triage) and after it (measured size) — and crossing them sends the change to the full flow
+The track is only for changes that really are small. Its limits are checked before the code
+(triage), after it and at the close (measured size), and crossing them sends the change to the full flow
 with `quick.md` as its starting point, never quietly keeps it here.
 
 ## Step 0 — Ticket and context
@@ -66,7 +66,7 @@ Answer the three criteria with evidence from Step 1. **All three** must hold for
 | # | Criterion | Holds when |
 |---|---|---|
 | 1 | **No risk surface** | The change touches none of: a new screen or flow, navigation, an API or event contract with another system, the shape of shared state (store, database schema, persisted data), a new dependency, authentication/authorization, payments, personal data, real-time events, concurrency: how a lock works or where it is taken, or a new or changed write to state that several writers can write with no defined order — several processes or sessions, or async effects of one app on the same storage (a change that only reads that state does not count). |
-| 2 | **Small** | Estimated at or under the quick limit: `quick.max_prod_lines` production lines and `quick.max_prod_files` production files from the project config (100 and 3 by default). Tests, fixtures and translations do not count. |
+| 2 | **Small** | Estimated at or under the quick limit: `quick.max_prod_lines` production lines and `quick.max_prod_files` production files from the project config (100 and 3 by default). Tests, fixtures, translations and documentation (`weight_docs`) do not count. |
 | 3 | **Unambiguous** | The expected behaviour is already known — a bug with a clear reproduction, a copy or style fix, a one-place adjustment. If you would have to ask "what should happen when…?", it is not. |
 
 Show it:
@@ -204,6 +204,9 @@ in `quick.md`, not hidden.
 Fill *Verification* in `quick.md`: the commands run and their result, the regression test shown
 failing then passing, the E2E outcome, and anything checked by hand and how. Update *Files* with
 what really changed. Do not record commit hashes (they are rewritten by rebases; see `/wf-commit`).
+
+Measure again with `~/.claude/scripts/wf-diff.sh --quick`: the fixes of Step 5 came after the first
+measure. If it exits `3` and the user has not already accepted the size, escalate as in Step 4.
 
 Then:
 

@@ -25,7 +25,7 @@
 #   wf-diff.sh --files      paths only (feeds scope drift)
 #   wf-diff.sh --log        the branch's commits
 #   wf-diff.sh --base       prints the base ref used, the merge-base and the range
-#   wf-diff.sh --weight     production and test weight (brainstorm §6). Like --size
+#   wf-diff.sh --weight     production, test and docs weight (brainstorm §6). Like --size
 #                           and --quick, it weighs the whole change: commits,
 #                           uncommitted edits and untracked files (with --branch,
 #                           that branch's commits only).
@@ -125,10 +125,18 @@ run_diff() {
 # Untracked files only show in a diff once the index knows them, so they are added
 # (-N: path only, no content) to a throwaway copy of the index, never the user's.
 # The workflow's own files are not part of the change.
-numstat() {
-  git diff --ignore-all-space --find-renames --numstat "$1" -- \
-    ':/' ':(top,exclude,glob)**/.claude/workflow/**'
-}
+# Prints added, deleted and the real path, one file per line: without -z git quotes
+# a name with an accent and writes a rename as `a/{old => new}`, and no pattern
+# matches either. With -z a rename has an empty path, then the old and new names.
+numstat() (
+  set -o pipefail
+  git diff -z --ignore-all-space --find-renames --numstat "$1" -- \
+    ':/' ':(top,exclude,glob)**/.claude/workflow/**' |
+    while IFS=$'\t' read -r -d '' add del path; do
+      [ -n "$path" ] || { IFS= read -r -d '' path; IFS= read -r -d '' path; }
+      printf '%s\t%s\t%s\n' "$add" "$del" "${path//$'\n'/ }"
+    done
+)
 
 weight_stats() {
   local tmp idx f
@@ -171,11 +179,16 @@ case "$MODE" in
     # Review weight, not raw lines: renames and whitespace don't count, and
     # tests are counted separately so good coverage isn't penalized. Fixtures
     # and stories go with the tests; translations and generated files are left
-    # out, since nobody reviews them line by line.
+    # out, since nobody reviews them line by line. Documentation is counted
+    # apart too: `weight_docs` in the config replaces which files are docs, for
+    # a project whose .md files are the product ([] when nothing is docs).
     EXCL="$(wf_config '.weight_exclude[]?' 2>/dev/null)"
     [ -n "$EXCL" ] || EXCL=$'*.lock\npackage-lock.json\nyarn.lock\npnpm-lock.yaml\n*.snap\ndist/*\nbuild/*\n*.generated.*\n*/locales/*\n*/locale/*\n*.po\n*.mo'
+    DOCS="$(wf_config '.weight_docs[]?' 2>/dev/null)"
+    [ -n "$DOCS" ] || [ "$(wf_config '.weight_docs | type' 2>/dev/null)" = "array" ] ||
+      DOCS=$'*.md\ndocs/*.mdx\ndocs/*.rst\ndocs/*.adoc\ndocs/*.txt\ndocs/*.svg\ndocs/*.puml\ndocs/*.mmd\ndocs/*.drawio'
     STATS="$(weight_stats)"
-    prod=0; tests=0; prod_files=0
+    prod=0; tests=0; docs=0; prod_files=0
     while IFS=$'\t' read -r add del path; do
       [ -n "$path" ] || continue
       skip=0
@@ -186,13 +199,29 @@ case "$MODE" in
       done <<< "$EXCL"
       [ "$skip" -eq 1 ] && continue
       [ "$add" = "-" ] && continue          # binary
-      case "$path" in
+      while IFS= read -r pat; do
+        [ -n "$pat" ] || continue
+        # shellcheck disable=SC2254
+        case "$path" in $pat) skip=1; break ;; esac
+      done <<< "$DOCS"
+      [ "$skip" -eq 1 ] && { docs=$((docs + add + del)); continue; }
+      # A .md is a test for a whole folder name, never for a word in its path:
+      # commands/wf-test.md and specs/001-login/spec.md can be the product. A
+      # project with test data under another name lists it in `weight_exclude`,
+      # repeating the defaults it still wants: the key replaces them.
+      kind="$path"
+      case "/$path" in
+        */test/*.md|*/tests/*.md|*/__tests__/*.md|*/spec/*.md|*/testdata/*.md|*/test-data/*.md|*/test_data/*.md|\
+        */fixtures/*.md|*/__fixtures__/*.md|*/test-fixtures/*.md) kind=test ;;
+        *.md) kind=product ;;
+      esac
+      case "$kind" in
         *test*|*spec*|*__tests__*|*fixtures*|*.stories.*) tests=$((tests + add + del)) ;;
         *) prod=$((prod + add + del)); prod_files=$((prod_files + 1)) ;;
       esac
     done <<< "$STATS"
     if [ "$MODE" = "--weight" ]; then
-      printf 'weight_prod=%s\nweight_tests=%s\n' "$prod" "$tests"
+      printf 'weight_prod=%s\nweight_tests=%s\nweight_docs=%s\n' "$prod" "$tests" "$docs"
       exit 0
     fi
     if [ "$MODE" = "--quick" ]; then
@@ -209,8 +238,8 @@ case "$MODE" in
     fi
     over=false
     { [ "$prod" -gt "$max_lines" ] || [ "$prod_files" -gt "$max_files" ]; } && over=true
-    printf 'weight_prod=%s\nfiles_prod=%s\nweight_tests=%s\nmax_prod_lines=%s\nmax_prod_files=%s\nover=%s\n' \
-      "$prod" "$prod_files" "$tests" "$max_lines" "$max_files" "$over"
+    printf 'weight_prod=%s\nfiles_prod=%s\nweight_tests=%s\nweight_docs=%s\nmax_prod_lines=%s\nmax_prod_files=%s\nover=%s\n' \
+      "$prod" "$prod_files" "$tests" "$docs" "$max_lines" "$max_files" "$over"
     [ "$over" = "true" ] && exit 3
     exit 0 ;;
   *)

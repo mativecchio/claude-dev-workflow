@@ -95,5 +95,6 @@ as `minor=` lines, so a resumed session knows them too. Show, in this order: the
 fixed, what is left, any round reviewed inline, and any commit not reviewed (`unreviewed`: trivial
 fixes of the last round, or commits the user made during it; they add no round).
 
-Then ask **once** for the push and, when there is a PR, the merge. When the cycle came from
+Then ask **once** for the push and, when there is a PR, the merge. Once merged, offer to clean up the
+ticket's worktree and branches: *After a merge* in `~/.claude/commands/wf-clean.md`. When the cycle came from
 `/wf-validate`, its next iteration runs first and the question comes after it.

@@ -147,8 +147,10 @@ the `related_projects` of both. A standalone repo is a board of itself. In a wor
 too: in progress at their stage, done when the tracker says merged or deployed, at `retro`, when
 the branch is gone, or once git shows it merged into the base. Merged means through a merge
 commit: a branch on the base's own line has no commits of its own yet, and a squash or rebase
-merge counts once the branch is deleted. The base is `origin`'s when the local one is behind. A
-ticket in several repos is merged when no repo still has its branch open.
+merge counts once the branch is deleted. The base is the remote's when the local one is behind. A
+branch found only on a remote that is neither its own nor the base's may be open or a leftover copy:
+unless it is merged, its ticket stays in progress with a warning. A ticket in several repos is merged
+when no repo still has its branch open.
 
 ## The page
 
