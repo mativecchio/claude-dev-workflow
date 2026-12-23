@@ -275,6 +275,13 @@ upd; check "hooks lost from settings.json come back" "[ $RC -eq 0 ] && grep -q w
 upd; check "settings.json unchanged: not mentioned" "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q 'settings.json'"
 jq '.statusLine.padding = 2' "$IC/settings.json" > "$G/s" && mv "$G/s" "$IC/settings.json"
 upd; check "settings.json rewritten: told and saved" "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'updated  settings.json' && grep -lq padding $IC/workflow/backups/update-*/settings.json"
+N="$(ls -d "$IC"/workflow/backups/update-* | wc -l)"; upd
+check "nothing to save: no folder left behind" "[ $RC -eq 0 ] && [ \"\$(ls -d $IC/workflow/backups/update-* | wc -l)\" = \"$N\" ]"
+mkdir "$G/bin"; printf '#!/bin/sh\nexit 1\n' > "$G/bin/chmod"; chmod +x "$G/bin/chmod"
+echo "by hand 2" >> "$IC/commands/wf.md"; PATH="$G/bin:$PATH" upd --replace
+AT="$(echo "$OUT" | sed -n 's/^Previous versions saved in //p')"
+check "a failed install: exit 1, says where the copies are" "[ $RC -eq 1 ] && grep -q 'by hand 2' '$AT/commands/wf.md' && [ -f '$AT/settings.json' ]"
+upd
 git -C "$R" show main~1:guides/checks.md > "$IC/workflow/guides/checks.md"
 mkdir "$G/gone"; OUT="$(cd "$G/gone" && rmdir "$G/gone" && inst 20 bash "$IC/scripts/wf-update.sh" 2>&1)"; RC=$?
 check "from a folder that is gone: no false conflict" "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q CONFLICT"

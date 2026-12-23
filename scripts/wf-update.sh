@@ -18,6 +18,7 @@ WF="$CLAUDE/workflow"
 TMP=""; REPO=""; SAVED=""
 
 cleanup() {
+  [ -z "$SAVED" ] || echo "Previous versions saved in $SAVED"   # also when it failed halfway
   [ -n "$TMP" ] || return 0
   git -C "$REPO" worktree remove --force "$TMP/claude-workflow" >/dev/null 2>&1
   rmdir "$TMP" 2>/dev/null
@@ -119,16 +120,16 @@ main() {
     done
   fi
 
-  old="$new/.settings-before"   # goes with the worktree
-  [ ! -f "$CLAUDE/settings.json" ] || cp -p "$CLAUDE/settings.json" "$old" || die "could not copy settings.json; nothing installed"
+  [ ! -f "$CLAUDE/settings.json" ] || save "$CLAUDE/settings.json" settings.json || die "could not save settings.json; nothing installed"
   # --force: install.sh asks for a checkout on main, and this one is origin/main.
   f="$(WF_REPO_PATH="$REPO" bash "$new/install.sh" --force </dev/null 2>&1)" || { printf '%s\n' "$f" >&2; die "install.sh failed"; }
   printf '%s\n' "$f" | grep '⚠'
-  if [ -f "$old" ] && [ "$(jq -S . "$old" 2>/dev/null)" != "$(jq -S . "$CLAUDE/settings.json" 2>/dev/null)" ]; then
-    echo "  updated  settings.json (hooks or status line)"
-    save "$old" settings.json || echo "  ⚠ could not save the previous settings.json"
+  old="$SAVED/settings.json"
+  if [ -n "$SAVED" ] && [ -f "$old" ]; then
+    if [ "$(jq -S . "$old" 2>/dev/null)" = "$(jq -S . "$CLAUDE/settings.json" 2>/dev/null)" ]; then
+      rm -f "${SAVED:?}/settings.json"; rmdir "$SAVED" 2>/dev/null && SAVED=""
+    else echo "  updated  settings.json (hooks or status line)"; fi
   fi
-  [ -z "$SAVED" ] || echo "Previous versions saved in $SAVED"
   verify "$new" || die "installed, but the check above found differences"
   echo "Installed and verified."
   exit 0
