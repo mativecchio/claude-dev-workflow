@@ -393,14 +393,24 @@ g -C "$RA" remote add origin "$SB/never-fetched"
 board "$RA" > "$SB/m.json"
 eq  "a branch on the second remote exists, beside an origin never fetched" '["doing","done","done"]' "$(cols)"
 
-g -C "$RA" update-ref refs/remotes/origin/main main   # origin fetched now, without the branches
+doubt() { jq -c '[.warnings[] | select(.kind == "git_unknown") | .ticket]' "$SB/m.json"; }
+eq  "and nothing is in doubt" '[]' "$(doubt)"
+g -C "$RA" update-ref refs/remotes/origin/main upstream/main   # origin fetched now, without the branches
+g -C "$RA" branch -q -D feat/R-2
+g -C "$RA" branch -q --unset-upstream main   # else upstream is still the base's own remote
 board "$RA" > "$SB/m.json"
-eq  "a copy left on another remote does not keep a deleted branch open" '"done"' "$(item R-1 .col)"
-g -C "$RA" remote remove origin
+eq  "only on another remote: open → In progress, merged into the base → Done" '["doing","done","done"]' "$(cols)"
+eq  "and the open one is said to be in doubt" '["R-1"]' "$(doubt)"
 echo '{ "base_branch": "upstream/main" }' > "$RA/.claude/workflow/config.json"
 g -C "$RA" commit -q --allow-empty -m "local main follows another remote"
 board "$RA" > "$SB/m.json"
-eq  "a base naming its remote is never the local one" '["doing","done","done"]' "$(cols)"
+eq  "a base naming its remote: never the local one" '["doing","done","done"]' "$(cols)"
+eq  "and the branches on that remote are not in doubt" '[]' "$(doubt)"
+g -C "$RA" merge -q --no-ff -m "merged only here" upstream/feat/R-1
+g -C "$RA" remote add ghost "$SB/never-fetched"
+echo '{ "base_branch": "ghost/main" }' > "$RA/.claude/workflow/config.json"
+board "$RA" > "$SB/m.json"
+eq  "a base on a remote never fetched: git cannot tell, not the local base" '["doing",["R-1","R-2"]]' "[$(item R-1 .col),$(doubt)]"
 
 echo "═══ wf-board: a workspace that is not a git repo ═══"
 N="$SB/ws4"; mkdir -p "$N/specs/T-9" "$N/.claude/workflow" "$N/repos/api/.claude/workflow"

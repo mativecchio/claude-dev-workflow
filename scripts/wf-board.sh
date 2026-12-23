@@ -59,33 +59,35 @@ sha_of() {  # <full ref>: its sha from $TMP/refs; exit 1 when it is not there
   awk -v r="$1" '$1 == r { print $2; f = 1; exit } END { exit !f }' "$TMP/refs"
 }
 
-# A branch's sha: the local one, else its remote's. That is the remote git would
-# pick, else origin, else any other: the first one with refs here, since the config
-# can name one this repo lacks or never fetched. Only that one is asked: a copy left
-# on a fork or a backup does not keep a merged and deleted branch open.
-branch_sha() {  # <repo> <branch>
+# A branch's sha: the local one, else the one on the remote git would pick or on
+# the base's. Exit 2 when only another remote has it: it may be an open branch or a
+# copy left behind after a merge, and git cannot tell which. Exit 1 when none has it.
+branch_sha() {  # <repo> <branch> <the base's remote>
   local repo="$1" b="$2" r
   sha_of "refs/heads/$b" && return 0
+  for r in "$(lib "$repo" remote-of "$b")" "$3"; do
+    [ -n "$r" ] && sha_of "refs/remotes/$r/$b" && return 0
+  done
   while IFS= read -r r; do
-    [ -n "$r" ] && grep -qF -- "refs/remotes/$r/" "$TMP/refs" || continue
-    sha_of "refs/remotes/$r/$b"
-    return
-  done < <(lib "$repo" remote-of "$b"; printf '\norigin\n'; git -C "$repo" remote 2>/dev/null)
+    sha_of "refs/remotes/$r/$b" && return 2
+  done < <(git -C "$repo" remote 2>/dev/null)
   return 1
 }
 
 ticket_facts() {  # <repo>
-  local repo="$1" base named bsha="" rsha="" s br sha ex an fp git_ok=1
+  local repo="$1" base ref home="" bsha="" rsha="" s br sha found ex an fp git_ok=1
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || git_ok=""
   : > "$TMP/fp"
   if [ -n "$git_ok" ]; then
     git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/remotes > "$TMP/refs" 2>/dev/null
-    named="$(lib "$repo" base)"   # <remote>/<name>: the local <name> may follow another remote
-    while IFS= read -r base; do
-      [ "$base" != "refs/remotes/$named" ] || bsha=""   # base-refs prints the local one first
-      case "$base" in
-        refs/heads/*) bsha="$(sha_of "$base")" ;;
-        refs/remotes/*) rsha="$(sha_of "$base")" ;;
+    base="$(lib "$repo" base)"
+    # A base written as <remote>/<name> is never the local <name>, which may follow
+    # another remote: base-refs prints it too, and it does not match here.
+    while IFS= read -r ref; do
+      case "$ref" in
+        "refs/heads/$base") bsha="$(sha_of "$ref")" ;;
+        refs/remotes/*) rsha="$(sha_of "$ref")"; home="${ref#refs/remotes/}"
+          if [ "$home" = "$base" ]; then home="${base%%/*}"; else home="${home%"/$base"}"; fi ;;
       esac
     done < <(lib "$repo" base-refs 2>/dev/null)
     if [ -z "$bsha" ] || { [ -n "$rsha" ] && git -C "$repo" merge-base --is-ancestor "$bsha" "$rsha" 2>/dev/null; }; then
@@ -98,7 +100,7 @@ ticket_facts() {  # <repo>
     br="$(jq -r '.branch // empty | tostring' "$s" 2>/dev/null)"
     ex=null; an=null; fp=null
     if [ -n "$br" ] && [ -n "$git_ok" ]; then
-      sha="$(branch_sha "$repo" "$br")"
+      sha="$(branch_sha "$repo" "$br" "$home")"; found=$?
       if [ -z "$sha" ]; then ex=false
       else
         ex=true
@@ -106,6 +108,8 @@ ticket_facts() {  # <repo>
           if git -C "$repo" merge-base --is-ancestor "$sha" "$bsha" 2>/dev/null; then an=true; else an=false; fi
           if grep -qxF "$sha" "$TMP/fp"; then fp=true; else fp=false; fi
         fi
+        # Only on another remote: a merge into the base is proof, anything else is not.
+        [ "$found" -ne 2 ] || [ "$an/$fp" = true/false ] || an=null
       fi
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$s" "$repo" "$ex" "$an" "$fp" >> "$TMP/tickets.tsv"
