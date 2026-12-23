@@ -228,13 +228,24 @@ eq  "naming does not bind the session" "null" "$(jq -r .ticket "$WF_HOME/session
 eq  "unbound: an inherited name is replaced" "MA-40" "$(titled_in c3 "$SB/.worktrees/MA-40/app" "$SB/t-own.jsonl")"
 eq  "unbound: a name given with /rename is kept" "" "$(titled_in c4 "$SB/.worktrees/MA-40/app" "$SB/t-user.jsonl")"
 # A key the hook has used as a title, typed by the user in this session.
-{ cat "$SB/t-none.jsonl"; cat "$SB/t-own.jsonl"; } > "$SB/t-typed.jsonl"
+renamed() {  # renamed <name>: what /rename leaves in the transcript
+  printf '{"type":"custom-title","customTitle":"%s"}\n' "$1"
+  printf '{"type":"system","subtype":"local_command","content":"<command-name>/rename</command-name>\\n <command-message>rename</command-message>\\n <command-args>%s</command-args>"}\n' "$1"
+}
+{ cat "$SB/t-none.jsonl"; renamed MA-12; } > "$SB/t-typed.jsonl"
 eq  "a /rename to another ticket's key is kept" "" "$(titled_in c5 "$SB/.worktrees/MA-40/app" "$SB/t-typed.jsonl")"
 { cat "$SB/t-own.jsonl"; cat "$SB/t-none.jsonl"; cat "$SB/t-own.jsonl"; } > "$SB/t-again.jsonl"
 eq  "an inherited name written again later is replaced" "MA-40" "$(titled_in c6 "$SB/.worktrees/MA-40/app" "$SB/t-again.jsonl")"
-{ cat "$SB/t-again.jsonl"; printf '{"type":"custom-title","customTitle":"MA-40"}\n'; cat "$SB/t-own.jsonl"; } > "$SB/t-back.jsonl"
+{ cat "$SB/t-again.jsonl"; printf '{"type":"custom-title","customTitle":"MA-40"}\n'; renamed MA-12; } > "$SB/t-back.jsonl"
 WF_SESSION_ID=c6 bash "$S" bind MA-30 >/dev/null
 eq  "a /rename back to the inherited name is kept" "" "$(titled c6 "$SB/t-back.jsonl")"
+renamed MA-12 > "$SB/t-early.jsonl"
+eq  "a /rename before the first prompt is kept" "" "$(titled_in c7 "$SB/.worktrees/MA-40/app" "$SB/t-early.jsonl")"
+{ cat "$SB/t-none.jsonl"; cat "$SB/t-own.jsonl"; } > "$SB/t-fork.jsonl"
+eq  "a fork does not keep its parent's name" "MA-40" "$(titled_in c8 "$SB/.worktrees/MA-40/app" "$SB/t-fork.jsonl")"
+titled_in c9 "$SB/.worktrees/MA-40/app" "$SB/t-own.jsonl" >/dev/null   # emitted, never applied
+WF_SESSION_ID=c9 bash "$S" bind MA-30 >/dev/null
+eq  "a name that never took effect does not freeze the inherited one" "MA-30" "$(titled c9 "$SB/t-own.jsonl")"
 # Reading in another ticket's checkout does not rename; the first change does.
 printf '{"type":"custom-title","customTitle":"MA-40"}\n' > "$SB/t-40.jsonl"
 eq  "unbound: moving to another checkout keeps the name" "" "$(titled_in c2 "$SB/.worktrees/ma-12/app" "$SB/t-40.jsonl")"

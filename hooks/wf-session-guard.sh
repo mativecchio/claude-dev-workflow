@@ -15,10 +15,10 @@
 #     can address it with SendMessage and the user sees the ticket in the session
 #     list. A session not tied to a ticket yet is named once, after its checkout's:
 #     going to read in another checkout does not rename it, or two sessions would
-#     answer to one name. A name the user gave with /rename is kept: the
-#     transcript records every title, and a last one this hook did not set is
-#     theirs. After /clear the transcript opens with the previous session's
-#     title; it is replaced when this hook gave it to some session.
+#     answer to one name. A name the user gave is kept: the last title in
+#     the transcript is replaced only when this hook gave it, to this session or
+#     to the one it was inherited from (/clear, a fork), and no /rename here
+#     typed it.
 #
 # It asks, it never blocks. Fail-open: any error exits 0 with no output.
 # WF_SESSION_GUARD=ask (default) | observe (only records session_cross) | off
@@ -41,22 +41,23 @@ SID="$(jget '.session_id')"; [ -n "$SID" ] || exit 0
 EVENT="$(jget '.hook_event_name')"
 CWD="$(jget '.cwd')"; [ -n "$CWD" ] || CWD="$PWD"
 
-last_title() {  # stdin: transcript lines → the last title in them
-  grep -F '"type":"custom-title"' 2>/dev/null |
-    jq -r 'select(.type == "custom-title") | .customTitle // empty' 2>/dev/null | tail -n 1
-}
-
-# Whether a title came from the previous session, through /clear, and this hook
-# gave it there. An inherited title is in the transcript before the first user
-# entry; a later one was typed here. One jq per record, so a corrupt one cannot
-# hide the others.
-inherited_title() {  # inherited_title <title> <transcript>
+# Whether this hook gave a title to some session. One jq per record, so a
+# corrupt one cannot hide the others.
+hook_title() {  # hook_title <title>
   local f
-  [ "$(sed '/"type":"user"/q' "$2" 2>/dev/null | last_title)" = "$1" ] || return 1
   while IFS= read -r f; do
     [ "$(jq -r '.titled // empty' "$f" 2>/dev/null)" = "$1" ] && return 0
   done < <(grep -lF -- "\"$1\"" "$SESS_DIR"/*.json 2>/dev/null)
   return 1
+}
+
+# Whether the user typed a title with /rename: the transcript keeps the command
+# with its argument. Only a string content counts, not a tool result quoting one.
+typed_title() {  # typed_title <title> <transcript>
+  grep -F '<command-name>/rename<' "$2" 2>/dev/null |
+    jq -r --arg a "<command-args>$1</command-args>" '(.content? // .message.content?) |
+      select(type == "string" and startswith("<command-name>/rename<") and contains($a)) | "yes"' 2>/dev/null |
+    grep -q yes
 }
 
 if [ "$EVENT" = "UserPromptSubmit" ]; then
@@ -69,10 +70,10 @@ if [ "$EVENT" = "UserPromptSubmit" ]; then
   [ "$TITLED" = "$T" ] && exit 0
   TP="$(jget '.transcript_path')"
   if [ -n "$TP" ] && [ -f "$TP" ]; then
-    LAST="$(last_title < "$TP")"
+    LAST="$(grep -F '"type":"custom-title"' "$TP" 2>/dev/null |
+      jq -r 'select(.type == "custom-title") | .customTitle // empty' 2>/dev/null | tail -n 1)"
     if [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ]; then
-      # Once this session has been named, any other title was typed in it.
-      [ -z "$TITLED" ] && inherited_title "$LAST" "$TP" || exit 0
+      hook_title "$LAST" && ! typed_title "$LAST" "$TP" || exit 0
     fi
   fi
   ws_write_session "$SID" --arg t "$T" '.titled = $t' || exit 0
