@@ -29,7 +29,7 @@ def row(repo, f, everything=False):
     if f["path"]:
         why = _worktree(repo, f)
         if why:
-            if local and os.path.lexists(os.path.join(f["path"], ".git")):
+            if local and any(w["path"] == f["path"] for w in repo.worktrees()):
                 repo.try_git("config", "--unset-all", key)
             return done, ["the worktree: " + why]
         done.append("the worktree")
@@ -74,6 +74,8 @@ def _worktree(repo, f):
             whole = False
         if whole:
             marker.unlink(missing_ok=True)
+        if os.path.lexists(path) and not repo.admin_dir(path):  # it drops its record even when a file resists
+            return "git forgot it, but could not delete all of it: delete the folder %s by hand (%s)" % (path, git.one_line(err))
         return git.one_line(err)
     parent = Path(path).parent
     if parent.parent.name == ".worktrees":

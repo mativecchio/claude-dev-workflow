@@ -43,7 +43,7 @@ anything changed.
 
 ## 3. The doubtful rows: one by one
 
-Offer to go through them; "no" or silence leaves them. For each one, say why it is there and what would be lost, and ask.
+Offer to go through them; "no" or silence leaves them. One that "could not be read" is not offered: run the list again. For each one, say why it is there and what would be lost, and ask.
 
 - **Every path in `give_up`** (an edited `.env`, a repository in an ignored folder, a file git was told to ignore) needs
   its own answer: copy it to the main checkout (only those in `at_risk`), discard it, or keep the worktree.

@@ -85,6 +85,8 @@ def remove_one(look, a, wanted, approved):
     try:
         f = look.find(wanted)
         if not f:
+            if wanted.startswith("branch:") and wanted[len("branch:"):] in look.branches:
+                return "skipped, a worktree has that branch now: look again", True
             ticket = wanted.split("/")[0].lower()
             left = [r["id"] for r in look.loose() if r["ticket"].lower() == ticket]
             return ("skipped: the worktree is gone, look again at %s" % ", ".join(left), True) if left else ("already gone", False)
@@ -95,6 +97,8 @@ def remove_one(look, a, wanted, approved):
             return "skipped, it changed since the table. Now: %s, %s" % (f["class"], why), True
         if f["class"] == rules.DOUBTFUL and not a.doubtful:
             return "skipped, it needs its own yes (--doubtful): " + why, True
+        if f.get("error"):  # what it would lose is not known in full, so nobody could approve it
+            return "skipped, it could not be read in full, try again: " + why, True
         missing = [p for p in rules.given_up(f) if p not in a.discard]
         if missing:
             return "skipped, nobody gave up %s (--discard)" % ", ".join(missing), True
@@ -113,7 +117,7 @@ def remove_one(look, a, wanted, approved):
 
 def keep_file(look, a):
     look.refresh()
-    wt = next((w for w in look.linked if look.id_of(look.named(w)) == a.id), None)
+    wt = next((w for w in look.linked if a.id in (look.id_of(look.named(w)), w["path"])), None)
     try:
         if not wt or wt["prunable"]:
             raise files.Refused("no worktree with that id")

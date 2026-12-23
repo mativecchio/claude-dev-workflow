@@ -13,8 +13,11 @@ def _listed(repo, path, *args):
 
 
 def same_file(a, b):
-    """Same type and same bytes, or same link target. What cannot be read is different."""
+    """Same type and same bytes, or same link target, or a link to the other one. What cannot be read
+    is different."""
     try:
+        if os.path.islink(a) and os.path.exists(b) and os.path.samefile(a, b):
+            return True
         sa, sb = os.lstat(a), os.lstat(b)
         if stat.S_IFMT(sa.st_mode) != stat.S_IFMT(sb.st_mode):
             return False
@@ -81,6 +84,10 @@ def keep(repo, path, name, replace=False):
     mode = os.lstat(source).st_mode
     if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
         raise Refused("it is not a file")
+    if stat.S_ISLNK(mode):
+        leads, here = os.readlink(source), os.path.realpath(path)
+        if not os.path.isabs(leads) or os.path.commonpath([here, os.path.realpath(source)]) == here:
+            raise Refused("it is a link that only leads somewhere from that worktree")
     if os.path.lexists(target) and not stat.S_ISREG(os.lstat(target).st_mode) and not os.path.islink(target):
         raise Refused("in the main checkout it is not a file")
     os.makedirs(folder, exist_ok=True)

@@ -283,17 +283,17 @@ class Look:
         return bool(f["path"]) or (f["merge"][0] == "merged" or f["marked"]) and not f["long_lived"]
 
     def find(self, wanted):
-        """One row as it is now, by its id; None when there is none."""
+        """One row as it is now, by its id or its path; None when there is none. Also a branch that
+        would not be listed any more: whoever approved it has to be told, not that it is gone."""
         self.refresh()
         for wt in self.linked:
-            if self.id_of(self.named(wt)) == wanted:
+            if wanted in (self.id_of(self.named(wt)), wt["path"]):
                 f = self.of_worktree(wt)
                 f["id"] = wanted
                 return self.judge(f)
         for f in self.loose():
             if f["id"] == wanted:
-                f = self.judge(f)
-                return f if self.shown(f) else None
+                return self.judge(f)
         return None
 
     def rows(self, ticket=""):
