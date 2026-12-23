@@ -436,4 +436,4 @@ Log entries and tech debt with no id, and why:
 | WF-32 — Clean up a ticket's worktree and branches after its merge | 2026-12-23 | PRs #26, #29 |
 | WF-28 — Documentation weighed apart from production | 2026-12-23 | PR #25 |
 | WF-33 — `wf-board.sh` finds branches on any remote | 2026-12-23 | PR #28 |
-| WF-40 — `set-state` never writes in another ticket through the pointer | 2026-12-23 | PR pending |
+| WF-40 — `set-state` never writes in another ticket through the pointer | 2026-12-23 | PR #30 |
