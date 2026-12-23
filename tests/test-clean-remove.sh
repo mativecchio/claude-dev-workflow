@@ -159,6 +159,12 @@ keep MA-12/repo ign/.env.local; eq "a file missing there, with its folder" "0 SE
 ln -s "$R/.env" "$W/MA-15/repo/.env"; ln -s base "$W/MA-15/repo/.env.rel"
 eq "a link to the main checkout's own file is nothing to lose" '[".env.rel"]' "$(bash "$C" --json MA-15 | jq -c '.rows[0].give_up')"
 keep MA-15/repo .env.rel; eq "a link that only works there is not copied" "1 " "$RC $(ls .env.rel 2>/dev/null)"; rm "$W/MA-15/repo/.env" "$W/MA-15/repo/.env.rel"
+mkdir -p "$SB/vault" "$W/MA-15/repo/ign"; echo SECRET=v > "$SB/vault/app.env"; ln -s "$SB/vault" "$W/MA-15/repo/ign/conf"; ln -s "$W/MA-15/repo/ign/conf/app.env" "$W/MA-15/repo/.env.via"
+keep MA-15/repo .env.via; eq "nor one that passes through it" "1 " "$RC $(ls .env.via 2>/dev/null)"
+echo SECRET=only > "$W/MA-15/repo/ign/only"; ln -s ign/only "$W/MA-15/repo/.env.x"; ln -s "$W/MA-15/repo/ign/only" .env.x
+eq "a link whose file is only in the worktree is something to lose" "true" "$(bash "$C" --json MA-15 | jq '.rows[0].give_up | index(".env.x") != null')"; rm -rf .env.x "$W/MA-15/repo/.env.x" "$W/MA-15/repo/.env.via" "$W/MA-15/repo/ign"
+cp "$T/config.json" "$SB/cfg"; jq '.worktree.copy = [".env", "../shared/.env", "", "'"$R"'/base2"]' "$SB/cfg" > "$T/config.json"
+eq "a worktree.copy path outside the repo holds nothing back" "safe" "$(bash "$C" --json MA-15 | jq -r '.rows[0].class')"; cp "$SB/cfg" "$T/config.json"
 keep MA-12/repo .env.link; eq "a link is copied as a link" "/nowhere" "$(readlink .env.link)"
 has "nothing at risk any more" "MA-12/repo@" "$(now 12)"; eq "so it is a safe row" "safe" "$(jq -r '.rows[].class' "$SB/now")"
 for f in ../../../x base /etc/hosts .env; do keep MA-12/repo "$f"; [ "$RC" = 1 ] || bad "keep-file refuses $f" 1 "$RC $OUT"; done; ok "paths that are not at risk are refused"

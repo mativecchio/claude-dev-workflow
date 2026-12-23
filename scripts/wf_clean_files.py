@@ -13,11 +13,8 @@ def _listed(repo, path, *args):
 
 
 def same_file(a, b):
-    """Same type and same bytes, or same link target, or a link to the other one. What cannot be read
-    is different."""
+    """Same type and same bytes, or same link target. What cannot be read is different."""
     try:
-        if os.path.islink(a) and os.path.exists(b) and os.path.samefile(a, b):
-            return True
         sa, sb = os.lstat(a), os.lstat(b)
         if stat.S_IFMT(sa.st_mode) != stat.S_IFMT(sb.st_mode):
             return False
@@ -28,15 +25,33 @@ def same_file(a, b):
         return False
 
 
+def _within(folder, path):
+    """Whether path is folder or inside it, as written or once its links are followed."""
+    real = os.path.realpath(folder)
+    return any(os.path.commonpath([f, p]) == f for f in {os.path.normpath(folder), real} for p in (os.path.normpath(path), os.path.realpath(path)))
+
+
+def _links_to(a, b, folder):
+    """Whether a is just a link to b, which is not in folder: nothing is lost with a."""
+    try:
+        return os.path.islink(a) and os.path.samefile(a, b) and not _within(folder, os.path.realpath(b))
+    except OSError:
+        return False
+
+
 def at_risk(repo, path, copied, envs):
     """[path, size, mtime] of the untracked files under the worktree.copy paths, and of the .env
     files found, that are not the same in the main checkout, or are missing there."""
     found = list(envs)
     for entry in copied:
+        entry = os.path.relpath(os.path.join(repo.root, entry), repo.root) if entry else ".."
+        if entry.split(os.sep)[0] == "..":  # outside the repo: not something this worktree holds
+            continue
         # A path that is not in this worktree lists nothing, which is right: nothing to lose.
         found += [f for f in _listed(repo, path, "--", entry) if not f.endswith("/")]
     return [repo.stamp(path, f) for f in sorted(set(found))
-            if not same_file(os.path.join(path, f), os.path.join(repo.root, f))]
+            if not same_file(os.path.join(path, f), os.path.join(repo.root, f))
+            and not _links_to(os.path.join(path, f), os.path.join(repo.root, f), path)]
 
 
 def ignored(repo, path):
@@ -85,8 +100,8 @@ def keep(repo, path, name, replace=False):
     if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
         raise Refused("it is not a file")
     if stat.S_ISLNK(mode):
-        leads, here = os.readlink(source), os.path.realpath(path)
-        if not os.path.isabs(leads) or os.path.commonpath([here, os.path.realpath(source)]) == here:
+        leads = os.readlink(source)
+        if not os.path.isabs(leads) or _within(path, leads):
             raise Refused("it is a link that only leads somewhere from that worktree")
     if os.path.lexists(target) and not stat.S_ISREG(os.lstat(target).st_mode) and not os.path.islink(target):
         raise Refused("in the main checkout it is not a file")
