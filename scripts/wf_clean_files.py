@@ -39,13 +39,27 @@ def _links_to(a, b, folder):
         return False
 
 
+def _in_repo(root, entry):
+    """A worktree.copy entry as a path inside the repo, also one written through a link to it; ""
+    when it is outside, where a worktree holds nothing of it."""
+    if not entry:
+        return ""
+    full = os.path.join(root, entry)
+    real = os.path.join(os.path.realpath(os.path.dirname(full.rstrip("/"))), os.path.basename(full.rstrip("/")))
+    for path, base in ((full, root), (real, os.path.realpath(root)), (os.path.realpath(full), os.path.realpath(root))):
+        inside = os.path.relpath(path, base)
+        if inside.split(os.sep)[0] != "..":
+            return inside
+    return ""
+
+
 def at_risk(repo, path, copied, envs):
     """[path, size, mtime] of the untracked files under the worktree.copy paths, and of the .env
     files found, that are not the same in the main checkout, or are missing there."""
     found = list(envs)
     for entry in copied:
-        entry = os.path.relpath(os.path.join(repo.root, entry), repo.root) if entry else ".."
-        if entry.split(os.sep)[0] == "..":  # outside the repo: not something this worktree holds
+        entry = _in_repo(repo.root, entry)
+        if not entry:
             continue
         # A path that is not in this worktree lists nothing, which is right: nothing to lose.
         found += [f for f in _listed(repo, path, "--", entry) if not f.endswith("/")]

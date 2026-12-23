@@ -164,7 +164,9 @@ keep MA-15/repo .env.via; eq "nor one that passes through it" "1 " "$RC $(ls .en
 echo SECRET=only > "$W/MA-15/repo/ign/only"; ln -s ign/only "$W/MA-15/repo/.env.x"; ln -s "$W/MA-15/repo/ign/only" .env.x
 eq "a link whose file is only in the worktree is something to lose" "true" "$(bash "$C" --json MA-15 | jq '.rows[0].give_up | index(".env.x") != null')"; rm -rf .env.x "$W/MA-15/repo/.env.x" "$W/MA-15/repo/.env.via" "$W/MA-15/repo/ign"
 cp "$T/config.json" "$SB/cfg"; jq '.worktree.copy = [".env", "../shared/.env", "", "'"$R"'/base2"]' "$SB/cfg" > "$T/config.json"
-eq "a worktree.copy path outside the repo holds nothing back" "safe" "$(bash "$C" --json MA-15 | jq -r '.rows[0].class')"; cp "$SB/cfg" "$T/config.json"
+eq "a worktree.copy path outside the repo holds nothing back" "safe" "$(bash "$C" --json MA-15 | jq -r '.rows[0].class')"
+ln -s "$SB/w" "$SB/alias"; mkdir "$W/MA-15/repo/ign"; echo edited > "$W/MA-15/repo/ign/conf"; jq '.worktree.copy = ["'"$SB"'/alias/repo/ign/conf"]' "$SB/cfg" > "$T/config.json"
+eq "one written through a link to the repo does" '["ign/conf"]' "$(bash "$C" --json MA-15 | jq -c '.rows[0].give_up')"; rm -r "$W/MA-15/repo/ign"; cp "$SB/cfg" "$T/config.json"
 keep MA-12/repo .env.link; eq "a link is copied as a link" "/nowhere" "$(readlink .env.link)"
 has "nothing at risk any more" "MA-12/repo@" "$(now 12)"; eq "so it is a safe row" "safe" "$(jq -r '.rows[].class' "$SB/now")"
 for f in ../../../x base /etc/hosts .env; do keep MA-12/repo "$f"; [ "$RC" = 1 ] || bad "keep-file refuses $f" 1 "$RC $OUT"; done; ok "paths that are not at risk are refused"
