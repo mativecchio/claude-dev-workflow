@@ -247,11 +247,12 @@ titled_in c9 "$SB/.worktrees/MA-40/app" "$SB/t-own.jsonl" >/dev/null   # emitted
 WF_SESSION_ID=c9 bash "$S" bind MA-30 >/dev/null
 eq  "a name that never took effect does not freeze the inherited one" "MA-30" "$(titled c9 "$SB/t-own.jsonl")"
 # On the first prompt the transcript may not exist yet; the input has the name.
-launched() {  # launched <session> <name>
+launched() {  # launched <session> <name> [transcript]
   printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"hi","transcript_path":"%s","session_title":"%s"}' \
-    "$1" "$SB/.worktrees/MA-40/app" "$SB/t-missing.jsonl" "$2" | hook | jq -r '.hookSpecificOutput.sessionTitle // empty'
+    "$1" "$SB/.worktrees/MA-40/app" "${3:-$SB/t-missing.jsonl}" "$2" | hook | jq -r '.hookSpecificOutput.sessionTitle // empty'
 }
 eq  "a name given at launch is kept before the transcript exists" "" "$(launched c10 Tests)"
+eq  "and while the transcript has no title" "" "$(launched c12 Tests "$SB/t-none.jsonl")"
 eq  "no name and no transcript yet: named" "MA-40" "$(launched c11 "")"
 # Reading in another ticket's checkout does not rename; the first change does.
 printf '{"type":"custom-title","customTitle":"MA-40"}\n' > "$SB/t-40.jsonl"

@@ -69,14 +69,14 @@ if [ "$EVENT" = "UserPromptSubmit" ]; then
   fi
   [ "$TITLED" = "$T" ] && exit 0
   TP="$(jget '.transcript_path')"
+  LAST=""
   if [ -n "$TP" ] && [ -f "$TP" ]; then
     LAST="$(grep -F '"type":"custom-title"' "$TP" 2>/dev/null |
       jq -r 'select(.type == "custom-title") | .customTitle // empty' 2>/dev/null | tail -n 1)"
-  else
-    # On the first prompt the transcript may not exist yet: a name given at
-    # launch (claude -n) is only in the input.
-    LAST="$(jget '.session_title')"
   fi
+  # On the first prompt the transcript may not exist yet: a name given at launch
+  # (claude -n) is only in the input. Titles Claude generates are not there.
+  [ -n "$LAST" ] || LAST="$(jget '.session_title')"
   if [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ]; then
     hook_title "$LAST" && ! typed_title "$LAST" "$TP" || exit 0
   fi
