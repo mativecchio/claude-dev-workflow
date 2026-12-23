@@ -44,7 +44,11 @@ if [ "$IN_GIT" = 1 ]; then
   GIT_DIR_ABS="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)"
   GIT_COMMON="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
   if [ -n "$GIT_COMMON" ] && [ "$GIT_DIR_ABS" != "$GIT_COMMON" ]; then
-    case "$GIT_COMMON" in */.git) MAIN_DIR="${GIT_COMMON%/.git}" ;; esac
+    case "$GIT_COMMON" in
+      */.git) MAIN_DIR="${GIT_COMMON%/.git}" ;;
+      # A separate git dir does not name its checkout; wf-update.sh knows it.
+      *) MAIN_DIR="${WF_REPO_PATH:-$REPO_DIR}" ;;
+    esac
   fi
 fi
 

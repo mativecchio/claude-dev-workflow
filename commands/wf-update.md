@@ -13,8 +13,8 @@ the command is the yes.
 ~/.claude/scripts/wf-update.sh
 ```
 
-- **Exit 0** — say what changed, grouped (commands, scripts, hooks, guides, the section of `CLAUDE.md`), or that it was
-  already up to date. Open sessions use new scripts and hooks at once; a changed `CLAUDE.md` reaches new sessions.
+- **Exit 0** — say what changed, grouped (commands, scripts, hooks, guides, the section of `CLAUDE.md`), or that no
+  file changed. Name any `orphan` command: it is installed and not in `main`, and was left alone. Open sessions use new scripts and hooks at once; a changed `CLAUDE.md` reaches new sessions.
 - **Exit 3** — conflicts; nothing was installed. Each file listed holds something that `main` never had: a change made by
   hand in `~/.claude`, or an install from a branch not merged yet. For each one, show briefly what would be lost
   (`git -C <repo_path> show origin/main:<file> | diff <installed file> -`; for `CLAUDE.md`, only its claude-workflow

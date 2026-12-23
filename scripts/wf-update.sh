@@ -11,7 +11,7 @@
 # installed file about to be replaced that no commit of main ever had: edited in
 # ~/.claude by hand, or installed from a branch not merged yet.
 #
-# Exit: 0 installed or already up to date, 1 failed, 3 conflicts (nothing installed).
+# Exit: 0 installed, 1 failed, 3 conflicts (nothing installed).
 
 CLAUDE="$HOME/.claude"
 WF="$CLAUDE/workflow"
@@ -39,11 +39,15 @@ target() {
 # Whether some commit of main had this very content. -m: a merge can produce a
 # content that neither side had.
 in_main() {
-  [ -n "$(git -C "$REPO" log -1 -m --format=%h --find-object="$(git hash-object --no-filters "$1")" origin/main 2>/dev/null)" ]
+  local blob
+  blob="$(git hash-object --no-filters "$1")" && [ -n "$blob" ] || die "could not read $1; nothing installed"
+  [ -n "$(git -C "$REPO" log -1 -m --format=%h --find-object="$blob" origin/main 2>/dev/null)" ]
 }
 
-# The section install.sh writes in CLAUDE.md, from its text or from CLAUDE.md.
+# The section of CLAUDE.md as install.sh has it, and as it finds it there: a
+# marker counts anywhere in its line.
 section() { sed -n '/^<!-- claude-workflow -->$/,/^<!-- \/claude-workflow -->$/p'; }
+installed_section() { sed -n '/<!-- claude-workflow -->/,/<!-- \/claude-workflow -->/p' "$CLAUDE/CLAUDE.md" 2>/dev/null; }
 
 section_in_main() {  # section_in_main <section>
   local c
@@ -51,6 +55,17 @@ section_in_main() {  # section_in_main <section>
     [ "$(git -C "$REPO" show "$c:install.sh" 2>/dev/null | section)" = "$1" ] && return 0
   done < <(git -C "$REPO" log -m --format=%H origin/main -- install.sh | uniq)
   return 1
+}
+
+# Prints what --check found, and fails, unless the only differences are commands
+# main does not have: install.sh leaves those alone, so they are only named.
+verify() {  # verify <checkout>
+  local out
+  out="$(bash "$1/install.sh" --check 2>&1)" && return 0
+  printf '%s\n' "$out" | grep '✗ orphan'
+  if ! printf '%s\n' "$out" | grep -q '✗ orphan' || printf '%s\n' "$out" | grep '✗' | grep -qv '✗ orphan'; then
+    printf '%s\n' "$out"; return 1
+  fi
 }
 
 # One function, read whole before it runs: the install replaces this very file.
@@ -61,6 +76,7 @@ main() {
   REPO="$(jq -r '.repo_path // empty' "$WF/config.json" 2>/dev/null)"
   [ -n "$REPO" ] && git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 ||
     die "repo_path in $WF/config.json names no git checkout; run install.sh from the repo once"
+  cd "$REPO" || die "cannot enter $REPO"   # git needs a folder that exists
   git -C "$REPO" fetch --quiet origin main:refs/remotes/origin/main || die "could not fetch origin/main; nothing installed"
 
   trap cleanup EXIT; trap 'exit 1' INT TERM
@@ -77,15 +93,14 @@ main() {
     else echo "  CONFLICT $f"; conflicts+=("$t"); fi
     changed=$((changed + 1))
   done < <(git -C "$new" ls-files)
-  old="$(section < "$CLAUDE/CLAUDE.md" 2>/dev/null)"
+  old="$(installed_section)"
   if [ "$old" != "$(section < "$new/install.sh")" ]; then
     changed=$((changed + 1))
     if [ -z "$old" ] || section_in_main "$old"; then echo "  updated  the section of CLAUDE.md"
     else echo "  CONFLICT the section of CLAUDE.md"; conflicts+=("$CLAUDE/CLAUDE.md"); fi
   fi
-  if [ "$changed" -eq 0 ] && bash "$new/install.sh" --check >/dev/null 2>&1; then
-    echo "Already up to date."; exit 0
-  fi
+  # Still installed: what install.sh does, such as the hooks in settings.json, may have changed.
+  [ "$changed" -gt 0 ] || echo "  no file changes"
 
   if [ ${#conflicts[@]} -gt 0 ]; then
     if [ "$replace" = 0 ]; then
@@ -102,9 +117,10 @@ main() {
   fi
 
   # --force: install.sh asks for a checkout on main, and this one is origin/main.
-  f="$(bash "$new/install.sh" --force </dev/null 2>&1)" || { printf '%s\n' "$f" >&2; die "install.sh failed"; }
+  f="$(WF_REPO_PATH="$REPO" bash "$new/install.sh" --force </dev/null 2>&1)" || { printf '%s\n' "$f" >&2; die "install.sh failed"; }
   printf '%s\n' "$f" | grep '⚠'
-  bash "$new/install.sh" --check || die "installed, but the check above found differences"
+  verify "$new" || die "installed, but the check above found differences"
+  echo "Installed and verified."
   exit 0
 }
 

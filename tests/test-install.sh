@@ -253,7 +253,7 @@ check "says what it updates, and only that"     "[ \"\$(echo \"\$OUT\" | grep -c
 check "the checkout keeps its branch and work"  "[ \"\$(git -C $R branch --show-current)\" = work ] && [ -f $R/dirty.txt ]"
 check "no worktree is left behind"              "[ \"\$(git -C $R worktree list | grep -c detached)\" = 0 ]"
 check "repo_path is still the main checkout"    "[ \"\$(jq -r .repo_path $IC/workflow/config.json)\" = \"$R\" ]"
-upd; check "again: already up to date"          "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'Already up to date'"
+upd; check "again: no file changes"             "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'no file changes'"
 echo "by hand" >> "$IC/commands/wf.md"; rm "$IC/commands/wf-jira.md"
 upd
 check "a file edited by hand: exit 3, named"    "[ $RC -eq 3 ] && echo \"\$OUT\" | grep -q 'CONFLICT commands/wf.md'"
@@ -264,6 +264,21 @@ check "--replace: the old file is saved"        "grep -q 'by hand' $IC/workflow/
 sed -i.bak 's/^### Improving the system$/### Mine/' "$IC/CLAUDE.md"; echo "outside" >> "$IC/CLAUDE.md"
 upd; check "the section of CLAUDE.md edited: exit 3" "[ $RC -eq 3 ] && echo \"\$OUT\" | grep -q 'CONFLICT the section of CLAUDE.md'"
 upd --replace; check "text outside the section stays" "[ $RC -eq 0 ] && grep -q '^outside' $IC/CLAUDE.md && ! grep -q '^### Mine' $IC/CLAUDE.md"
+sed -i.bak 's/^<!-- claude-workflow -->$/<!-- claude-workflow --> /; s/^### Improving the system$/### Mine/' "$IC/CLAUDE.md"
+upd; check "a section with an inexact marker: exit 3" "[ $RC -eq 3 ] && grep -q '^### Mine' $IC/CLAUDE.md"
+upd --replace
+echo mine > "$IC/commands/wf-mine.md"
+upd; check "a command main does not have: told, kept, exit 0" "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'wf-mine.md' && [ -f $IC/commands/wf-mine.md ]"
+rm "$IC/commands/wf-mine.md"
+jq 'del(.hooks)' "$IC/settings.json" > "$G/s" && mv "$G/s" "$IC/settings.json"
+upd; check "hooks lost from settings.json come back" "[ $RC -eq 0 ] && grep -q wf-session-guard.sh $IC/settings.json"
+git -C "$R" show main~1:guides/checks.md > "$IC/workflow/guides/checks.md"
+mkdir "$G/gone"; OUT="$(cd "$G/gone" && rmdir "$G/gone" && inst 20 bash "$IC/scripts/wf-update.sh" 2>&1)"; RC=$?
+check "from a folder that is gone: no false conflict" "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q CONFLICT"
+git clone -q --separate-git-dir "$G/sep.git" "$G/origin.git" "$G/sep"
+jq --arg p "$G/sep" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
+upd; check "a separate git dir: repo_path is kept" "[ $RC -eq 0 ] && [ \"\$(jq -r .repo_path $IC/workflow/config.json)\" = \"$G/sep\" ]"
+jq --arg p "$R" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
 gq checkout -q -B unmerged main; echo "unmerged" >> "$R/hooks/wf-ready.sh"; gq commit -q -am unmerged
 cp "$R/hooks/wf-ready.sh" "$IC/hooks/"
 upd; check "a file from a branch not merged: exit 3" "[ $RC -eq 3 ] && echo \"\$OUT\" | grep -q 'CONFLICT hooks/wf-ready.sh'"
