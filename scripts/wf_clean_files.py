@@ -2,11 +2,14 @@
 Only names leave this module, never contents: a .env is one of them."""
 import filecmp
 import os
+import shutil
 import stat
+import tempfile
+import time
 
 
 def _listed(repo, path, *args):
-    return [e for e in repo.git("-C", path, "ls-files", "-z", "-o", *args, timeout=30).split("\0") if e]
+    return [e for e in repo.at(path, "ls-files", "-z", "-o", *args, timeout=30).split("\0") if e]
 
 
 def same_file(a, b):
@@ -56,3 +59,63 @@ def inside(path, names, known):
             envs += [os.path.relpath(os.path.join(here, f), path) for f in files if _is_env(f)]
             folders[:] = [d for d in folders if d != "node_modules"]
     return sorted(found), envs
+
+
+class Refused(Exception):
+    pass
+
+
+class Exists(Exception):
+    """The main checkout has another version: replacing it needs its own yes."""
+
+
+def keep(repo, path, name, replace=False):
+    """Copies one ignored file of a worktree to the main checkout. Returns where the replaced one was
+    saved, or "". The caller checked that git lists it there as at risk."""
+    source, target = os.path.join(path, name), os.path.join(repo.root, name)
+    root, folder = os.path.realpath(repo.root), os.path.realpath(os.path.dirname(target))
+    if os.path.commonpath([root, folder]) != root:
+        raise Refused("its folder in the main checkout leads outside of it")
+    if repo.git("ls-files", "-z", "--", ":(literal)" + name):
+        raise Refused("the main checkout has it committed")
+    mode = os.lstat(source).st_mode
+    if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+        raise Refused("it is not a file")
+    if os.path.lexists(target) and not stat.S_ISREG(os.lstat(target).st_mode) and not os.path.islink(target):
+        raise Refused("in the main checkout it is not a file")
+    os.makedirs(folder, exist_ok=True)
+    saved, holding = "", tempfile.mkdtemp(prefix=".env.wf-clean-", dir=folder)
+    try:
+        copy = os.path.join(holding, "copy")
+        shutil.copy2(source, copy, follow_symlinks=False)
+        if os.path.lexists(target):
+            if not replace:
+                raise Exists(name)
+            saved = _backup(repo, target, name)
+            os.replace(copy, target)
+        else:
+            _place(copy, target, name)
+    finally:
+        shutil.rmtree(holding, ignore_errors=True)
+    return saved
+
+
+def _place(copy, target, name):
+    """Puts it there only if nothing is: another session may have just written it."""
+    try:
+        if os.path.islink(copy):
+            os.symlink(os.readlink(copy), target)
+        else:
+            os.link(copy, target)
+    except FileExistsError:
+        raise Exists(name)
+
+
+def _backup(repo, target, name):
+    """Inside the git dir, where a secret can never be committed."""
+    base = repo.common() / "wf-clean" / "backups"
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    saved = os.path.join(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=base), name)
+    os.makedirs(os.path.dirname(saved), mode=0o700, exist_ok=True)
+    shutil.copy2(target, saved, follow_symlinks=False)
+    return saved

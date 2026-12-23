@@ -81,7 +81,7 @@ You can also invoke each command directly if you already know what you need:
 | `/wf-board` | To see the project's tasks as a read-only board in the browser: what is in progress, blocked, ready, to decide or parked, what frees the most, and a roadmap by lane, read from its markdown backlogs and wf tickets across the workspace's repos. To reprioritise, ask to edit the backlog; the board never writes (`guides/backlog.md`) |
 | `/wf-deps` | To know how far the dependencies of one or more projects can be updated: what is behind or vulnerable, what can move now, what needs care, what is blocked and by what, and whether the tests would notice a break. Node (npm, pnpm), PHP (Composer, in Docker when there is no PHP) and Python. Read-only: it ends in a plan of batches and tickets |
 | `/wf-sessions` | To see your Claude Code sessions by project, and to reopen the ones you closed together, for example before a reboot: in iTerm2 (a window per project, a tab per session) or, without it, each in its own Terminal window, a few at a time. Without opening Claude first: `~/.claude/scripts/wf-sessions.sh restore --dry-run`, then without `--dry-run` (macOS; `--app terminal` or `--app iterm` picks one) |
-| `/wf-clean` | To see the worktrees tickets left behind: which are merged with nothing pending, which need a look and why (commits after the PR, a `.env` edited there, somebody else's commits on the remote), and which are in use. Merges are asked to `gh` or `glab`, so squashes count too. Read-only |
+| `/wf-clean` | To see the worktrees tickets left behind: which are merged with nothing pending, which need a look and why (commits after the PR, a `.env` edited there, somebody else's commits on the remote), and which are in use. With your yes it removes the worktree and its local and remote branches: once for all the merged ones, one by one for the rest, and an edited `.env` can be copied to the main checkout first. Merges are asked to `gh` or `glab`, so squashes count too. Also offered after a merge |
 | `/wf-ready` | To take a ticket's MRs out of draft and announce them in the team's chat, one short line per MR |
 | `/wf-demo` | To show a change live, step by step and only its main flows, narrated like test-in-env's `--explain --step` (banner, chat line and Seguir/Repetir/Saltar/Parar buttons per step); `--voice` says it aloud into a call for someone who cannot see the screen, `--listen` takes spoken commands ("Cristina, seguí"), `--run` goes straight through |
 
@@ -463,6 +463,7 @@ claude-workflow/
 │   ├── test-deps.sh    ← validates wf-deps against temp projects and fake package managers
 │   ├── test-board.sh   ← validates wf-board against temp workspaces (runs board_rules_test.py)
 │   ├── test-clean.sh   ← validates wf-clean against throwaway repos and fake gh/glab (runs clean_rules_test.py)
+│   ├── test-clean-remove.sh ← what wf-clean removes and copies: targets that move, runs cut halfway
 │   ├── test-sessions.sh ← validates wf-sessions against invented transcripts, opening no window
 │   └── test-session.sh ← validates wf-session and its hook
 ├── config/

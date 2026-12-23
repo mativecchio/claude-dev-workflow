@@ -66,7 +66,9 @@ ticket on its own.
   (`wf-setup`), so `wf-lib.sh worktree` can say "install pending" or "install running". Config,
   base and state are always the main checkout's.
 - `/wf-clean [ticket]` (`wf-clean.sh`) lists the worktrees tickets left behind and says which are merged with
-  nothing pending, which need a look and why, and which are in use.
+  nothing pending, which need a look and why, and which are in use. With the user's yes, and never forcing git, it
+  removes the worktree and the branches of the merged ones; a doubtful one is asked alone and keeps its branch. It is
+  offered after a ticket's PR is merged, and `/wf` says when merged ones are left.
 
 ### Where a ticket's work goes
 

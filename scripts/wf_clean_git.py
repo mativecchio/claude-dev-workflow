@@ -1,5 +1,6 @@
 """What git says about the worktrees and branches of one repo, for /wf-clean. Facts only:
-wf_clean_rules.py decides. Nothing here writes, but for the objects a fetch brings."""
+wf_clean_rules.py decides. Nothing here writes, but for the objects a fetch brings:
+wf_clean_remove.py does."""
 import os
 import re
 import signal
@@ -7,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 LIB = Path(__file__).resolve().parent / "wf-lib.sh"
+MARKER = "wf-clean"  # in a worktree's git dir: its removal began, at that commit
 MIDWAY = (("rebase-merge", "a rebase"), ("rebase-apply", "a rebase"), ("MERGE_HEAD", "a merge"),
           ("CHERRY_PICK_HEAD", "a cherry-pick"), ("REVERT_HEAD", "a revert"), ("BISECT_LOG", "a bisect"),
           ("sequencer", "a cherry-pick or revert of several commits"))
@@ -25,7 +27,7 @@ def run(cmd, cwd=None, timeout=10):
     git and gh leave children that hold the pipes."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1", NO_COLOR="1", LC_ALL="C")
     env.pop("WF_TICKET", None)
-    if "GIT_SSH_COMMAND" not in env and cmd[0] == "git" and cmd[1] in ("fetch", "ls-remote"):
+    if "GIT_SSH_COMMAND" not in env and cmd[0] == "git" and cmd[1] in ("fetch", "ls-remote", "push"):
         own = subprocess.run(["git", "config", "--get", "core.sshCommand"], cwd=cwd, capture_output=True)
         if not own.stdout.strip():
             env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
@@ -52,7 +54,7 @@ def one_line(text):
 
 class Repo:
     def __init__(self, root):
-        self.root = root
+        self.root, self.cut = root, {}  # cut: {worktree whose .git is gone, its removal halfway: its git dir}
         self.ignore_case = self.try_git("config", "--type=bool", "--get", "core.ignorecase").strip() == "true"
 
     def git(self, *args, cwd=None, timeout=10):
@@ -141,20 +143,68 @@ class Repo:
     def remote_head(self, remote):
         return self.try_git("symbolic-ref", "-q", "--short", "refs/remotes/%s/HEAD" % remote).strip()[len(remote) + 1:]
 
+    def only_in(self, branch, copy, shas, *without):
+        """Commits reachable from shas and from no other branch, tag or remote branch. copy, the
+        remote branch that would go with this one."""
+        shas = [s for s in shas if s]
+        apart = ["--exclude=" + copy] if copy else []
+        out = self.git("rev-list", "--count", "--ignore-missing", *shas, "--not", "--exclude=" + branch, "--branches",
+                       "--tags", *apart, "--remotes", *[s for s in without if s], timeout=30) if shas else "0"
+        return int(out)
+
     # -- worktrees and branches ----------------------------------------------
 
     def branches(self):
         text = self.git("for-each-ref", "--format=%(objectname) %(refname)", "refs/heads")
         return {ref[len("refs/heads/"):]: sha for sha, ref in (line.split(" ", 1) for line in text.splitlines())}
 
+    def marked(self):
+        """Branches whose removal was approved and did not end, still at the commit approved."""
+        now, found = self.branches(), {}
+        for entry in self.try_git("config", "-z", "--get-regexp", r"^branch\..*\.wf-clean$").split("\0"):
+            key, _, sha = entry.partition("\n")
+            name = key[len("branch."):-len(".wf-clean")]
+            if sha and now.get(name) == sha:
+                found[name] = sha
+        return found
+
+    def common(self):
+        return Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+
+    def admin_dir(self, path):
+        """The git dir of a worktree, found from the main checkout: its own .git may be gone."""
+        for f in self.common().glob("worktrees/*/gitdir"):
+            if os.path.normpath(f.parent / f.read_text().strip()) == os.path.normpath(os.path.join(path, ".git")):
+                return f.parent
+        return None
+
+    def at(self, path, *args, **kw):
+        """git run in a worktree, also in one whose .git an interrupted removal took."""
+        cut = self.cut.get(path)
+        where = ["--git-dir=%s" % cut, "--work-tree=%s" % path] if cut else []
+        return self.git("-C", path, *where, *args, **kw)
+
+    @staticmethod
+    def mark_of(admin):
+        try:
+            return (admin / MARKER).read_text().strip()
+        except (OSError, AttributeError):
+            return ""
+
     def worktrees(self):
-        """[{path, head, branch, locked, prunable}] of the linked ones; the first is the main checkout."""
+        """[{path, head, branch, locked, prunable}] of the linked ones; the first is the main checkout.
+        One whose removal was cut short after its .git went is read through its git dir."""
         found = []
         for block in self.git("worktree", "list", "--porcelain").split("\n\n"):
             d = dict((line.split(" ", 1) + [""])[:2] for line in block.splitlines() if line)
             if d.get("worktree"):
                 found.append({"path": d["worktree"], "head": d.get("HEAD", ""), "branch": d.get("branch", "")[len("refs/heads/"):],
                               "locked": "locked" in d, "prunable": "prunable" in d})
+        for wt in found[1:]:
+            if wt["prunable"] and os.path.isdir(wt["path"]) and not os.path.lexists(os.path.join(wt["path"], ".git")):
+                admin = self.admin_dir(wt["path"])
+                if admin and self.mark_of(admin) == wt["head"]:
+                    self.cut[wt["path"]], wt["prunable"] = admin, False
         return found[1:]
 
     def inspect(self, wt):
@@ -164,19 +214,27 @@ class Repo:
         if wt["prunable"]:
             return {"broken": os.path.lexists(path)}
         try:
-            status = self.git("--no-optional-locks", "-C", path, "status", "--porcelain", "-z", "--no-renames",
+            status = self.at(path, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames",
                               "--untracked-files=all", "--ignore-submodules=none", timeout=30)
         except Failed as e:
             return {"status_error": str(e)}
-        f["changes"] = sum(1 for entry in status.split("\0") if entry)
+        changes = [entry for entry in status.split("\0") if entry]
         try:
-            gitdir = Path(self.git("-C", path, "rev-parse", "--absolute-git-dir").strip())
+            gitdir = Path(self.at(path, "rev-parse", "--absolute-git-dir").strip())
+            # Half removed by us: what is missing was committed, and nothing else changed.
+            f["interrupted"] = self.mark_of(gitdir) == wt["head"] and all(c.startswith(" D") for c in changes)
+        except (Failed, OSError) as e:
+            f["error"] = str(e)
+        f["changes"] = 0 if f.get("interrupted") else len(changes)
+        if "error" in f:
+            return f
+        try:
             f["midway"] = next((text for name, text in MIDWAY if (gitdir / name).exists()), "")
             f["installing"] = bool(self.lib("install-running", path))
-            tracked = self.git("-C", path, "ls-files", "-v", "-z", timeout=30).split("\0")
+            tracked = self.at(path, "ls-files", "-v", "-z", timeout=30).split("\0")
             f["hidden"] = [self.stamp(path, e[2:]) for e in tracked
                            if e and (e[0].islower() or e[0] == "S" and os.path.lexists(os.path.join(path, e[2:])))]
-            links = [e.split("\t", 1)[1] for e in self.git("-C", path, "ls-files", "-s", "-z", timeout=30).split("\0")
+            links = [e.split("\t", 1)[1] for e in self.at(path, "ls-files", "-s", "-z", timeout=30).split("\0")
                      if e.startswith("160000 ")]
             f["submodules"] = (gitdir / "modules").is_dir() or any(os.path.lexists(os.path.join(path, p, ".git")) for p in links)
             if not wt["branch"]:

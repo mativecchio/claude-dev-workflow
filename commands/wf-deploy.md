@@ -131,6 +131,7 @@ Do not continue to the deploy.
 
 **The ticket's MR is merged by now.** Run `~/.claude/scripts/wf-lib.sh tracker-notice merged`
 and act on its `📌` line (move the ticket, then `wf-lib.sh tracker-done merged`) before the deploy.
+After the final summary, offer *After a merge* of `~/.claude/commands/wf-clean.md`.
 
 **Determine TARGET** if it didn't come as an argument: derive it from `branch_model` (integration branch → next environment). If the model doesn't define it, ask.
 
