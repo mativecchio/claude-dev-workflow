@@ -391,7 +391,16 @@ eq  "a checkout.defaultRemote the repo lacks changes nothing" '["doing","done","
 g -C "$RA" config --unset checkout.defaultRemote
 g -C "$RA" remote add origin "$SB/never-fetched"
 board "$RA" > "$SB/m.json"
-eq  "a branch only on a second remote exists, beside origin" '["doing","done","done"]' "$(cols)"
+eq  "a branch on the second remote exists, beside an origin never fetched" '["doing","done","done"]' "$(cols)"
+
+g -C "$RA" update-ref refs/remotes/origin/main main   # origin fetched now, without the branches
+board "$RA" > "$SB/m.json"
+eq  "a copy left on another remote does not keep a deleted branch open" '"done"' "$(item R-1 .col)"
+g -C "$RA" remote remove origin
+echo '{ "base_branch": "upstream/main" }' > "$RA/.claude/workflow/config.json"
+g -C "$RA" commit -q --allow-empty -m "local main follows another remote"
+board "$RA" > "$SB/m.json"
+eq  "a base naming its remote is never the local one" '["doing","done","done"]' "$(cols)"
 
 echo "═══ wf-board: a workspace that is not a git repo ═══"
 N="$SB/ws4"; mkdir -p "$N/specs/T-9" "$N/.claude/workflow" "$N/repos/api/.claude/workflow"

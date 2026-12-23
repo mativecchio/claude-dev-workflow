@@ -59,25 +59,30 @@ sha_of() {  # <full ref>: its sha from $TMP/refs; exit 1 when it is not there
   awk -v r="$1" '$1 == r { print $2; f = 1; exit } END { exit !f }' "$TMP/refs"
 }
 
-# A branch's sha: the local one, else the one on the remote git would pick, else
-# origin's, else any remote's. All of them, because the config can name a remote
-# this repo lacks, and a branch read as gone shows its ticket as Done.
+# A branch's sha: the local one, else its remote's. That is the remote git would
+# pick, else origin, else any other: the first one with refs here, since the config
+# can name one this repo lacks or never fetched. Only that one is asked: a copy left
+# on a fork or a backup does not keep a merged and deleted branch open.
 branch_sha() {  # <repo> <branch>
   local repo="$1" b="$2" r
   sha_of "refs/heads/$b" && return 0
   while IFS= read -r r; do
-    [ -n "$r" ] && sha_of "refs/remotes/$r/$b" && return 0
+    [ -n "$r" ] && grep -qF -- "refs/remotes/$r/" "$TMP/refs" || continue
+    sha_of "refs/remotes/$r/$b"
+    return
   done < <(lib "$repo" remote-of "$b"; printf '\norigin\n'; git -C "$repo" remote 2>/dev/null)
   return 1
 }
 
 ticket_facts() {  # <repo>
-  local repo="$1" base bsha="" rsha="" s br sha ex an fp git_ok=1
+  local repo="$1" base named bsha="" rsha="" s br sha ex an fp git_ok=1
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || git_ok=""
   : > "$TMP/fp"
   if [ -n "$git_ok" ]; then
     git -C "$repo" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/remotes > "$TMP/refs" 2>/dev/null
+    named="$(lib "$repo" base)"   # <remote>/<name>: the local <name> may follow another remote
     while IFS= read -r base; do
+      [ "$base" != "refs/remotes/$named" ] || bsha=""   # base-refs prints the local one first
       case "$base" in
         refs/heads/*) bsha="$(sha_of "$base")" ;;
         refs/remotes/*) rsha="$(sha_of "$base")" ;;
