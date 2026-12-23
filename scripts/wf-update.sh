@@ -18,10 +18,12 @@ WF="$CLAUDE/workflow"
 TMP=""; REPO=""; SAVED=""
 
 cleanup() {
-  [ -z "$SAVED" ] || echo "Previous versions saved in $SAVED"   # also when it failed halfway
-  [ -n "$TMP" ] || return 0
-  git -C "$REPO" worktree remove --force "$TMP/claude-workflow" >/dev/null 2>&1
-  rmdir "$TMP" 2>/dev/null
+  if [ -n "$TMP" ]; then
+    git -C "$REPO" worktree remove --force "$TMP/claude-workflow" >/dev/null 2>&1
+    rmdir "$TMP" 2>/dev/null
+  fi
+  # Last: with the output pipe closed, this ends the script. Also when it failed halfway.
+  [ -z "$SAVED" ] || echo "Previous versions saved in $SAVED"
 }
 
 die() { echo "wf-update: $1" >&2; exit 1; }
