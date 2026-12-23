@@ -926,6 +926,14 @@ if command -v zsh >/dev/null 2>&1; then
      "$(HOME="$HOME" zsh -c "source '$L' 2>/dev/null; _wf_resources_bin" 2>/dev/null)"
 fi
 
+# What wf-clean asks for.
+eq  "base-refs: the local base and the remote's" "refs/heads/develop refs/remotes/upstream/develop" "$(bash "$L" base-refs | tr '\n' ' ' | sed 's/ $//')"
+eq  "remote-of a branch" "upstream" "$(bash "$L" remote-of anything)"
+bash "$L" install-running "$SW" >/dev/null 2>&1; eq "no install running" "1" "$?"
+ln -s "$$ 1" "$(git -C "$SW" rev-parse --absolute-git-dir)/wf-install.lock"
+eq  "an install running, by its pid" "$$" "$(bash "$L" install-running "$SW")"
+rm "$(git -C "$SW" rev-parse --absolute-git-dir)/wf-install.lock"
+
 # worktree-new: find or create, then setup on every path.
 cfg '.worktree={"copy":[".env","conf"],"install":"echo noise; echo \"w=$WF_MAX_WORKERS\" > installed.txt"}'
 rm -f .env; echo "SECRET=1" > .env
