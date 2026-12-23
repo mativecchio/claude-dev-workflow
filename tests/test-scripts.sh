@@ -167,6 +167,56 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 git checkout -q src/b.js; rm -rf "src/new dir" ignored.js .claude/scratch.js
 
+# Documentation is weighed apart, in the three modes, and no limit counts it.
+D0="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
+mkdir -p docs commands tests/fixtures
+seq 1 500 > docs/guide.txt; seq 1 40 > commands/wf-test.md; seq 1 6 > tests/fixtures/case.md
+for m in --weight --size --quick; do
+  D1="$(bash "$S/wf-diff.sh" $m 2>/dev/null)"
+  eq "$m counts docs apart" "$(w "$D0" weight_prod) 546" "$(w "$D1" weight_prod) $(w "$D1" weight_docs)"
+done
+bash "$S/wf-diff.sh" --size >/dev/null 2>&1; eq "docs do not cross the limit" "0" "$?"
+eq "docs are not production files" "$(w "$D0" files_prod)" "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" files_prod)"
+jq '.quick={"max_prod_files":10}' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+bash "$S/wf-diff.sh" --quick >/dev/null 2>&1; eq "docs do not leave the quick track" "0" "$?"
+jq 'del(.quick)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+seq 1 6 > docs/guía.md; seq 1 3 > docs/flow.svg; seq 1 30 > docs/app.js
+D1="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
+eq "accents and diagrams are still docs" "555" "$(w "$D1" weight_docs)"
+eq "code under docs/ is production" "$(( $(w "$D0" weight_prod) + 30 ))" "$(w "$D1" weight_prod)"
+rm -f docs/guía.md docs/flow.svg docs/app.js
+jq '.weight_docs=["docs/*"]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+D1="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
+eq "weight_docs replaces the default" "500" "$(w "$D1" weight_docs)"
+eq "a product .md named test is production" "$(( $(w "$D0" weight_prod) + 40 ))" "$(w "$D1" weight_prod)"
+eq "a product .md counts as a file" "$(( $(w "$D0" files_prod) + 1 ))" "$(w "$D1" files_prod)"
+eq "a .md in a fixtures folder is a test" "$(( $(w "$D0" weight_tests) + 6 ))" "$(w "$D1" weight_tests)"
+mkdir -p src/__fixtures__ src/testdata; seq 1 5 > src/__fixtures__/c.md; seq 1 3 > src/testdata/d.md
+eq "a .md in __fixtures__ or testdata is a test" "$(( $(w "$D1" weight_tests) + 8 ))" \
+   "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_tests)"
+rm -rf src/__fixtures__ src/testdata
+mkdir -p specs/001-a skills/test-runner skills/load-fixtures; seq 1 4 > specs/001-a/spec.md
+seq 1 3 > skills/test-runner/SKILL.md; seq 1 2 > skills/load-fixtures/SKILL.md
+eq "a product .md is no test for a word in its folder" "$(( $(w "$D1" weight_prod) + 9 ))" \
+   "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_prod)"
+rm -rf specs/001-a skills/test-runner skills/load-fixtures; rmdir specs skills 2>/dev/null
+jq '.weight_docs=[]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+eq "weight_docs [] means nothing is docs" "0" "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_docs)"
+jq 'del(.weight_docs)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
+# A rename is weighed by its new path: only the edited lines, in the new class.
+RN="$(mktemp -d)"; ( cd "$RN"; git init -q -b main; git config user.email t@t; git config user.name t
+  mkdir commands guides; seq 1 200 > commands/wf-a.md; seq 1 200 > guides/old.md
+  git add -A; git commit -qm base; git checkout -qb x
+  git mv commands/wf-a.md commands/wf-test.md; git mv guides/old.md guides/new.md
+  seq 1 5 >> commands/wf-test.md; seq 1 7 >> guides/new.md; git add -A; git commit -qm rename )
+D1="$(cd "$RN" && bash "$S/wf-diff.sh" --weight 2>/dev/null)"
+eq "a renamed document is docs" "0 0 12" "$(w "$D1" weight_prod) $(w "$D1" weight_tests) $(w "$D1" weight_docs)"
+mkdir -p "$RN/.claude/workflow"; echo '{"weight_docs":["guides/*"]}' > "$RN/.claude/workflow/config.json"
+D1="$(cd "$RN" && bash "$S/wf-diff.sh" --weight 2>/dev/null)"
+eq "a renamed product .md is production" "5 0 7" "$(w "$D1" weight_prod) $(w "$D1" weight_tests) $(w "$D1" weight_docs)"
+rm -rf "$RN"
+rm -rf docs/guide.txt commands/wf-test.md tests/fixtures/case.md; rmdir docs commands tests/fixtures tests 2>/dev/null
+
 echo "═══ wf-checks ═══"
 J="$(bash "$S/wf-checks.sh" --json)"
 eq "detects that checks exist"  "true"  "$(printf '%s' "$J" | jq -r .configured)"
