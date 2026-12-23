@@ -227,6 +227,19 @@ eq  "unbound: only once" "" "$(titled_in c2 "$SB/.worktrees/MA-40/app" "$SB/t-no
 eq  "naming does not bind the session" "null" "$(jq -r .ticket "$WF_HOME/session-tickets/c2.json" 2>/dev/null)"
 eq  "unbound: an inherited name is replaced" "MA-40" "$(titled_in c3 "$SB/.worktrees/MA-40/app" "$SB/t-own.jsonl")"
 eq  "unbound: a name given with /rename is kept" "" "$(titled_in c4 "$SB/.worktrees/MA-40/app" "$SB/t-user.jsonl")"
+# A key the hook has used as a title, typed by the user in this session.
+{ cat "$SB/t-none.jsonl"; cat "$SB/t-own.jsonl"; } > "$SB/t-typed.jsonl"
+eq  "a /rename to another ticket's key is kept" "" "$(titled_in c5 "$SB/.worktrees/MA-40/app" "$SB/t-typed.jsonl")"
+{ cat "$SB/t-own.jsonl"; cat "$SB/t-none.jsonl"; cat "$SB/t-own.jsonl"; } > "$SB/t-again.jsonl"
+eq  "an inherited name written again later is replaced" "MA-40" "$(titled_in c6 "$SB/.worktrees/MA-40/app" "$SB/t-again.jsonl")"
+{ cat "$SB/t-again.jsonl"; printf '{"type":"custom-title","customTitle":"MA-40"}\n'; cat "$SB/t-own.jsonl"; } > "$SB/t-back.jsonl"
+WF_SESSION_ID=c6 bash "$S" bind MA-30 >/dev/null
+eq  "a /rename back to the inherited name is kept" "" "$(titled c6 "$SB/t-back.jsonl")"
+# Reading in another ticket's checkout does not rename; the first change does.
+printf '{"type":"custom-title","customTitle":"MA-40"}\n' > "$SB/t-40.jsonl"
+eq  "unbound: moving to another checkout keeps the name" "" "$(titled_in c2 "$SB/.worktrees/ma-12/app" "$SB/t-40.jsonl")"
+WF_SESSION_ID=c2 bash "$S" bind MA-12 >/dev/null
+eq  "the first change names it after the ticket it ties" "MA-12" "$(titled_in c2 "$SB/.worktrees/ma-12/app" "$SB/t-40.jsonl")"
 rm -f "$WF_HOME/session-tickets/0-corrupt.json"
 
 git -C "$SB/app" worktree prune 2>/dev/null

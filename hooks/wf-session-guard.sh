@@ -13,11 +13,12 @@
 #   UserPromptSubmit
 #     Names the session after its ticket, as /rename would, so other sessions
 #     can address it with SendMessage and the user sees the ticket in the session
-#     list. Until the session is tied to a ticket, the checkout's is used, as in
-#     the status line. A name the user gave with /rename is kept: the transcript
-#     records every title, and a last one this hook did not set is theirs. After
-#     /clear the last one may come from the previous session, so it is looked up
-#     in every session's record.
+#     list. A session not tied to a ticket yet is named once, after its checkout's:
+#     going to read in another checkout does not rename it, or two sessions would
+#     answer to one name. A name the user gave with /rename is kept: the
+#     transcript records every title, and a last one this hook did not set is
+#     theirs. After /clear the transcript opens with the previous session's
+#     title; it is replaced when this hook gave it to some session.
 #
 # It asks, it never blocks. Fail-open: any error exits 0 with no output.
 # WF_SESSION_GUARD=ask (default) | observe (only records session_cross) | off
@@ -40,10 +41,18 @@ SID="$(jget '.session_id')"; [ -n "$SID" ] || exit 0
 EVENT="$(jget '.hook_event_name')"
 CWD="$(jget '.cwd')"; [ -n "$CWD" ] || CWD="$PWD"
 
-# Whether this hook gave a title to any session. One jq per file, so a corrupt
-# record cannot hide the others.
-hook_title() {  # hook_title <title>
+last_title() {  # stdin: transcript lines → the last title in them
+  grep -F '"type":"custom-title"' 2>/dev/null |
+    jq -r 'select(.type == "custom-title") | .customTitle // empty' 2>/dev/null | tail -n 1
+}
+
+# Whether a title came from the previous session, through /clear, and this hook
+# gave it there. An inherited title is in the transcript before the first user
+# entry; a later one was typed here. One jq per record, so a corrupt one cannot
+# hide the others.
+inherited_title() {  # inherited_title <title> <transcript>
   local f
+  [ "$(sed '/"type":"user"/q' "$2" 2>/dev/null | last_title)" = "$1" ] || return 1
   while IFS= read -r f; do
     [ "$(jq -r '.titled // empty' "$f" 2>/dev/null)" = "$1" ] && return 0
   done < <(grep -lF -- "\"$1\"" "$SESS_DIR"/*.json 2>/dev/null)
@@ -51,15 +60,20 @@ hook_title() {  # hook_title <title>
 }
 
 if [ "$EVENT" = "UserPromptSubmit" ]; then
-  T="$(ws_bound "$SID" 2>/dev/null)" || T="$(ws_ticket_of "$CWD" 2>/dev/null)" || exit 0
   F="$(ws_session_file "$SID")"
   TITLED="$(jq -r '.titled // empty' "$F" 2>/dev/null)"
+  if ! T="$(ws_bound "$SID" 2>/dev/null)"; then
+    [ -z "$TITLED" ] || exit 0
+    T="$(ws_ticket_of "$CWD" 2>/dev/null)" || exit 0
+  fi
   [ "$TITLED" = "$T" ] && exit 0
   TP="$(jget '.transcript_path')"
   if [ -n "$TP" ] && [ -f "$TP" ]; then
-    LAST="$(grep -F '"type":"custom-title"' "$TP" 2>/dev/null |
-      jq -r 'select(.type == "custom-title") | .customTitle // empty' 2>/dev/null | tail -n 1)"
-    [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ] && ! hook_title "$LAST" && exit 0
+    LAST="$(last_title < "$TP")"
+    if [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ]; then
+      # Once this session has been named, any other title was typed in it.
+      [ -z "$TITLED" ] && inherited_title "$LAST" "$TP" || exit 0
+    fi
   fi
   ws_write_session "$SID" --arg t "$T" '.titled = $t' || exit 0
   jq -cn --arg t "$T" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit", sessionTitle:$t}}'
