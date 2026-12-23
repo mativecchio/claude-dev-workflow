@@ -120,7 +120,7 @@ class Repo:
 
     def remote_tips(self, remote):
         """{branch: sha} on the remote now. Raises Failed when it does not answer."""
-        text = self.git("ls-remote", "--heads", remote, timeout=15)
+        text = self.git("ls-remote", "--heads", remote, timeout=10)
         return {ref[len("refs/heads/"):]: sha for sha, ref in (line.split("\t", 1) for line in text.splitlines() if "\t" in line)}
 
     def upstream(self, branch):

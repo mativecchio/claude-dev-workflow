@@ -63,7 +63,7 @@ class Look:
             re.compile(self.pattern)
         except re.error:
             self.pattern = KEY
-        self.states = {}
+        self.states, self.silent = {}, set()
         for f in sorted(Path(repo.lib("tickets-root") or repo.root).glob("*/state.json")):
             branch = as_json(f.read_text(errors="replace"), dict).get("branch") if os.access(f, os.R_OK) else ""
             self.states[f.parent.name] = branch if isinstance(branch, str) else ""
@@ -71,7 +71,10 @@ class Look:
         ready = cfg.get("ready") if isinstance(cfg.get("ready"), dict) else {}
         self.home = self.base_remote or repo.lib("remote-of")
         self.tool = host.tool_for(repo.try_git("remote", "get-url", self.home), ready.get("code_host")) if self.home else ""
-        if not self.tool:
+        if self.tool and self.home in self.silent:  # the same server: it would only wait again
+            self.tool = ""
+            self.note("decided from git only, which does not see a squash: %s did not answer" % self.home)
+        elif not self.tool:
             self.note("the code host is not one gh or glab answers for: decided from git only, which does not see a squash")
         self.owners = repo.owners()
         self.linked = repo.worktrees()
@@ -86,10 +89,14 @@ class Look:
     def _base(self):
         """The ref that proves a merge: the remote's base when there is one, since a merge nobody
         pushed is only here."""
-        try:
-            err = git.run(["bash", str(git.LIB), "base-start"], self.repo.root, timeout=60)[2]
-        except git.Failed as e:
-            err = "⚠ %s" % e
+        remote = self.repo.lib("remote-of")
+        if self.on_remote(remote, "") is None:  # one short question first: the fetch waits much longer
+            err = "could not reach %s" % remote
+        else:
+            try:
+                err = git.run(["bash", str(git.LIB), "base-start"], self.repo.root, timeout=60)[2]
+            except git.Failed as e:
+                err = "⚠ %s" % e
         # base-start also warns of a local base that went its own way: no matter here.
         stale = next((line for line in err.splitlines() if re.search("could not reach|may be newer|did not answer", line)), "")
         if stale:
@@ -111,6 +118,8 @@ class Look:
                 self.tips[remote] = self.repo.remote_tips(remote)
             except git.Failed as e:
                 self.tips[remote] = None
+                if isinstance(e, git.NoAnswer):
+                    self.silent.add(remote)
                 self.note("%s did not answer, so its branches were not looked at: %s" % (remote, e))
         return None if self.tips[remote] is None else self.tips[remote].get(branch, "")
 
@@ -155,7 +164,7 @@ class Look:
     def of_worktree(self, wt):
         path, repo, f = wt["path"], self.repo, self.named(wt)
         f.update({
-             "head": wt["head"], "branch": wt["branch"], "detached": not wt["branch"], "locked": wt["locked"],
+             "head": wt["head"], "branch": wt["branch"], "detached": not wt["branch"], "locked": wt["locked"], "prunable": wt["prunable"],
              "sessions": [name for folder, name, tickets in self.open
                           if holds(path, folder) or tickets & {f["ticket"].lower(), Path(path).parent.name.lower()}], "session_doubt": self.doubt,
              "here": holds(path, os.getcwd()),
@@ -268,6 +277,7 @@ def show(rows, notes):
             print("\n%s (%d)" % (title, len(group)))
         for f in group:
             where = (f["branch"] or "no branch") + (" (detached)" if f.get("detached") else "")
+            where += ", its folder is gone" if f.get("prunable") and not f.get("broken") else ""
             print("  %s\n      %s: %s" % (f["id"], where, "; ".join(text for _, text in f["reasons"])))
             if f.get("ignored") and cls != rules.IN_USE:
                 names = f["ignored"]
