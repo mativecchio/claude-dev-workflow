@@ -191,14 +191,15 @@ eq "weight_docs replaces the default" "500" "$(w "$D1" weight_docs)"
 eq "a product .md named test is production" "$(( $(w "$D0" weight_prod) + 40 ))" "$(w "$D1" weight_prod)"
 eq "a product .md counts as a file" "$(( $(w "$D0" files_prod) + 1 ))" "$(w "$D1" files_prod)"
 eq "a .md in a fixtures folder is a test" "$(( $(w "$D0" weight_tests) + 6 ))" "$(w "$D1" weight_tests)"
-mkdir -p src/__fixtures__; seq 1 8 > src/__fixtures__/c.md
-eq "a .md in __fixtures__ is a test" "$(( $(w "$D1" weight_tests) + 8 ))" \
+mkdir -p src/__fixtures__ src/testdata; seq 1 5 > src/__fixtures__/c.md; seq 1 3 > src/testdata/d.md
+eq "a .md in __fixtures__ or testdata is a test" "$(( $(w "$D1" weight_tests) + 8 ))" \
    "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_tests)"
-rm -rf src/__fixtures__
-mkdir -p specs/001-a skills/test-runner; seq 1 4 > specs/001-a/spec.md; seq 1 5 > skills/test-runner/SKILL.md
+rm -rf src/__fixtures__ src/testdata
+mkdir -p specs/001-a skills/test-runner skills/load-fixtures; seq 1 4 > specs/001-a/spec.md
+seq 1 3 > skills/test-runner/SKILL.md; seq 1 2 > skills/load-fixtures/SKILL.md
 eq "a product .md is no test for a word in its folder" "$(( $(w "$D1" weight_prod) + 9 ))" \
    "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_prod)"
-rm -rf specs/001-a skills/test-runner; rmdir specs skills 2>/dev/null
+rm -rf specs/001-a skills/test-runner skills/load-fixtures; rmdir specs skills 2>/dev/null
 jq '.weight_docs=[]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 eq "weight_docs [] means nothing is docs" "0" "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_docs)"
 jq 'del(.weight_docs)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json

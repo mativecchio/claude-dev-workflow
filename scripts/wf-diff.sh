@@ -206,10 +206,12 @@ case "$MODE" in
       done <<< "$DOCS"
       [ "$skip" -eq 1 ] && { docs=$((docs + add + del)); continue; }
       # A .md is a test for a whole folder name, never for a word in its path:
-      # commands/wf-test.md and specs/001-login/spec.md can be the product.
+      # commands/wf-test.md and specs/001-login/spec.md can be the product. A
+      # project with test data under another name lists it in `weight_exclude`.
       kind="$path"
       case "/$path" in
-        */test/*.md|*/tests/*.md|*/__tests__/*.md|*/spec/*.md|*fixtures/*.md|*/__fixtures__/*.md) kind=test ;;
+        */test/*.md|*/tests/*.md|*/__tests__/*.md|*/spec/*.md|*/testdata/*.md|*/test-data/*.md|*/test_data/*.md|\
+        */fixtures/*.md|*/__fixtures__/*.md|*/test-fixtures/*.md) kind=test ;;
         *.md) kind=product ;;
       esac
       case "$kind" in
