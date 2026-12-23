@@ -186,7 +186,7 @@ case "$MODE" in
     [ -n "$EXCL" ] || EXCL=$'*.lock\npackage-lock.json\nyarn.lock\npnpm-lock.yaml\n*.snap\ndist/*\nbuild/*\n*.generated.*\n*/locales/*\n*/locale/*\n*.po\n*.mo'
     DOCS="$(wf_config '.weight_docs[]?' 2>/dev/null)"
     [ -n "$DOCS" ] || [ "$(wf_config '.weight_docs | type' 2>/dev/null)" = "array" ] ||
-      DOCS=$'*.md\ndocs/*.mdx\ndocs/*.rst\ndocs/*.txt'
+      DOCS=$'*.md\ndocs/*.mdx\ndocs/*.rst\ndocs/*.adoc\ndocs/*.txt\ndocs/*.svg\ndocs/*.puml\ndocs/*.mmd\ndocs/*.drawio'
     STATS="$(weight_stats)"
     prod=0; tests=0; docs=0; prod_files=0
     while IFS=$'\t' read -r add del path; do
@@ -205,9 +205,13 @@ case "$MODE" in
         case "$path" in $pat) skip=1; break ;; esac
       done <<< "$DOCS"
       [ "$skip" -eq 1 ] && { docs=$((docs + add + del)); continue; }
-      # A .md is a test for its folder, never for its name (commands/wf-test.md).
+      # A .md is a test for a whole folder name, never for a word in its path:
+      # commands/wf-test.md and specs/001-login/spec.md can be the product.
       kind="$path"
-      case "$path" in */*.md) kind="${path%/*}" ;; *.md) kind="" ;; esac
+      case "/$path" in
+        */test/*.md|*/tests/*.md|*/__tests__/*.md|*/spec/*.md|*fixtures/*.md|*/__fixtures__/*.md) kind=test ;;
+        *.md) kind=product ;;
+      esac
       case "$kind" in
         *test*|*spec*|*__tests__*|*fixtures*|*.stories.*) tests=$((tests + add + del)) ;;
         *) prod=$((prod + add + del)); prod_files=$((prod_files + 1)) ;;

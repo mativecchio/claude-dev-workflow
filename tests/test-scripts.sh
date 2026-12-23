@@ -180,11 +180,11 @@ eq "docs are not production files" "$(w "$D0" files_prod)" "$(w "$(bash "$S/wf-d
 jq '.quick={"max_prod_files":10}' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 bash "$S/wf-diff.sh" --quick >/dev/null 2>&1; eq "docs do not leave the quick track" "0" "$?"
 jq 'del(.quick)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
-seq 1 9 > docs/guía.md; seq 1 30 > docs/app.js
+seq 1 6 > docs/guía.md; seq 1 3 > docs/flow.svg; seq 1 30 > docs/app.js
 D1="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
-eq "a name with an accent is still docs" "555" "$(w "$D1" weight_docs)"
+eq "accents and diagrams are still docs" "555" "$(w "$D1" weight_docs)"
 eq "code under docs/ is production" "$(( $(w "$D0" weight_prod) + 30 ))" "$(w "$D1" weight_prod)"
-rm -f docs/guía.md docs/app.js
+rm -f docs/guía.md docs/flow.svg docs/app.js
 jq '.weight_docs=["docs/*"]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 D1="$(bash "$S/wf-diff.sh" --size 2>/dev/null)"
 eq "weight_docs replaces the default" "500" "$(w "$D1" weight_docs)"
@@ -195,6 +195,10 @@ mkdir -p src/__fixtures__; seq 1 8 > src/__fixtures__/c.md
 eq "a .md in __fixtures__ is a test" "$(( $(w "$D1" weight_tests) + 8 ))" \
    "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_tests)"
 rm -rf src/__fixtures__
+mkdir -p specs/001-a skills/test-runner; seq 1 4 > specs/001-a/spec.md; seq 1 5 > skills/test-runner/SKILL.md
+eq "a product .md is no test for a word in its folder" "$(( $(w "$D1" weight_prod) + 9 ))" \
+   "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_prod)"
+rm -rf specs/001-a skills/test-runner; rmdir specs skills 2>/dev/null
 jq '.weight_docs=[]' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 eq "weight_docs [] means nothing is docs" "0" "$(w "$(bash "$S/wf-diff.sh" --size 2>/dev/null)" weight_docs)"
 jq 'del(.weight_docs)' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
