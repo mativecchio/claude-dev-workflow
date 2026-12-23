@@ -55,7 +55,7 @@ not start until the spec passed a double review, configurable in config.json.
 
 ### WF-7 — After creating a worktree, offer to continue in this session
 
-**Status:** ready · **Horizon:** next · **Lane:** product
+**Status:** in progress · **Horizon:** next · **Lane:** product
 **Depends on:** — · **Needs you:** —
 **Ticket:** QUICK-20261217-worktree-exits · **Area:** worktrees · **Opened:** 2026-12-14
 
@@ -64,14 +64,21 @@ continue here, only when the session has no other ticket in progress (it moves t
 the guard binds it to the new ticket), or open a new session there, the default when this session
 already works on another ticket. Prose in the three commands plus a guard test.
 
-Evidence and a requirement, 2026-12-17: the repo-backlog session did exactly this (created its
-worktree and kept working from the main checkout). The status line (`cmd_statusline`,
-`scripts/wf-session.sh:396`) then showed the branch of the session's folder
-(`feat/spec-manual-testing`) and "⚠ this checkout is QUICK-20261216-SPEC-MANUAL-TESTING", not the
-branch the work was on. For this exit to be usable the status line must show both: the session's
-folder (dimmed) and, when the bound ticket has a worktree elsewhere (`wf-lib.sh worktree`), that
-worktree and its branch (`→ .worktrees/<ticket> <branch>`), without the ⚠ in that case. Also
-matters for WF-9.
+The status line for a session that works a ticket from another folder is WF-44.
+
+### WF-44 — Status line: show the ticket's worktree when the session is in another folder
+
+**Status:** ready · **Horizon:** later · **Lane:** product
+**Depends on:** WF-7 (soft) · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-23
+
+Split from WF-7. On 2026-12-17 the repo-backlog session created its worktree and kept working from the
+main checkout. The status line (`cmd_statusline`, `scripts/wf-session.sh`) then showed the branch of the
+session's folder and "⚠ this checkout is QUICK-20261216-SPEC-MANUAL-TESTING", not the branch the work was
+on. When the ticket the session is tied to has a worktree elsewhere (`wf-lib.sh worktree`), show both: the
+session's folder (dimmed) and that worktree with its branch (`→ .worktrees/<ticket> <branch>`), without the
+⚠. A session that moves to the worktree already shows the right branch, so WF-7 does not need this; it
+matters for sessions that do not move, and for WF-9.
 
 ### WF-35 — Keep the main checkout on its base branch
 
@@ -110,7 +117,7 @@ session per checkout. Today `guides/ticket-resolution.md` requires a session ope
 checkout, because scripts resolve ticket, branch and diff from the current directory. Doing it means
 scripts take the checkout explicitly, while the guard still ties one session to one unit of work.
 Non-code work (backlog, discover, product-owner, board) already works from the workspace. Related:
-WF-7, WF-10.
+WF-7, WF-10, WF-44.
 
 ### WF-10 — Bind a session to what the user opened it for, and ask before renaming it
 
