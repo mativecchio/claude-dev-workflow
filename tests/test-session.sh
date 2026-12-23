@@ -246,6 +246,13 @@ eq  "a fork does not keep its parent's name" "MA-40" "$(titled_in c8 "$SB/.workt
 titled_in c9 "$SB/.worktrees/MA-40/app" "$SB/t-own.jsonl" >/dev/null   # emitted, never applied
 WF_SESSION_ID=c9 bash "$S" bind MA-30 >/dev/null
 eq  "a name that never took effect does not freeze the inherited one" "MA-30" "$(titled c9 "$SB/t-own.jsonl")"
+# On the first prompt the transcript may not exist yet; the input has the name.
+launched() {  # launched <session> <name>
+  printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"hi","transcript_path":"%s","session_title":"%s"}' \
+    "$1" "$SB/.worktrees/MA-40/app" "$SB/t-missing.jsonl" "$2" | hook | jq -r '.hookSpecificOutput.sessionTitle // empty'
+}
+eq  "a name given at launch is kept before the transcript exists" "" "$(launched c10 Tests)"
+eq  "no name and no transcript yet: named" "MA-40" "$(launched c11 "")"
 # Reading in another ticket's checkout does not rename; the first change does.
 printf '{"type":"custom-title","customTitle":"MA-40"}\n' > "$SB/t-40.jsonl"
 eq  "unbound: moving to another checkout keeps the name" "" "$(titled_in c2 "$SB/.worktrees/ma-12/app" "$SB/t-40.jsonl")"

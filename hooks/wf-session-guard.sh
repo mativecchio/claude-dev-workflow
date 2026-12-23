@@ -72,9 +72,13 @@ if [ "$EVENT" = "UserPromptSubmit" ]; then
   if [ -n "$TP" ] && [ -f "$TP" ]; then
     LAST="$(grep -F '"type":"custom-title"' "$TP" 2>/dev/null |
       jq -r 'select(.type == "custom-title") | .customTitle // empty' 2>/dev/null | tail -n 1)"
-    if [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ]; then
-      hook_title "$LAST" && ! typed_title "$LAST" "$TP" || exit 0
-    fi
+  else
+    # On the first prompt the transcript may not exist yet: a name given at
+    # launch (claude -n) is only in the input.
+    LAST="$(jget '.session_title')"
+  fi
+  if [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ]; then
+    hook_title "$LAST" && ! typed_title "$LAST" "$TP" || exit 0
   fi
   ws_write_session "$SID" --arg t "$T" '.titled = $t' || exit 0
   jq -cn --arg t "$T" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit", sessionTitle:$t}}'
