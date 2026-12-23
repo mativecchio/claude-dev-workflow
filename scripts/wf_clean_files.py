@@ -44,8 +44,8 @@ def _in_repo(root, entry):
     when it is outside, where a worktree holds nothing of it."""
     if not entry:
         return ""
-    full = os.path.join(root, entry)
-    real = os.path.join(os.path.realpath(os.path.dirname(full.rstrip("/"))), os.path.basename(full.rstrip("/")))
+    full = os.path.normpath(os.path.join(root, entry))
+    real = os.path.join(os.path.realpath(os.path.dirname(full)), os.path.basename(full))
     for path, base in ((full, root), (real, os.path.realpath(root)), (os.path.realpath(full), os.path.realpath(root))):
         inside = os.path.relpath(path, base)
         if inside.split(os.sep)[0] != "..":
