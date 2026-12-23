@@ -272,6 +272,9 @@ upd; check "a command main does not have: told, kept, exit 0" "[ $RC -eq 0 ] && 
 rm "$IC/commands/wf-mine.md"
 jq 'del(.hooks)' "$IC/settings.json" > "$G/s" && mv "$G/s" "$IC/settings.json"
 upd; check "hooks lost from settings.json come back" "[ $RC -eq 0 ] && grep -q wf-session-guard.sh $IC/settings.json"
+upd; check "settings.json unchanged: not mentioned" "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q 'settings.json'"
+jq '.statusLine.padding = 2' "$IC/settings.json" > "$G/s" && mv "$G/s" "$IC/settings.json"
+upd; check "settings.json rewritten: told and saved" "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'updated  settings.json' && grep -lq padding $IC/workflow/backups/update-*/settings.json"
 git -C "$R" show main~1:guides/checks.md > "$IC/workflow/guides/checks.md"
 mkdir "$G/gone"; OUT="$(cd "$G/gone" && rmdir "$G/gone" && inst 20 bash "$IC/scripts/wf-update.sh" 2>&1)"; RC=$?
 check "from a folder that is gone: no false conflict" "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q CONFLICT"

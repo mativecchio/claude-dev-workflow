@@ -15,7 +15,7 @@
 
 CLAUDE="$HOME/.claude"
 WF="$CLAUDE/workflow"
-TMP=""; REPO=""
+TMP=""; REPO=""; SAVED=""
 
 cleanup() {
   [ -n "$TMP" ] || return 0
@@ -57,6 +57,12 @@ section_in_main() {  # section_in_main <section>
   return 1
 }
 
+# Keeps a copy of a file about to be replaced, in one folder per run.
+save() {  # save <file> <its path under ~/.claude>
+  [ -n "$SAVED" ] || { mkdir -p "$WF/backups" && SAVED="$(mktemp -d "$WF/backups/update-$(date +%Y%m%d-%H%M%S)-XXXX")"; } || return 1
+  mkdir -p "$(dirname "$SAVED/$2")" && cp -p "$1" "$SAVED/$2"
+}
+
 # Prints what --check found, and fails, unless the only differences are commands
 # main does not have: install.sh leaves those alone, so they are only named.
 verify() {  # verify <checkout>
@@ -70,7 +76,7 @@ verify() {  # verify <checkout>
 
 # One function, read whole before it runs: the install replaces this very file.
 main() {
-  local replace=0 new f t old saved changed=0 conflicts=()
+  local replace=0 new f t old changed=0 conflicts=()
   case "${1:-}" in '') ;; --replace) replace=1 ;; *) die "usage: wf-update.sh [--replace]" ;; esac
   command -v jq >/dev/null 2>&1 || die "jq is required"
   REPO="$(jq -r '.repo_path // empty' "$WF/config.json" 2>/dev/null)"
@@ -108,17 +114,21 @@ main() {
       printf '  %s\n' "${conflicts[@]}"
       exit 3
     fi
-    mkdir -p "$WF/backups" && saved="$(mktemp -d "$WF/backups/update-$(date +%Y%m%d-%H%M%S)-XXXX")" || die "could not save the replaced files"
     for t in "${conflicts[@]}"; do
-      f="$saved/${t#"$CLAUDE/"}"
-      mkdir -p "$(dirname "$f")" && cp -p "$t" "$f" || die "could not save $t; nothing installed"
+      save "$t" "${t#"$CLAUDE/"}" || die "could not save $t; nothing installed"
     done
-    echo "Saved before replacing: $saved"
   fi
 
+  old="$new/.settings-before"   # goes with the worktree
+  [ ! -f "$CLAUDE/settings.json" ] || cp -p "$CLAUDE/settings.json" "$old" || die "could not copy settings.json; nothing installed"
   # --force: install.sh asks for a checkout on main, and this one is origin/main.
   f="$(WF_REPO_PATH="$REPO" bash "$new/install.sh" --force </dev/null 2>&1)" || { printf '%s\n' "$f" >&2; die "install.sh failed"; }
   printf '%s\n' "$f" | grep '⚠'
+  if [ -f "$old" ] && [ "$(jq -S . "$old" 2>/dev/null)" != "$(jq -S . "$CLAUDE/settings.json" 2>/dev/null)" ]; then
+    echo "  updated  settings.json (hooks or status line)"
+    save "$old" settings.json || echo "  ⚠ could not save the previous settings.json"
+  fi
+  [ -z "$SAVED" ] || echo "Previous versions saved in $SAVED"
   verify "$new" || die "installed, but the check above found differences"
   echo "Installed and verified."
   exit 0
