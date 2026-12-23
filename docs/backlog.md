@@ -241,16 +241,6 @@ them `wf-session.sh`, `wf-daily.sh`, `wf-resources.sh`, `wf-session-guard.sh`, `
 The README's *Repo structure* leaves out `guides/`, the team agents, several hooks and `wf-session`,
 `wf-daily` and `wf-voice`, and the README never mentions the `mr_size` config key.
 
-### WF-33 — `wf-board.sh` finds branches only on `origin`
-
-**Status:** ready · **Horizon:** later · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
-**Area:** git · **Opened:** 2026-12-22
-
-`ref_sha` and `ticket_facts` read `refs/remotes/origin` only, so in a repo whose remote has another
-name the board cannot see merged or remote ticket branches. Use `_wf_remote`, as `wf-diff.sh` does
-since WF-19.
-
 ### WF-36 — `base_branch` written as `<remote>/<name>`
 
 **Status:** to decide · **Horizon:** later · **Lane:** foundation
@@ -446,3 +436,4 @@ Log entries and tech debt with no id, and why:
 | WF-34 — A final step that updates the documentation when the change needs it | 2026-12-22 | PR #24 |
 | WF-32 — Clean up a ticket's worktree and branches after its merge | 2026-12-23 | PRs #26, #29 |
 | WF-28 — Documentation weighed apart from production | 2026-12-23 | PR #25 |
+| WF-33 — `wf-board.sh` finds branches on any remote | 2026-12-23 | PR #28 |
