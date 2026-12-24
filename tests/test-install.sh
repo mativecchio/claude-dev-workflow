@@ -238,6 +238,62 @@ check "files still come from the worktree"     "echo \"\$OUT\" | grep -q 'Instal
 OUT="$(inst 7 env -u WF_INSTALL_FORCE "$W/install.sh" 2>&1)"; RC=$?
 check "worktree on its branch: warned, exits 2" "[ $RC -eq 2 ] && echo \"\$OUT\" | grep -q 'on ticket-x, not main'"
 check "worktree: names the main checkout"     "echo \"\$OUT\" | grep -q '→ $R/install.sh'"
+
+echo "═══ CASE 11 — wf-update ═══"
+# The repo sits on a work branch with uncommitted work; its origin is ahead.
+gq checkout -q main; git clone -q --bare "$R" "$G/origin.git"; gq remote add origin "$G/origin.git"
+H="$G/home20"; IC="$H/.claude"
+inst 20 "$R/install.sh" >/dev/null 2>&1
+echo "one" >> "$R/guides/checks.md"; gq commit -q -am one; gq push -q origin main
+gq checkout -q -B work HEAD~1; echo dirty > "$R/dirty.txt"
+upd() { OUT="$(inst 20 env -u WF_INSTALL_FORCE bash "$IC/scripts/wf-update.sh" "$@" 2>&1)"; RC=$?; }
+upd
+check "installs origin/main from a work branch" "[ $RC -eq 0 ] && [ \"\$(tail -1 $IC/workflow/guides/checks.md)\" = one ]"
+check "says what it updates, and only that"     "[ \"\$(echo \"\$OUT\" | grep -cE '^  (new|updated|CONFLICT)')\" = 1 ] && echo \"\$OUT\" | grep -q 'updated  guides/checks.md'"
+check "the checkout keeps its branch and work"  "[ \"\$(git -C $R branch --show-current)\" = work ] && [ -f $R/dirty.txt ]"
+check "no worktree is left behind"              "[ \"\$(git -C $R worktree list | grep -c detached)\" = 0 ]"
+check "repo_path is still the main checkout"    "[ \"\$(jq -r .repo_path $IC/workflow/config.json)\" = \"$R\" ]"
+upd; check "again: no file changes"             "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'no file changes'"
+echo "by hand" >> "$IC/commands/wf.md"; rm "$IC/commands/wf-jira.md"
+upd
+check "a file edited by hand: exit 3, named"    "[ $RC -eq 3 ] && echo \"\$OUT\" | grep -q 'CONFLICT commands/wf.md'"
+check "a conflict installs nothing"             "[ ! -f $IC/commands/wf-jira.md ] && grep -q 'by hand' $IC/commands/wf.md"
+upd --replace
+check "--replace: installed"                    "[ $RC -eq 0 ] && [ -f $IC/commands/wf-jira.md ] && ! grep -q 'by hand' $IC/commands/wf.md"
+check "--replace: the old file is saved"        "grep -q 'by hand' $IC/workflow/backups/update-*/commands/wf.md"
+sed -i.bak 's/^### Improving the system$/### Mine/' "$IC/CLAUDE.md"; echo "outside" >> "$IC/CLAUDE.md"
+upd; check "the section of CLAUDE.md edited: exit 3" "[ $RC -eq 3 ] && echo \"\$OUT\" | grep -q 'CONFLICT the section of CLAUDE.md'"
+upd --replace; check "text outside the section stays" "[ $RC -eq 0 ] && grep -q '^outside' $IC/CLAUDE.md && ! grep -q '^### Mine' $IC/CLAUDE.md"
+sed -i.bak 's/^<!-- claude-workflow -->$/<!-- claude-workflow --> /; s/^### Improving the system$/### Mine/' "$IC/CLAUDE.md"
+upd; check "a section with an inexact marker: exit 3" "[ $RC -eq 3 ] && grep -q '^### Mine' $IC/CLAUDE.md"
+upd --replace
+echo mine > "$IC/commands/wf-mine.md"
+upd; check "a command main does not have: told, kept, exit 0" "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'wf-mine.md' && [ -f $IC/commands/wf-mine.md ]"
+rm "$IC/commands/wf-mine.md"
+jq 'del(.hooks)' "$IC/settings.json" > "$G/s" && mv "$G/s" "$IC/settings.json"
+upd; check "hooks lost from settings.json come back" "[ $RC -eq 0 ] && grep -q wf-session-guard.sh $IC/settings.json"
+upd; check "settings.json unchanged: not mentioned" "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q 'settings.json'"
+jq '.statusLine.padding = 2' "$IC/settings.json" > "$G/s" && mv "$G/s" "$IC/settings.json"
+upd; check "settings.json rewritten: told and saved" "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'updated  settings.json' && grep -lq padding $IC/workflow/backups/update-*/settings.json"
+N="$(ls -d "$IC"/workflow/backups/update-* | wc -l)"; upd
+check "nothing to save: no folder left behind" "[ $RC -eq 0 ] && [ \"\$(ls -d $IC/workflow/backups/update-* | wc -l)\" = \"$N\" ]"
+mkdir "$G/bin"; printf '#!/bin/sh\nexit 1\n' > "$G/bin/chmod"; chmod +x "$G/bin/chmod"
+echo "by hand 2" >> "$IC/commands/wf.md"; PATH="$G/bin:$PATH" upd --replace
+AT="$(echo "$OUT" | sed -n 's/^Previous versions saved in //p')"
+check "a failed install: exit 1, says where the copies are" "[ $RC -eq 1 ] && grep -q 'by hand 2' '$AT/commands/wf.md' && [ -f '$AT/settings.json' ]"
+upd
+git -C "$R" show main~1:guides/checks.md > "$IC/workflow/guides/checks.md"
+mkdir "$G/gone"; OUT="$(cd "$G/gone" && rmdir "$G/gone" && inst 20 bash "$IC/scripts/wf-update.sh" 2>&1)"; RC=$?
+check "from a folder that is gone: no false conflict" "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q CONFLICT"
+git clone -q --separate-git-dir "$G/sep.git" "$G/origin.git" "$G/sep"
+jq --arg p "$G/sep" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
+upd; check "a separate git dir: repo_path is kept" "[ $RC -eq 0 ] && [ \"\$(jq -r .repo_path $IC/workflow/config.json)\" = \"$G/sep\" ]"
+jq --arg p "$R" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
+gq checkout -q -B unmerged main; echo "unmerged" >> "$R/hooks/wf-ready.sh"; gq commit -q -am unmerged
+cp "$R/hooks/wf-ready.sh" "$IC/hooks/"
+upd; check "a file from a branch not merged: exit 3" "[ $RC -eq 3 ] && echo \"\$OUT\" | grep -q 'CONFLICT hooks/wf-ready.sh'"
+gq remote set-url origin "$G/nowhere.git"
+upd --replace; check "no fetch: exit 1, nothing installed" "[ $RC -eq 1 ] && grep -q '^unmerged' $IC/hooks/wf-ready.sh"
 rm -rf "$G"
 
 echo ""
