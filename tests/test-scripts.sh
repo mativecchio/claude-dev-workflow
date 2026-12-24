@@ -530,7 +530,6 @@ has "a switch in a free checkout is followed by bind" "Once on the ticket's bran
 eq  "nowhere else says when to read it"       "1" "$(grep -c 'wf-session.sh whoami' "$GUIDE")"
 has "after /clear the command names the ticket" "After a ./clear. it is ./wf <ticket>." "$(sed -n '/^### Continue here/,/^## /p' "$GUIDE" | tr '\n' ' ')"
 has "a switch in a free checkout is followed by bind" "Once on the ticket's branch, always run .wf-session.sh bind <ticket>." "$WHERE"
-has "/wf-implement reads the session's ticket first" "wf-session.sh whoami.*Continue here or open another session" "$(tr '\n' ' ' < "$REPO/commands/wf-implement.md")"
 has "/wf-implement moves by the same rule"    "Continue here or open another session" "$(cat "$REPO/commands/wf-implement.md")"
 for c in wf wf-quick wf-refine; do
   BODY="$(tr '\n' ' ' < "$REPO/commands/$c.md")"
@@ -540,7 +539,7 @@ for c in wf wf-quick wf-refine; do
   # A relative path is the worktree's own .claude once the session has moved.
   eq "/$c writes no ticket file by a relative path" "" "$(grep -nE '`\.claude/workflow/(BC-XXXX|\{ticketId\})' "$REPO/commands/$c.md")"
 done
-for c in wf wf-quick wf-refine; do
+for c in wf wf-quick wf-refine wf-implement; do
   eq "/$c reads the session's ticket before anything else" "1" "$(awk '/^## Step 0/ { on = 1 }
     on && /wf-session.sh whoami/ { print 1; exit } on && /wf-lib.sh|activeTicket/ { print 0; exit }' "$REPO/commands/$c.md")"
 done
