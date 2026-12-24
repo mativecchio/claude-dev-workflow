@@ -18,8 +18,8 @@ in one line: Step 5 needs it as it was here, and what this stage writes can chan
 ~/.claude/scripts/wf-lib.sh version-notice
 ```
 
-Print whatever it outputs verbatim before anything else. This stage runs before the ticket exists,
-so `context` — which is where every later stage gets the same notice — is not available here.
+Print whatever it outputs verbatim before anything else. This stage can run before the ticket exists,
+so it does not wait for `context`, where every later stage gets the same notice.
 Silence means the installation is current.
 
 Detect the ticket ID in this order (`~/.claude/workflow/guides/ticket-resolution.md`):
@@ -40,23 +40,22 @@ Detect the ticket ID in this order (`~/.claude/workflow/guides/ticket-resolution
 Until the ticket's branch exists and is recorded (Step 5), prefix `wf-lib.sh` calls with
 `WF_TICKET=BC-XXXX`.
 
+Save the ticket's state, and find its folder:
 ```bash
-WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh context BC-XXXX   # creates the ticket's folder, printed as dir=
+export WF_TICKET=BC-XXXX
+~/.claude/scripts/wf-lib.sh enter-stage refine   # creates the ticket's folder
+~/.claude/scripts/wf-lib.sh dir                  # prints it
 ```
 
-`{workflowDir}` is that `dir`. All of this ticket's artifacts are saved there, by its absolute path: it is
-in the main checkout, also when the session is in a worktree.
+`{workflowDir}` is that folder. All of this ticket's artifacts are saved there, by its absolute path: it is
+in the main checkout, also when the session is in a worktree. Write them with the `Write` tool: a write by
+Bash ties the session to the ticket of the branch it runs in.
 
 The `activeTicket` pointer is written only as step 4 of the guide's *Where a ticket's work goes* says.
 Save `{ "activeTicket": "BC-XXXX" }` in it now, so the hooks attribute this refinement to the ticket,
 only when this is the main checkout, `wf-lib.sh worktree BC-XXXX` prints no checkout other than this one
 and either the current branch is the ticket's or `wf-lib.sh checkout-busy BC-XXXX` exits 1
 (`free`); otherwise Step 5 decides.
-
-Save the ticket's state:
-```bash
-WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh enter-stage refine
-```
 
 > **Write these files through `wf-lib.sh`, not by hand:** `wf-lib.sh enter-stage <stage>` and
 > `wf-lib.sh set-state <key> <json-value>`. Both validate the stage name; a hand-written JSON file

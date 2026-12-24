@@ -91,12 +91,13 @@ fi
 # tickets root (project.json, the improvement log) are shared, not a ticket's.
 in_ticket_folder() {  # in_ticket_folder <absolute path>
   local root dir rest
+  [ -L "$1" ] && return 1   # it writes wherever the link points
   root="$(ws_tickets_root "$CWD")" && root="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
   dir="$(ws_existing_dir "$1")"
   rest="${1#"$dir"}"   # what does not exist yet: links and .. cannot be resolved there
   case "$rest/" in */../*) return 1 ;; esac
   dir="$(cd "$dir" 2>/dev/null && pwd -P)" || return 1
-  case "$dir$rest" in "$root"/*/*) return 0 ;; esac
+  case "$(printf '%s' "$dir$rest" | tr -s /)" in "$root"/*/*) return 0 ;; esac
   return 1
 }
 

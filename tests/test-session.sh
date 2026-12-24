@@ -215,6 +215,10 @@ has "so does a path that leaves the folder"     "ask" "$(edit m2 "$Q" "$TR/MA-50
 has "or leaves one that does not exist"         "ask" "$(edit m2 "$Q" "$TR/MA-52/../../../a.ts")"
 ln -s "$SB/app" "$TR/MA-50/out"
 has "or through a link"                         "ask" "$(edit m2 "$Q" "$TR/MA-50/out/a.ts")"
+ln -s "$SB/app/a.ts" "$TR/MA-50/link.ts"
+has "or is itself a link"                       "ask" "$(edit m2 "$Q" "$TR/MA-50/link.ts")"
+has "a double slash is not a folder"            "ask" "$(edit m2 "$Q" "$TR//project.json")"
+eq  "nor does it hide the ticket's"             "" "$(edit m2 "$Q" "$TR//MA-50//plan.md")"
 bashc m4 "$SB/app" "mkdir -p x" >/dev/null
 eq  "a change in Bash there ties to that branch's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/session-tickets/m4.json")"
 WF_SESSION_ID=m4 bash "$S" bind QUICK-20261207-copy-fix >/dev/null

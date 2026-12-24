@@ -88,7 +88,8 @@ If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
 3. Save `{ "activeTicket": "BC-1522" }` in the main checkout's pointer, when the guide's step 4 says
    so — the pointer only matters on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
 4. Confirm: "🎯 Now active: BC-1522"
-5. Read `{workflowDir}/state.json` and show the current stage
+5. Read `{workflowDir}/state.json` and show the current stage. No stage in it → the ticket was never
+   started: it goes to `refine` (Step 4)
 
 **A review cycle left open.** With or without a ticket in `$ARGUMENTS`, once this checkout's ticket
 is known, run `~/.claude/scripts/wf-review.sh next`: a `state` other than `none` or `closed` is a
@@ -155,7 +156,8 @@ When starting a stage for a ticket:
 1. The pointer, `{ "activeTicket": "BC-XXXX" }`, only where and when step 4 of
    `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* says: never from a worktree.
 
-2. The ticket's state, which lives in the main checkout wherever the session is:
+2. For a pipeline stage (not `jira`, `improve` or another command without one, which `enter-stage`
+   rejects), the ticket's state, which lives in the main checkout wherever the session is:
 ```bash
 WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh enter-stage <stage>
 ```

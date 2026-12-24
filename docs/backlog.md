@@ -429,6 +429,17 @@ records another branch or the worktree is filed under another ticket.
 Two runs at once collide on a `sibling` folder next to the temporary one, and its trap case fails when it is started in
 the background, where INT is ignored.
 
+### WF-45 — The session guard reads `specs_root` from `config.json` only
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-24
+
+`wf-lib.sh tickets-root` also honours `specs_root` in `project.json`, for a project of one repo
+(`guides/documentation.md`); `ws_tickets_root` (`scripts/wf-session.sh`) does not. There, an edit in a ticket's folder still
+asks when the specs checkout is on another ticket's branch, and the status line does not find the ticket's feature. It
+fails on the safe side. Found validating WF-7.
+
 ## Dropped
 
 Log entries and tech debt with no id, and why:

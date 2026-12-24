@@ -519,6 +519,11 @@ has "and to open another session"              "open another session in" "$EXITS
 has "the session moves with /cd"               '`/cd <path>`' "$EXITS"
 has "and is tied to the ticket"                'wf-session.sh bind <ticket>' "$EXITS"
 has "the pointer is only for the main checkout" "From a worktree, never" "$(cat "$GUIDE")"
+WHERE="$(sed -n "/^### Where a ticket's work goes$/,/^### /p" "$GUIDE" | tr '\n' ' ' | tr -s ' ')"
+has "a worktree made for other work is busy"  "This checkout is a worktree.*as .busy. below, whatever .checkout-busy. says" "$WHERE"
+has "working here ties an untied session"     ".none. → .wf-session.sh bind <ticket>." "$WHERE"
+has "and asks one tied to another ticket"     "another ticket → don't go on yet" "$WHERE"
+has "/wf-implement moves by the same rule"    "Continue here or open another session" "$(cat "$REPO/commands/wf-implement.md")"
 for c in wf wf-quick wf-refine; do
   BODY="$(tr '\n' ' ' < "$REPO/commands/$c.md")"
   eq "/$c follows where a ticket's work goes" "yes" \
