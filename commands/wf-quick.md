@@ -15,8 +15,8 @@ with `quick.md` as its starting point, never quietly keeps it here.
 
 ## Step 0 — Ticket and context
 
-Before writing anything, read the session's ticket, unless `/wf` already did: the branch step below needs
-it as it was here.
+Before writing anything, read the session's ticket, unless `/wf` routed you here in
+this same run and has it: the branch step below needs it as it was here.
 
 ```bash
 ~/.claude/scripts/wf-session.sh whoami

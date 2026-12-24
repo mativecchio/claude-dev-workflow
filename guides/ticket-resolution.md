@@ -75,7 +75,8 @@ ticket on its own.
 `/wf`, `/wf-quick` and `/wf-refine` decide it the same way. All of it uses one fact, **the session's
 ticket**: what `wf-session.sh whoami` says (ignore case) at the very start of the command the user typed,
 before it writes anything, because a write in a checkout on another ticket's branch can tie the session to
-that one. A command it routes to keeps that answer. A `bind` made since, with the user's yes or for an
+that one. A command it routes to in the same run keeps
+that answer; one typed later reads it again, and `/wf-implement` reads it when it comes here. A `bind` made since, with the user's yes or for an
 untied session, replaces it. If the reading failed, take it as another ticket; if it was lost (a
 compaction), ask the user which ticket this session works on.
 

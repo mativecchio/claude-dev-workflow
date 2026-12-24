@@ -45,7 +45,8 @@ is working on needs no extra confirmation.
 
 If `context` fails, ask for the ticket and retry with `wf-lib.sh context <ticket>`. If it reports
 `ticket_source=pointer`, confirm the ticket with the user before writing anything. If it warns that
-the ticket's branch is checked out in another worktree, don't edit from here: follow
+the ticket's branch is checked out in another worktree, don't edit from here: run
+`~/.claude/scripts/wf-session.sh whoami`, the session's ticket, and with it follow
 `~/.claude/workflow/guides/ticket-resolution.md` → *Continue here or open another session*.
 
 Before the first edit, say where the work goes in one line — `→ <ticket> (branch <branch>)` — and

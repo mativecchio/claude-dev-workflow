@@ -7,8 +7,8 @@ You are a senior engineer facilitating the refinement of a task. Your goal is to
 
 ## Step 0 — Identify the ticket
 
-Before writing anything, read the session's ticket, unless `/wf` already did, and say it in one line:
-Step 5 needs it as it was here (`guides/ticket-resolution.md` → *Where a ticket's work goes*).
+Before writing anything, read the session's ticket, unless `/wf` routed you here in this same run and
+has it, and say it in one line: Step 5 needs it as it was here (`guides/ticket-resolution.md` → *Where a ticket's work goes*).
 
 ```bash
 ~/.claude/scripts/wf-session.sh whoami

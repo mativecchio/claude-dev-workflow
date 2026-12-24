@@ -530,6 +530,7 @@ has "a switch in a free checkout is followed by bind" "Once on the ticket's bran
 eq  "nowhere else says when to read it"       "1" "$(grep -c 'wf-session.sh whoami' "$GUIDE")"
 has "after /clear the command names the ticket" "After a ./clear. it is ./wf <ticket>." "$(sed -n '/^### Continue here/,/^## /p' "$GUIDE" | tr '\n' ' ')"
 has "a switch in a free checkout is followed by bind" "Once on the ticket's branch, always run .wf-session.sh bind <ticket>." "$WHERE"
+has "/wf-implement reads the session's ticket first" "wf-session.sh whoami.*Continue here or open another session" "$(tr '\n' ' ' < "$REPO/commands/wf-implement.md")"
 has "/wf-implement moves by the same rule"    "Continue here or open another session" "$(cat "$REPO/commands/wf-implement.md")"
 for c in wf wf-quick wf-refine; do
   BODY="$(tr '\n' ' ' < "$REPO/commands/$c.md")"
