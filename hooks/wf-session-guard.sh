@@ -11,11 +11,14 @@
 #     another ticket's files is never stopped.
 #
 #   UserPromptSubmit
-#     Names the session after its ticket once it is tied to one, as /rename
-#     would, so other sessions can address it with SendMessage and the user sees
-#     the ticket in the session list. A name the user gave with /rename is kept:
-#     the transcript records every title, and a last one this hook did not set
-#     is theirs.
+#     Names the session after its ticket, as /rename would, so other sessions
+#     can address it with SendMessage and the user sees the ticket in the session
+#     list. A session not tied to a ticket yet is named once, after its checkout's:
+#     going to read in another checkout does not rename it, or two sessions would
+#     answer to one name. A name the user gave is kept: the last title in
+#     the transcript is replaced only when this hook gave it, to this session or
+#     to the one it was inherited from (/clear, a fork), and no /rename here
+#     typed it.
 #
 # It asks, it never blocks. Fail-open: any error exits 0 with no output.
 # WF_SESSION_GUARD=ask (default) | observe (only records session_cross) | off
@@ -38,16 +41,44 @@ SID="$(jget '.session_id')"; [ -n "$SID" ] || exit 0
 EVENT="$(jget '.hook_event_name')"
 CWD="$(jget '.cwd')"; [ -n "$CWD" ] || CWD="$PWD"
 
+# Whether this hook gave a title to some session. One jq per record, so a
+# corrupt one cannot hide the others.
+hook_title() {  # hook_title <title>
+  local f
+  while IFS= read -r f; do
+    [ "$(jq -r '.titled // empty' "$f" 2>/dev/null)" = "$1" ] && return 0
+  done < <(grep -lF -- "\"$1\"" "$SESS_DIR"/*.json 2>/dev/null)
+  return 1
+}
+
+# Whether the user typed a title with /rename: the transcript keeps the command
+# with its argument. Only a string content counts, not a tool result quoting one.
+typed_title() {  # typed_title <title> <transcript>
+  grep -F '<command-name>/rename<' "$2" 2>/dev/null |
+    jq -r --arg a "<command-args>$1</command-args>" '(.content? // .message.content?) |
+      select(type == "string" and startswith("<command-name>/rename<") and contains($a)) | "yes"' 2>/dev/null |
+    grep -q yes
+}
+
 if [ "$EVENT" = "UserPromptSubmit" ]; then
-  T="$(ws_bound "$SID" 2>/dev/null)" || exit 0
   F="$(ws_session_file "$SID")"
   TITLED="$(jq -r '.titled // empty' "$F" 2>/dev/null)"
+  if ! T="$(ws_bound "$SID" 2>/dev/null)"; then
+    [ -z "$TITLED" ] || exit 0
+    T="$(ws_ticket_of "$CWD" 2>/dev/null)" || exit 0
+  fi
   [ "$TITLED" = "$T" ] && exit 0
   TP="$(jget '.transcript_path')"
+  LAST=""
   if [ -n "$TP" ] && [ -f "$TP" ]; then
     LAST="$(grep -F '"type":"custom-title"' "$TP" 2>/dev/null |
       jq -r 'select(.type == "custom-title") | .customTitle // empty' 2>/dev/null | tail -n 1)"
-    [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ] && exit 0
+  fi
+  # On the first prompt the transcript may not exist yet: a name given at launch
+  # (claude -n) is only in the input. Titles Claude generates are not there.
+  [ -n "$LAST" ] || LAST="$(jget '.session_title')"
+  if [ -n "$LAST" ] && [ "$LAST" != "$TITLED" ]; then
+    hook_title "$LAST" && ! typed_title "$LAST" "$TP" || exit 0
   fi
   ws_write_session "$SID" --arg t "$T" '.titled = $t' || exit 0
   jq -cn --arg t "$T" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit", sessionTitle:$t}}'

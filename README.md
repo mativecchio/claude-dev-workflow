@@ -82,6 +82,7 @@ You can also invoke each command directly if you already know what you need:
 | `/wf-deps` | To know how far the dependencies of one or more projects can be updated: what is behind or vulnerable, what can move now, what needs care, what is blocked and by what, and whether the tests would notice a break. Node (npm, pnpm), PHP (Composer, in Docker when there is no PHP) and Python. Read-only: it ends in a plan of batches and tickets |
 | `/wf-sessions` | To see your Claude Code sessions by project, and to reopen the ones you closed together, for example before a reboot: in iTerm2 (a window per project, a tab per session) or, without it, each in its own Terminal window, a few at a time. Without opening Claude first: `~/.claude/scripts/wf-sessions.sh restore --dry-run`, then without `--dry-run` (macOS; `--app terminal` or `--app iterm` picks one) |
 | `/wf-clean` | To see the worktrees tickets left behind: which are merged with nothing pending, which need a look and why (commits after the PR, a `.env` edited there, somebody else's commits on the remote), and which are in use. With your yes it removes the worktree and its local and remote branches: once for all the merged ones, one by one for the rest, and an edited `.env` can be copied to the main checkout first. Merges are asked to `gh` or `glab`, so squashes count too. Also offered after a merge |
+| `/wf-update` | To install the latest `main` of this repo in one step, for example after a merge. It works in a temporary worktree, so it does not matter which branch your checkouts are on, and it asks only when an installed file holds something `main` never had (edited by hand, or from a branch not merged) |
 | `/wf-ready` | To take a ticket's MRs out of draft and announce them in the team's chat, one short line per MR |
 | `/wf-demo` | To show a change live, step by step and only its main flows, narrated like test-in-env's `--explain --step` (banner, chat line and Seguir/Repetir/Saltar/Parar buttons per step); `--voice` says it aloud into a call for someone who cannot see the screen, `--listen` takes spoken commands ("Cristina, seguí"), `--run` goes straight through |
 
@@ -453,7 +454,7 @@ claude-workflow/
 │   └── ml/             ← ml-architect, ml-evaluator, ml-testing, cv-engineer
 ├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip, wf-review,
 │                          wf-board (+ wf_board_*.py: the board's pure rules), wf-deps (+ wf_deps_*.py),
-│                          wf-sessions, wf-clean (+ wf_clean_*.py)
+│                          wf-sessions, wf-clean (+ wf_clean_*.py), wf-update
 ├── templates/          ← installed to ~/.claude/workflow/templates: backlog.md, wf-board.html
 ├── tests/
 │   ├── test-install.sh ← validates install.sh against a sandbox HOME
