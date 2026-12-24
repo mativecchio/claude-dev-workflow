@@ -15,6 +15,7 @@ from facts about the checkout, not from a memory written earlier.
 | `state` | A ticket whose `state.json` records the current branch | A fact recorded for this branch |
 | `slice` | In a repo of a workspace (`workspace` in the repo's own `config.json`, never in `project.json`), the feature branch `NNN-name` gives the slice ticket `NNN-<key>` (`001-upload` → `001-fe`) | Read from git and config |
 | `branch` | The ticket key in the branch name (`fix/MA-801` → `MA-801`; pattern `ticket_pattern` in the project config, read from the main checkout's copy even when a ticket chose its branch's) | Read from git, always current |
+| `folder` | The ticket the worktree is filed under (`.worktrees/<ticket>/<repo>`), when the name is a ticket key | Where the user filed the work |
 | `pointer` | `activeTicket` in the root `state.json` | A memory: confirm it with the user before writing anything |
 
 No source → `context` fails and asks for the ticket. Never guess one.
@@ -23,7 +24,7 @@ Until a new ticket has its branch, pass it explicitly: `wf-lib.sh context <ticke
 the later `wf-lib.sh` calls with `WF_TICKET=<ticket>`. Once the branch exists, record it with
 `WF_TICKET=<ticket> wf-lib.sh set-state branch '"<branch>"'`; from then on any checkout of that branch
 resolves the ticket on its own. `set-state` refuses to write through the `pointer` when that ticket
-records another branch, or when the worktree is filed under another ticket.
+records another branch, and never records a branch through it.
 
 ## Where the work happens
 
@@ -89,7 +90,8 @@ records another branch, or when the worktree is filed under another ticket.
        one), or stop? Say whether the fetch failed: a deleted branch and an unreachable remote
        look alike. Any other failure → stop. Never replace a recorded branch on your own.
      - otherwise → create one with the name from `wf-lib.sh branch-name` (each command says from
-       which base and with which type) and record it with `set-state branch`.
+       which base and with which type) and record it with
+       `WF_TICKET=<ticket> wf-lib.sh set-state branch`.
    - **exit 2** (it cannot tell) → say so, and ask: work here, or a worktree? Never take it as
      free: switching branch carries uncommitted work along without a word. "Here" goes on as
      `free`; "a worktree" as `busy` below.

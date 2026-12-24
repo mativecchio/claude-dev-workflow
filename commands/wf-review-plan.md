@@ -9,9 +9,11 @@ Your role is to verify that the plan is correct and complete before touching cod
 
 ```bash
 ~/.claude/scripts/wf-lib.sh context
-~/.claude/scripts/wf-lib.sh enter-stage review-plan
-~/.claude/scripts/wf-lib.sh set-state approved false
+WF_TICKET=<ticket> ~/.claude/scripts/wf-lib.sh enter-stage review-plan
+WF_TICKET=<ticket> ~/.claude/scripts/wf-lib.sh set-state approved false
 ```
+
+`<ticket>` is the one `context` printed: from a branch that is not the ticket's, `set-state` refuses to guess it.
 
 `approved` always starts false: approval of this stage is explicit and is only written in Step 4.
 
@@ -187,7 +189,7 @@ Only if the user confirms explicitly:
 
 1. Record the approval:
    ```bash
-   ~/.claude/scripts/wf-lib.sh set-state approved true
+   WF_TICKET=<ticket> ~/.claude/scripts/wf-lib.sh set-state approved true
    ```
    This is what unlocks the gate: until now, any `Edit`/`Write` on code was recorded as an attempt to skip the checkpoint.
 2. Say: "Next: `/wf-implement`"

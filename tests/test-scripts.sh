@@ -738,26 +738,43 @@ eq  "flagged as the pointer" "pointer" "$(bash "$S/wf-lib.sh" ticket-source)"
 has "context warns when the ticket is only the pointer" "comes from the activeTicket pointer" "$(bash "$S/wf-lib.sh" context 2>&1)"
 
 # set-state through the pointer: never into a ticket whose work is elsewhere.
+MA8=.claude/workflow/MA-800/state.json
 bash "$S/wf-lib.sh" set-state notes '"n"'
-eq  "set-state writes through the pointer when the ticket records no branch" "n" "$(jq -r .notes .claude/workflow/MA-800/state.json)"
-echo '{"branch":"feat/other-session"}' > .claude/workflow/MA-800/state.json
+eq  "set-state writes through the pointer when the ticket records no branch" "n" "$(jq -r .notes $MA8)"
+bash "$S/wf-lib.sh" set-state branch '"release/1.3.1"' >/dev/null 2>&1
+eq  "but never records a branch through it" "1 null" "$? $(jq -r .branch $MA8)"
+echo '{"branch":"feat/other-session"}' > $MA8
 OUT="$(bash "$S/wf-lib.sh" set-state branch '"release/1.3.1"' 2>&1)"; RC=$?
-eq  "set-state refuses a pointer ticket that records another branch" "1" "$RC"
-eq  "and leaves its branch alone" "feat/other-session" "$(jq -r .branch .claude/workflow/MA-800/state.json)"
+eq  "set-state refuses a pointer ticket that records another branch" "1 feat/other-session" "$RC $(jq -r .branch $MA8)"
 has "and shows how to name the ticket" "WF_TICKET=<ticket> wf-lib.sh set-state branch '\"release/1.3.1\"'" "$OUT"
+git checkout -q --detach
+bash "$S/wf-lib.sh" set-state notes '"d"' >/dev/null 2>&1
+eq  "and on a detached HEAD" "1 null" "$? $(jq -r .notes $MA8)"
+git checkout -q release/1.3.1
 WF_TICKET=MA-800 bash "$S/wf-lib.sh" set-state notes '"named"'
-eq  "naming the ticket writes" "named" "$(jq -r .notes .claude/workflow/MA-800/state.json)"
-rm -r .claude/workflow/MA-800
-git worktree add -q -b fix/filed "$TRP/.worktrees/ma-77/repo"
-OUT="$(cd "$TRP/.worktrees/ma-77/repo" && bash "$S/wf-lib.sh" set-state branch '"fix/filed"' 2>&1)"; RC=$?
-eq  "set-state refuses from a worktree filed under another ticket" "1" "$RC"
-has "and names that ticket" "WF_TICKET=ma-77 wf-lib.sh set-state" "$OUT"
-if [ -e .claude/workflow/MA-800 ]; then bad "and creates no folder for the pointer's ticket" "none" "MA-800"; else ok "and creates no folder for the pointer's ticket"; fi
-echo '{"activeTicket":"MA-77"}' > .claude/workflow/state.json
-(cd "$TRP/.worktrees/ma-77/repo" && bash "$S/wf-lib.sh" set-state notes '"own"')
-eq  "a worktree filed under the pointer's ticket writes, whatever the case" "own" "$(jq -r .notes .claude/workflow/MA-77/state.json)"
-rm -r .claude/workflow/MA-77; echo '{"activeTicket":"MA-800"}' > .claude/workflow/state.json
-git worktree remove --force "$TRP/.worktrees/ma-77/repo"; git branch -qD fix/filed; rm -r "$TRP/.worktrees"
+eq  "naming the ticket writes" "named" "$(jq -r .notes $MA8)"
+mkdir -p .claude/workflow/MA-801; echo '{"branch":"feat/elsewhere"}' > .claude/workflow/MA-801/state.json
+git checkout -q fix/MA-801; bash "$S/wf-lib.sh" set-state notes '"key"'
+eq  "a branch that names its ticket writes, whatever it records" "key" "$(jq -r .notes .claude/workflow/MA-801/state.json)"
+git checkout -q release/1.3.1; rm -r .claude/workflow/MA-801
+
+# A worktree filed under a ticket is that ticket's, before the pointer.
+FW="$TRP/.worktrees/ma-77/repo"; git worktree add -q -b fix/filed "$FW"
+eq  "the worktree's folder names the ticket" "MA-77 folder" "$(cd "$FW" && bash "$S/wf-lib.sh" ticket) $(cd "$FW" && bash "$S/wf-lib.sh" ticket-source)"
+(cd "$FW" && bash "$S/wf-lib.sh" set-state branch '"fix/old"')
+eq  "and set-state writes there" "fix/old" "$(jq -r .branch .claude/workflow/MA-77/state.json)"
+(cd "$FW" && git checkout -q --detach && bash "$S/wf-lib.sh" set-state notes '"own"')
+eq  "even detached, with another branch recorded" "own" "$(jq -r .notes .claude/workflow/MA-77/state.json)"
+OUT="$(cd "$FW" && bash "$S/wf-lib.sh" context 2>&1)"
+case "$OUT" in *"Its worktree is"*) bad "context does not send it to where it already is" "none" "$OUT" ;; *) ok "context does not send it to where it already is" ;; esac
+rm -r .claude/workflow/MA-77; mkdir .claude/workflow/ma-77
+eq  "spelled as the ticket's folder" "ma-77" "$(cd "$FW" && bash "$S/wf-lib.sh" ticket)"
+rmdir .claude/workflow/ma-77; git worktree remove --force "$FW"
+git worktree add -q "$TRP/.worktrees/experiment/repo" fix/filed
+eq  "a folder that is no ticket key is not a ticket" "MA-800 pointer" "$(cd "$TRP/.worktrees/experiment/repo" && bash "$S/wf-lib.sh" ticket) $(cd "$TRP/.worktrees/experiment/repo" && bash "$S/wf-lib.sh" ticket-source)"
+git worktree remove --force "$TRP/.worktrees/experiment/repo"; git branch -qD fix/filed; rm -r "$TRP/.worktrees" .claude/workflow/MA-800
+eq  "no command or guide records a branch or an approval without naming the ticket" "" \
+    "$(grep -rnE 'wf-lib\.sh set-state (branch|approved)' "$REPO/commands" "$REPO/guides" | grep -v 'WF_TICKET=')"
 
 mkdir -p .claude/workflow/QUICK-20261123-copy
 echo '{"branch":"release/1.3.1"}' > .claude/workflow/QUICK-20261123-copy/state.json
