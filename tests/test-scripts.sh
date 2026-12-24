@@ -524,6 +524,7 @@ has "a worktree made for other work is busy"  "This checkout is a worktree.*as .
 has "working here ties an untied session"     ".none. → .wf-session.sh bind <ticket>." "$WHERE"
 has "and asks one tied to another ticket"     "another ticket → don't go on yet" "$WHERE"
 has "after /clear the command names the ticket" "After a ./clear. it is ./wf <ticket>." "$(sed -n '/^### Continue here/,/^## /p' "$GUIDE" | tr '\n' ' ')"
+has "a free checkout asks about the tie from before the command" "was tied to another ticket .before this command wrote anything." "$WHERE"
 has "a switch in a free checkout is followed by bind" "Once on the ticket's branch, always run .wf-session.sh bind <ticket>." "$WHERE"
 has "/wf-implement moves by the same rule"    "Continue here or open another session" "$(cat "$REPO/commands/wf-implement.md")"
 for c in wf wf-quick wf-refine; do

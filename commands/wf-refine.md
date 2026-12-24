@@ -211,10 +211,10 @@ a repo's own folder.
 
 When done, find where the ticket's branch goes: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes*
 for BC-XXXX, with the name from `wf-lib.sh branch-name BC-XXXX "<ticket title>"` and the base from
-`wf-lib.sh base-start`. For *Continue here or open another session*, use the ticket the session was tied
-to in Step 0. When the guide stops (the user goes on in another session, or declined), stop. When the
-session moved to the ticket's worktree, there is no branch to create and no pointer to write: suggest
-`/wf-analyze`, here.
+`wf-lib.sh base-start`. Wherever the guide asks which ticket the session was tied to before this command
+wrote anything, that is Step 0's answer. When the guide stops (the user goes on in another session, or
+declined), stop. When the session moved to the ticket's worktree, there is no branch to create and no
+pointer to write: suggest `/wf-analyze`, here.
 
 When the work stays here:
 - **the current branch is the ticket's** → nothing to create.
