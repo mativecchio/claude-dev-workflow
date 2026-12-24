@@ -43,11 +43,12 @@ Until the ticket's branch exists and is recorded (Step 5), prefix `wf-lib.sh` ca
 Save the ticket's state, and find its folder:
 ```bash
 export WF_TICKET=BC-XXXX
-~/.claude/scripts/wf-lib.sh enter-stage refine   # creates the ticket's folder
-~/.claude/scripts/wf-lib.sh dir                  # prints it
+~/.claude/scripts/wf-lib.sh enter-stage refine > /dev/null &&   # creates the folder
+  ~/.claude/scripts/wf-lib.sh context BC-XXXX                   # prints it as dir=, and its warnings
 ```
 
-`{workflowDir}` is that folder. All of this ticket's artifacts are saved there, by its absolute path: it is
+If it fails, stop and show why; with no message, the ticket's `state.json` is not valid JSON.
+`{workflowDir}` is that `dir`. All of this ticket's artifacts are saved there, by its absolute path: it is
 in the main checkout, also when the session is in a worktree. Write them with the `Write` tool: a write by
 Bash ties the session to the ticket of the branch it runs in.
 

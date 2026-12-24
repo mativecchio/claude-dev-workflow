@@ -88,8 +88,9 @@ If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
 3. Save `{ "activeTicket": "BC-1522" }` in the main checkout's pointer, when the guide's step 4 says
    so — the pointer only matters on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
 4. Confirm: "🎯 Now active: BC-1522"
-5. Read `{workflowDir}/state.json` and show the current stage. No stage in it → the ticket was never
-   started: it goes to `refine` (Step 4)
+5. Read `{workflowDir}/state.json` and show the current stage. No stage in it → the
+   *Retroactive ticket* case below when it applies, else the ticket was never started: it goes to
+   `refine` (Step 4)
 
 **A review cycle left open.** With or without a ticket in `$ARGUMENTS`, once this checkout's ticket
 is known, run `~/.claude/scripts/wf-review.sh next`: a `state` other than `none` or `closed` is a

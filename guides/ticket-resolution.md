@@ -161,9 +161,12 @@ can type.
 "Open another session" says the path and the `<command>` to type there, and stops. Until the session
 has moved, never work the ticket from the folder it is in, and don't say it is active here.
 
-`<command>` is the full line that resumes the work: `/wf <ticket>` from `/wf`; `/wf-analyze` at the end
-of `/wf-refine`, or `/wf <ticket>` after a `/clear`; `/wf-quick <ticket> <description>` from
-`/wf-quick`, whose description is not written anywhere yet; and the stage's own command from a later stage.
+`<command>` is the full line that resumes the work:
+- from `/wf`: `/wf <ticket>`;
+- from `/wf-quick`: `/wf-quick <ticket> <description>`, since the description is not written anywhere yet;
+- from any other stage: that stage's command, for a session opened in `<path>` (`/wf-analyze` at the end
+  of `/wf-refine`). After a `/clear` it is `/wf <ticket>`: a command that names no ticket would take the
+  one of the folder it runs in.
 
 ## Before writing code
 

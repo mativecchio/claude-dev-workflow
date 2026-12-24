@@ -523,6 +523,7 @@ WHERE="$(sed -n "/^### Where a ticket's work goes$/,/^### /p" "$GUIDE" | tr '\n'
 has "a worktree made for other work is busy"  "This checkout is a worktree.*as .busy. below, whatever .checkout-busy. says" "$WHERE"
 has "working here ties an untied session"     ".none. → .wf-session.sh bind <ticket>." "$WHERE"
 has "and asks one tied to another ticket"     "another ticket → don't go on yet" "$WHERE"
+has "after /clear the command names the ticket" "After a ./clear. it is ./wf <ticket>." "$(sed -n '/^### Continue here/,/^## /p' "$GUIDE" | tr '\n' ' ')"
 has "/wf-implement moves by the same rule"    "Continue here or open another session" "$(cat "$REPO/commands/wf-implement.md")"
 for c in wf wf-quick wf-refine; do
   BODY="$(tr '\n' ' ' < "$REPO/commands/$c.md")"
@@ -536,6 +537,15 @@ for c in wf wf-refine; do
   eq "/$c reads the session's ticket before anything else" "1" "$(awk '/^## Step 0/ { on = 1 }
     on && /wf-session.sh whoami/ { print 1; exit } on && /wf-lib.sh|activeTicket/ { print 0; exit }' "$REPO/commands/$c.md")"
 done
+
+# /wf-refine's own block, run as it is written: the folder is readable, and a broken state stops it.
+BLOCK="$(awk '/^```/ { if (on && /^```$/) { if (b ~ /enter-stage refine/) printf "%s", b; on = 0 } else { on = 1; b = "" } next }
+  on { b = b $0 "\n" }' "$REPO/commands/wf-refine.md" | sed "s#~/.claude/scripts#$S#g; s/BC-XXXX/MA-951/g")"
+OUT="$(cd "$SB" && bash -c "$BLOCK" 2>/dev/null)"
+eq "/wf-refine finds the ticket's folder" "dir=$SB/.claude/workflow/MA-951" "$(printf '%s\n' "$OUT" | grep '^dir=')"
+echo 'broken{' > "$SB/.claude/workflow/MA-951/state.json"
+eq "/wf-refine stops on a broken state" "1" "$(cd "$SB" && bash -c "$BLOCK" >/dev/null 2>&1; echo $?)"
+rm -rf "$SB/.claude/workflow/MA-951"
 
 echo ""
 echo "═══ stage vocabulary ═══"
