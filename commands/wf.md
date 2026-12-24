@@ -7,9 +7,8 @@ You are the orchestrator of the development system. Your role is to detect which
 
 ## Step 0 — Update notice, then verify the project is initialized
 
-First of all, before anything is written, see which ticket this session is tied to and keep the
-answer, also for the command you route to: a later write can tie the session to this checkout's
-ticket, and `guides/ticket-resolution.md` → *Continue here or open another session* needs it as it was.
+First of all, before anything is written, read the session's ticket and keep the answer, also for the
+command you route to (`~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes*):
 
 ```bash
 ~/.claude/scripts/wf-session.sh whoami

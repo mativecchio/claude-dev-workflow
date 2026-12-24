@@ -72,15 +72,20 @@ ticket on its own.
 
 ### Where a ticket's work goes
 
-`/wf`, `/wf-quick` and `/wf-refine` decide it the same way, in this order:
+`/wf`, `/wf-quick` and `/wf-refine` decide it the same way. All of it uses one fact, **the session's
+ticket**: what `wf-session.sh whoami` says (ignore case) at the very start of the command the user typed,
+before it writes anything, because a write in a checkout on another ticket's branch can tie the session to
+that one. A command it routes to keeps that answer. A `bind` made since, with the user's yes or for an
+untied session, replaces it. If the reading failed, take it as another ticket; if it was lost (a
+compaction), ask the user which ticket this session works on.
+
+In this order:
 
 1. **Its code is elsewhere.** `wf-lib.sh worktree <ticket>` prints a checkout other than this one →
    relay every ⚠ line it prints, then *Continue here or open another session* with that path.
-2. **It is here.** The current branch is the ticket's → work here, with the session tied to it.
-   `wf-session.sh whoami` says, now:
-   - this ticket (ignore case) → nothing to do;
-   - `none` → `wf-session.sh bind <ticket>`: it was opened there, or moved there and was never tied;
-   - another ticket → don't go on yet, or the guard would ask at every edit. Say "This session is tied
+2. **It is here.** The current branch is the ticket's → work here, with the session tied to it:
+   - the session's ticket is none → `wf-session.sh bind <ticket>`; this one → nothing to do;
+   - it is another → don't go on yet, or the guard would ask at every edit. Say "This session is tied
      to <other>. Does it work on <ticket> from now on?" Yes → `bind`. No → the exits of *another
      ticket* in *Continue here or open another session*, and stop.
 3. **Otherwise**, `wf-lib.sh checkout-busy <ticket>`:
@@ -90,11 +95,10 @@ ticket on its own.
      the user declines a new worktree, <ticket> starts from the main checkout, not here. If it is this
      ticket's own worktree on another branch, don't create a second one: say which branch it is on
      and ask.
-   - **exit 1** (`free`) → work here, after the user agrees. When the session was tied to
-     another ticket *before this command wrote anything*, ask 2's question first; a tie this command
-     made is not the user's. Once on the ticket's branch, always run `wf-session.sh bind
-     <ticket>`: the switch is itself a change, and ties an untied session to the ticket of the branch
-     it leaves. To get there:
+   - **exit 1** (`free`) → work here, after the user agrees. When the session's ticket is another, ask
+     2's question first. Once on the ticket's branch, always run `wf-session.sh bind <ticket>`: the
+     switch is itself a change, and may have tied the session to the ticket of the branch it left. To
+     get there:
      - the ticket records a branch → `git fetch <remote> <branch>` (a failure is fine: it may
        exist only here), then `git checkout <branch>`; if it has an upstream and is behind it
        (`git rev-list --count <branch>..<branch>@{upstream}`), say so. No `set-state`: it is
@@ -133,18 +137,15 @@ ticket on its own.
 The ticket's code is in a worktree, `<path>`. The session moves there with `/cd`, which only the user
 can type.
 
-1. **Which ticket this session is tied to**: `wf-session.sh whoami`, as it was *before this command
-   wrote anything* (a change made by Bash in a checkout on another ticket's branch ties the session
-   to that one). Ignore case: it prints upper case. If it fails, treat the session as tied to another
-   ticket. If the first reading was lost (a compaction), ask the user.
+1. **The session's ticket**, as defined above.
 2. **Who else is on it**: `wf-sessions.sh on <ticket> <path>`. If it names a session, say "<name>
    already has <ticket> open", recommend going on there, and move only if the user insists. If it
    cannot tell (exit 2, or a reason on stderr), say so and go on.
 3. **What to offer**:
 
-   | Tied to | Offer |
+   | The session's ticket | Offer |
    |---|---|
-   | nothing | Ask: **1. continue here (recommended)**, 2. open another session in `<path>` |
+   | none | Ask: **1. continue here (recommended)**, 2. open another session in `<path>` |
    | this ticket | Continue here, without asking which exit: go to 4 |
    | another ticket, even a closed one | Don't move. Say "This session works on <other>: open a session in `<path>` and type `<command>`, or type `/clear` here and then `<command>`", and stop |
 

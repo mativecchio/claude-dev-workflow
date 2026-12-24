@@ -440,6 +440,17 @@ the background, where INT is ignored.
 asks when the specs checkout is on another ticket's branch, and the status line does not find the ticket's feature. It
 fails on the safe side. Found validating WF-7.
 
+### WF-46 — Two cleanups at once sometimes leave a branch behind
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** worktrees · **Opened:** 2026-12-24
+
+The case "two at once: nothing is left" of `tests/test-clean-remove.sh` failed once in seven runs on 2026-12-24, with two
+other suites running: the local and the remote branch were still there (`lr`) after a third call that should have finished
+the job. Either `wf-clean.sh remove` can leave a half-done row that the next call does not pick up, or the test reads too
+soon. Find out which before touching the lock (`R7`).
+
 ## Dropped
 
 Log entries and tech debt with no id, and why:

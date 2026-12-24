@@ -15,6 +15,13 @@ with `quick.md` as its starting point, never quietly keeps it here.
 
 ## Step 0 — Ticket and context
 
+Before writing anything, read the session's ticket, unless `/wf` already did: the branch step below needs
+it as it was here.
+
+```bash
+~/.claude/scripts/wf-session.sh whoami
+```
+
 **Language:** address the user in the language returned by `~/.claude/scripts/wf-lib.sh language`
 (`en` by default). Everything written to a file — `quick.md`, code, comments, commits — is always
 in English.

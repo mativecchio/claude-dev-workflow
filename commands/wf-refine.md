@@ -7,8 +7,8 @@ You are a senior engineer facilitating the refinement of a task. Your goal is to
 
 ## Step 0 — Identify the ticket
 
-Before writing anything, see which ticket this session is tied to, unless `/wf` already did, and say it
-in one line: Step 5 needs it as it was here, and what this stage writes can change it.
+Before writing anything, read the session's ticket, unless `/wf` already did, and say it in one line:
+Step 5 needs it as it was here (`guides/ticket-resolution.md` → *Where a ticket's work goes*).
 
 ```bash
 ~/.claude/scripts/wf-session.sh whoami
@@ -211,10 +211,9 @@ a repo's own folder.
 
 When done, find where the ticket's branch goes: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes*
 for BC-XXXX, with the name from `wf-lib.sh branch-name BC-XXXX "<ticket title>"` and the base from
-`wf-lib.sh base-start`. Wherever the guide asks which ticket the session was tied to before this command
-wrote anything, that is Step 0's answer. When the guide stops (the user goes on in another session, or
-declined), stop. When the session moved to the ticket's worktree, there is no branch to create and no
-pointer to write: suggest `/wf-analyze`, here.
+`wf-lib.sh base-start`. The session's ticket is Step 0's answer. When the guide stops (the user goes on in
+another session, or declined), stop. When the session moved to the ticket's worktree, there is no branch
+to create and no pointer to write: suggest `/wf-analyze`, here.
 
 When the work stays here:
 - **the current branch is the ticket's** → nothing to create.
