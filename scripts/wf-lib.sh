@@ -122,19 +122,26 @@ wf_ticket_resolve() {
   printf '%s pointer' "$t"
 }
 
-# The ticket this worktree is filed under, spelled as its folder in the workflow
-# when it has one. Exit 1 when it is not filed, or under a name that is no key.
-_wf_filed_ticket() {
-  local dir key d
+# The name this worktree is filed under: .worktrees/<name>/<repo>. Exit 1 when it is not.
+_wf_filed_name() {
+  local dir
   dir="$(dirname "$(wf_repo_root)")"
-  [ "$(basename "$(dirname "$dir")")" = ".worktrees" ] || return 1
-  key="$(wf_ticket_key "$(basename "$dir")" 2>/dev/null)" || return 1
+  [ "$(basename "$(dirname "$dir")")" = ".worktrees" ] && basename "$dir"
+}
+
+# The ticket that name is, spelled as its folder in the workflow when it has one,
+# whatever the case. Without one it must be a key as written: release-2 is not
+# the ticket RELEASE-2.
+_wf_filed_ticket() {
+  local name key d
+  name="$(_wf_filed_name)" || return 1
+  key="$(wf_ticket_key "$name" 2>/dev/null)" || return 1
   for d in "$(wf_tickets_root)"/*/; do
     d="$(basename "$d")"
     [ "$(printf '%s' "$d" | tr '[:lower:]' '[:upper:]')" = "$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')" ] || continue
-    key="$d"; break
+    printf '%s' "$d"; return 0
   done
-  printf '%s' "$key"
+  [ "$key" = "$name" ] && printf '%s' "$key"
 }
 
 # The ticket alone. Empty + exit 1 if there is none: the caller decides whether
@@ -789,7 +796,8 @@ wf_worktree_new() (
 # (exit 0) or "free" (exit 1); exit 2 when it cannot tell. Busy: uncommitted
 # changes (untracked included, .claude/ excluded), or — off the base branch —
 # commits ahead of base; whether the branch is another ticket's, nobody's, or a
-# detached HEAD. The ticket's own checkout is never busy for it.
+# detached HEAD. A worktree filed under another ticket is busy even when clean.
+# The ticket's own checkout is never busy for it.
 wf_checkout_busy() (
   [ -n "${1:-}" ] || { echo "usage: wf-lib.sh checkout-busy <ticket>" >&2; exit 2; }
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 2
@@ -798,9 +806,10 @@ wf_checkout_busy() (
   dirty="$(git status --porcelain -- . ':(exclude).claude' 2>/dev/null)" || exit 2
   unset WF_TICKET
   r="$(wf_ticket_resolve 2>/dev/null)"; owner=none
-  case "${r##* }" in state|slice|branch) owner="${r%% *}" ;; esac
+  case "${r##* }" in state|slice|branch|folder) owner="${r%% *}" ;; esac
   lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
   [ "$(lc "$owner")" = "$(lc "$want")" ] && { echo free; exit 1; }
+  [ "${r##* }" = folder ] && { echo "busy $owner this worktree is filed under it"; exit 0; }
   cur="$(git branch --show-current 2>/dev/null)"; base="$(wf_base)"
   local_base="$base"; r="$(_wf_base_named_remote "$base")" && local_base="${base#"$r"/}"
   if [ -n "$cur" ] && [ "$cur" = "$local_base" ]; then
@@ -1806,15 +1815,17 @@ wf_state() {
 
 # Refuses a write whose ticket comes only from the activeTicket pointer when it
 # may be another session's: the ticket records a branch (not this one, or it
-# would have been found by it), or the write is the branch itself, which would
-# make the pointer's guess a recorded fact.
+# would have been found by it), the worktree is filed under a name that is not a
+# ticket, or the write is the branch itself, which would make the pointer's
+# guess a recorded fact.
 wf_pointer_write_check() {  # <key> <json value>
-  local r t rec why
+  local r t rec name why
   r="$(wf_ticket_resolve)" || return 0     # no ticket: wf_dir fails on its own
   [ "${r##* }" = pointer ] || return 0
   t="${r%% *}"
   rec="$(jq -r '.branch // empty' "$(wf_tickets_root)/$t/state.json" 2>/dev/null)"
   if [ -n "$rec" ]; then why="it records branch '$rec', not this checkout's"
+  elif name="$(_wf_filed_name)"; then why="this worktree is filed under $name"
   elif [ "$1" = branch ]; then why="that does not say whose branch this is"
   else return 0; fi
   printf "wf-lib: nothing written: %s is only the activeTicket pointer, and %s.\n   Name the ticket: WF_TICKET=<ticket> wf-lib.sh set-state %s '%s'\n" \

@@ -759,7 +759,7 @@ eq  "a branch that names its ticket writes, whatever it records" "key" "$(jq -r 
 git checkout -q release/1.3.1; rm -r .claude/workflow/MA-801
 
 # A worktree filed under a ticket is that ticket's, before the pointer.
-FW="$TRP/.worktrees/ma-77/repo"; git worktree add -q -b fix/filed "$FW"
+FW="$TRP/.worktrees/MA-77/repo"; git worktree add -q -b fix/filed "$FW"
 eq  "the worktree's folder names the ticket" "MA-77 folder" "$(cd "$FW" && bash "$S/wf-lib.sh" ticket) $(cd "$FW" && bash "$S/wf-lib.sh" ticket-source)"
 (cd "$FW" && bash "$S/wf-lib.sh" set-state branch '"fix/old"')
 eq  "and set-state writes there" "fix/old" "$(jq -r .branch .claude/workflow/MA-77/state.json)"
@@ -770,8 +770,20 @@ case "$OUT" in *"Its worktree is"*) bad "context does not send it to where it al
 rm -r .claude/workflow/MA-77; mkdir .claude/workflow/ma-77
 eq  "spelled as the ticket's folder" "ma-77" "$(cd "$FW" && bash "$S/wf-lib.sh" ticket)"
 rmdir .claude/workflow/ma-77; git worktree remove --force "$FW"
+mkdir -p .claude/workflow/MA-77; git worktree add -q "$TRP/.worktrees/MA-77/repo" fix/filed
+eq  "checkout-busy: the ticket's own filed worktree is free for it" "free
+1" "$(cd "$TRP/.worktrees/MA-77/repo" && bash "$S/wf-lib.sh" checkout-busy MA-77; echo "$?")"
+eq  "and busy for another ticket, even clean" "busy MA-77 this worktree is filed under it
+0" "$(cd "$TRP/.worktrees/MA-77/repo" && bash "$S/wf-lib.sh" checkout-busy MA-5; echo "$?")"
+git worktree remove --force "$TRP/.worktrees/MA-77/repo"; rm -r .claude/workflow/MA-77
+git worktree add -q "$TRP/.worktrees/release-2/repo" fix/filed
+eq  "a folder that only looks like a key is not a ticket" "MA-800" "$(cd "$TRP/.worktrees/release-2/repo" && bash "$S/wf-lib.sh" ticket)"
+git worktree remove --force "$TRP/.worktrees/release-2/repo"
 git worktree add -q "$TRP/.worktrees/experiment/repo" fix/filed
 eq  "a folder that is no ticket key is not a ticket" "MA-800 pointer" "$(cd "$TRP/.worktrees/experiment/repo" && bash "$S/wf-lib.sh" ticket) $(cd "$TRP/.worktrees/experiment/repo" && bash "$S/wf-lib.sh" ticket-source)"
+echo '{}' > $MA8
+(cd "$TRP/.worktrees/experiment/repo" && bash "$S/wf-lib.sh" set-state notes '"x"') >/dev/null 2>&1
+eq  "and set-state writes nothing through the pointer there" "1 {}" "$? $(cat $MA8)"
 git worktree remove --force "$TRP/.worktrees/experiment/repo"; git branch -qD fix/filed; rm -r "$TRP/.worktrees" .claude/workflow/MA-800
 eq  "no command or guide records a branch or an approval without naming the ticket" "" \
     "$(grep -rnE 'wf-lib\.sh set-state (branch|approved)' "$REPO/commands" "$REPO/guides" | grep -v 'WF_TICKET=')"

@@ -75,7 +75,7 @@ If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
    write the pointer, don't say it is active here.
 2. **Work stays here** → go on with 3.
 3. Save `{ "activeTicket": "BC-1522" }` to `.claude/workflow/state.json` — the pointer only matters
-   on branches that name no ticket — and use `WF_TICKET=BC-1522` until this checkout is on the branch it records.
+   on branches that name no ticket, outside a worktree filed under one — and use `WF_TICKET=BC-1522` until this checkout is on the branch it records.
 4. Confirm: "🎯 Now active: BC-1522"
 5. Read `{workflowDir}/state.json` and show the current stage
 
