@@ -219,8 +219,8 @@ ln -s "$SB/app/a.ts" "$TR/MA-50/link.ts"
 has "or is itself a link"                       "ask" "$(edit m2 "$Q" "$TR/MA-50/link.ts")"
 has "a double slash is not a folder"            "ask" "$(edit m2 "$Q" "$TR//project.json")"
 eq  "nor does it hide the ticket's"             "" "$(edit m2 "$Q" "$TR//MA-50//plan.md")"
-bashc m4 "$SB/app" "mkdir -p x" >/dev/null
-eq  "a change in Bash there ties to that branch's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/session-tickets/m4.json")"
+bashc m4 "$SB/app" "git checkout --no-track -b MA-60-y develop" >/dev/null
+eq  "a new branch created there ties to that branch's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/session-tickets/m4.json")"
 WF_SESSION_ID=m4 bash "$S" bind QUICK-20261207-copy-fix >/dev/null
 eq  "and bind replaces it" "" "$(edit m4 "$Q" "$Q/a.ts")"
 git -C "$SB/app" checkout -q develop; rm -rf "$TR/MA-50"

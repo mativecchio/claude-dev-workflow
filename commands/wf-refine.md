@@ -237,6 +237,7 @@ When the work stays here:
   run it and save the branch:
   ```bash
   WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""
+  ~/.claude/scripts/wf-session.sh bind BC-XXXX   # creating it may have tied the session to the branch it left
   ```
 
 Unless the guide's step 4 says to stop (the user declined on another ticket's branch), in

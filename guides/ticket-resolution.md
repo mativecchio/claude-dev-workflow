@@ -90,7 +90,10 @@ ticket on its own.
      the user declines a new worktree, <ticket> starts from the main checkout, not here. If it is this
      ticket's own worktree on another branch, don't create a second one: say which branch it is on
      and ask.
-   - **exit 1** (`free`) → work here, after the user agrees:
+   - **exit 1** (`free`) → work here, after the user agrees. When the session is tied to another
+     ticket, ask 2's question first. Once on the ticket's branch, always run `wf-session.sh bind
+     <ticket>`: the switch is itself a change, and ties an untied session to the ticket of the branch
+     it leaves. To get there:
      - the ticket records a branch → `git fetch <remote> <branch>` (a failure is fine: it may
        exist only here), then `git checkout <branch>`; if it has an upstream and is behind it
        (`git rev-list --count <branch>..<branch>@{upstream}`), say so. No `set-state`: it is
