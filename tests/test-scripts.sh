@@ -510,6 +510,56 @@ for c in wf-test wf-quick; do
 done
 
 echo ""
+echo "═══ continue here or open another session ═══"
+# One rule, in the guide. The three commands follow it and repeat none of it.
+GUIDE="$REPO/guides/ticket-resolution.md"
+EXITS="$(sed -n '/^### Continue here or open another session$/,/^## /p' "$GUIDE")"
+has "the guide offers to continue here"        "continue here (recommended)" "$EXITS"
+has "and to open another session"              "open another session in" "$EXITS"
+has "the session moves with /cd"               '`/cd <path>`' "$EXITS"
+has "and is tied to the ticket"                'wf-session.sh bind <ticket>' "$EXITS"
+has "the pointer is only for the main checkout" "From a worktree, never" "$(cat "$GUIDE")"
+WHERE="$(sed -n "/^### Where a ticket's work goes$/,/^### /p" "$GUIDE" | tr '\n' ' ' | tr -s ' ')"
+has "a worktree made for other work is busy"  "This checkout is a worktree.*as .busy. below, whatever .checkout-busy. says" "$WHERE"
+has "the session's ticket is defined once"     "at the very start of the command the user typed" "$WHERE"
+has "a lost reading is asked for"             "if it was lost (a compaction), ask the user" "$WHERE"
+has "working here ties an untied session"     "is none → .wf-session.sh bind <ticket>." "$WHERE"
+has "and asks one tied to another ticket"     "it is another → don't go on yet" "$WHERE"
+has "a free checkout asks it too"             "When the session's ticket is another, ask 2's question first" "$WHERE"
+has "a switch in a free checkout is followed by bind" "Once on the ticket's branch, always run .wf-session.sh bind <ticket>." "$WHERE"
+eq  "nowhere else says when to read it"       "1" "$(grep -c 'wf-session.sh whoami' "$GUIDE")"
+has "after /clear the command names the ticket" "After a ./clear. it is ./wf <ticket>." "$(sed -n '/^### Continue here/,/^## /p' "$GUIDE" | tr '\n' ' ')"
+MOVE="$(printf '%s' "$EXITS" | tr '\n' ' ' | tr -s ' ')"
+has "a session on another ticket is not moved" "| another ticket, even a closed one | Don't move. .*open a session in .<path>. .*type ./clear. here" "$MOVE"
+has "one on this ticket moves without asking" "| this ticket | Continue here, without asking" "$MOVE"
+has "going on without /cd is noticed"         "git rev-parse --show-toplevel. is .<path>.. If not, say where the session is and show the line again" "$MOVE"
+has "who else has the ticket is checked"      "wf-sessions.sh on <ticket> <path>.*recommend going on there" "$MOVE"
+has "EnterWorktree is ruled out"              "Do not use .EnterWorktree. instead" "$MOVE"
+has "a pending install does not hold the move" "it does not hold the move, only the tests wait for it" "$WHERE"
+has "/wf-implement moves by the same rule"    "Continue here or open another session" "$(cat "$REPO/commands/wf-implement.md")"
+for c in wf wf-quick wf-refine; do
+  BODY="$(tr '\n' ' ' < "$REPO/commands/$c.md")"
+  eq "/$c follows where a ticket's work goes" "yes" \
+    "$(printf '%s' "$BODY" | grep -qF "guides/ticket-resolution.md\` → *Where a ticket's work goes*" && echo yes)"
+  eq "/$c does not decide the exit itself" "" "$(printf '%s' "$BODY" | grep -o "open a session")"
+  # A relative path is the worktree's own .claude once the session has moved.
+  eq "/$c writes no ticket file by a relative path" "" "$(grep -nE '`\.claude/workflow/(BC-XXXX|\{ticketId\})' "$REPO/commands/$c.md")"
+done
+for c in wf wf-quick wf-refine wf-implement; do
+  eq "/$c reads the session's ticket before anything else" "1" "$(awk '/^## Step 0/ { on = 1 }
+    on && /wf-session.sh whoami/ { print 1; exit } on && /wf-lib.sh|activeTicket/ { print 0; exit }' "$REPO/commands/$c.md")"
+done
+
+# /wf-refine's own block, run as it is written: the folder is readable, and a broken state stops it.
+BLOCK="$(awk '/^```/ { if (on && /^```$/) { if (b ~ /enter-stage refine/) printf "%s", b; on = 0 } else { on = 1; b = "" } next }
+  on { b = b $0 "\n" }' "$REPO/commands/wf-refine.md" | sed "s#~/.claude/scripts#$S#g; s/BC-XXXX/MA-951/g")"
+OUT="$(cd "$SB" && bash -c "$BLOCK" 2>/dev/null)"
+eq "/wf-refine finds the ticket's folder" "dir=$SB/.claude/workflow/MA-951" "$(printf '%s\n' "$OUT" | grep '^dir=')"
+echo 'broken{' > "$SB/.claude/workflow/MA-951/state.json"
+eq "/wf-refine stops on a broken state" "1" "$(cd "$SB" && bash -c "$BLOCK" >/dev/null 2>&1; echo $?)"
+rm -rf "$SB/.claude/workflow/MA-951"
+
+echo ""
 echo "═══ stage vocabulary ═══"
 # `commit` carries a model default without being a pipeline stage; validating
 # model lookups against WF_STAGES alone used to reject it.

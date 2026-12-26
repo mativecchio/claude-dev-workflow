@@ -15,6 +15,13 @@ with `quick.md` as its starting point, never quietly keeps it here.
 
 ## Step 0 — Ticket and context
 
+Before writing anything, read the session's ticket, unless `/wf` routed you here in
+this same run and has it: the branch step below needs it as it was here.
+
+```bash
+~/.claude/scripts/wf-session.sh whoami
+```
+
 **Language:** address the user in the language returned by `~/.claude/scripts/wf-lib.sh language`
 (`en` by default). Everything written to a file — `quick.md`, code, comments, commits — is always
 in English.
@@ -48,8 +55,9 @@ A short task with neither has no feature, and that is fine.
 Branch: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes* before anything else. The name comes from
 `wf-lib.sh branch-name <ticket> "<description>" fix` (type `fix` for a bug, `feat` otherwise), and
 a new branch starts from the base branch, refreshed (`git checkout --no-track -b <name> "$(wf-lib.sh base-start)"`), or from the hotfix base the project's
-`CLAUDE.md` names for deployed-version fixes when that applies. When the guide stops (the code is
-elsewhere, the checkout is busy, the user declined), stop: the stage continues in that session.
+`CLAUDE.md` names for deployed-version fixes when that applies. When the guide stops (the user goes on in
+another session, or declined), stop. When the session moved to the ticket's worktree, go on here
+with Step 1.
 Once the branch is recorded (`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<name>"'`), any
 checkout of it, worktrees included, resolves the ticket on its own.
 

@@ -97,20 +97,21 @@ def _launch_of(sid):
     return ""
 
 
-def tickets_bound(sid):
-    """The tickets, in lower case, wf-session-guard tied the session to or the user allowed it,
-    wherever it was launched."""
+def tickets_bound(sid, allowed=True):
+    """The tickets, in lower case, wf-session-guard tied the session to or (allowed) the user allowed
+    it, wherever it was launched."""
     try:
         d = json.loads((CLAUDE / "workflow/session-tickets" / f"{sid}.json").read_text())
-        return {t.lower() for t in [d.get("ticket"), *(d.get("also") or [])] if isinstance(t, str) and t}
+        return {t.lower() for t in [d.get("ticket"), *((allowed and d.get("also")) or [])] if isinstance(t, str) and t}
     except (OSError, ValueError, AttributeError, TypeError):
         return set()
 
 
-def open_folders():
+def open_folders(others=False):
     """([(folder, session name, its tickets)] of the sessions open now, why it could not be told or "").
     Unlike running(), a doubt counts as open: whoever asks is about to delete the folder. The session
-    that asks counts by its folder alone: it cleans up its own ticket after leaving the worktree."""
+    that asks counts by its folder alone: it cleans up its own ticket after leaving the worktree.
+    With others, it is left out, and a ticket a session was only allowed does not count as its own."""
     me = os.environ.get("WF_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID")
     folder, found, doubt = CLAUDE / "sessions", [], ""
     if not folder.is_dir():
@@ -137,19 +138,30 @@ def open_folders():
             continue
         if pid not in procs or (len(start) == 5 and start != procs[pid]):
             continue
+        if others and me and d.get("sessionId") == me:
+            continue
         if isinstance(d.get("cwd"), str) and d["cwd"]:
             found.append((d["cwd"], str(d.get("name") or d.get("sessionId") or pid),
-                          set() if me and d.get("sessionId") == me else tickets_bound(d.get("sessionId"))))
+                          set() if me and d.get("sessionId") == me else tickets_bound(d.get("sessionId"), not others)))
         else:
             doubt = f"the session file {f.name} names no folder"
     for sid, started in resumed().items():
-        if not started:
+        if not started and not (others and sid == me):
             launch = _launch_of(sid)
             if launch:
-                found.append((launch, sid, tickets_bound(sid)))
+                found.append((launch, sid, tickets_bound(sid, not others)))
             else:
                 doubt = f"session {sid} is starting, its folder is unknown"
     return found, doubt
+
+
+def working_on(ticket, path=""):
+    """(names of the other open sessions tied to the ticket, or standing in path or inside it; why it
+    could not be told or "")."""
+    found, doubt = open_folders(others=True)
+    here = os.path.realpath(path) if path else ""
+    return sorted({name for folder, name, tickets in found if ticket.lower() in tickets
+                   or here and (os.path.realpath(folder) + os.sep).startswith(here + os.sep)}), doubt
 
 
 def launched_from(path):

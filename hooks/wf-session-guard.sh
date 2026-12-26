@@ -8,7 +8,9 @@
 #     the session that owns that ticket should make it, or be asked to through
 #     a queued wait. Edits are judged by the file's checkout; Bash by the
 #     directory it runs in and the `cd <dir>` / `git -C <dir>` it names. Reading
-#     another ticket's files is never stopped.
+#     another ticket's files is never stopped, and an edit inside a ticket's
+#     folder (the main checkout's .claude/workflow/<ticket>/) neither ties nor
+#     asks: every ticket's notes live there, whatever branch that checkout is on.
 #
 #   UserPromptSubmit
 #     Names the session after its ticket, as /rename would, so other sessions
@@ -85,6 +87,20 @@ if [ "$EVENT" = "UserPromptSubmit" ]; then
   exit 0
 fi
 
+# Whether a file is inside some ticket's folder. The files directly under the
+# tickets root (project.json, the improvement log) are shared, not a ticket's.
+in_ticket_folder() {  # in_ticket_folder <absolute path>
+  local root dir rest
+  [ -L "$1" ] && return 1   # it writes wherever the link points
+  root="$(ws_tickets_root "$CWD")" && root="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
+  dir="$(ws_existing_dir "$1")"
+  rest="${1#"$dir"}"   # what does not exist yet: links and .. cannot be resolved there
+  case "$rest/" in */../*) return 1 ;; esac
+  dir="$(cd "$dir" 2>/dev/null && pwd -P)" || return 1
+  case "$(printf '%s' "$dir$rest" | tr -s /)" in "$root"/*/*) return 0 ;; esac
+  return 1
+}
+
 TOOL="$(jget '.tool_name')"
 TARGETS=()
 case "$TOOL" in
@@ -92,6 +108,7 @@ case "$TOOL" in
     f="$(jget '.tool_input.file_path // .tool_input.notebook_path')"
     [ -n "$f" ] || exit 0
     case "$f" in /*) ;; *) f="$CWD/$f" ;; esac
+    in_ticket_folder "$f" && exit 0
     TARGETS+=("$f") ;;
   Bash)
     cmd="$(jget '.tool_input.command')"

@@ -8,6 +8,9 @@ Usage:
                                                   between those times, as a previous run printed them.
                                                   iTerm2 when installed: a window per project, a tab per
                                                   session. Else Terminal: a window per session
+  wf-sessions.sh on <ticket> [path]               the other open sessions on a ticket: tied to it, or in
+                                                  path. Exit 0 named, 1 none, 2 none found but it cannot
+                                                  tell (why, on stderr). For a project called on: list on
 
 Reads only what Claude Code writes, and keeps no state. On exit it appends to the
 session's transcript, so sessions closed together have close mtimes: a mass close is the
@@ -25,7 +28,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # python3 -I leaves the script's folder out
-from wf_sessions_open import CLAUDE, out, resumed, running, transcript
+from wf_sessions_open import CLAUDE, out, resumed, running, transcript, working_on
 
 GAP, DAYS = 60, 7
 STAMP = "%Y-%m-%d %H:%M:%S"
@@ -251,8 +254,22 @@ def period(text):
     return start, end
 
 
+def on(args):
+    if len(args) not in (1, 2) or not args[0]:
+        print("usage: wf-sessions.sh on <ticket> [path]", file=sys.stderr)
+        return 2
+    names, doubt = working_on(*args)
+    for name in names:
+        print(name)
+    if doubt:
+        print(doubt, file=sys.stderr)
+    return 0 if names else 2 if doubt else 1
+
+
 def main():
     args = sys.argv[1:]
+    if args[:1] == ["on"]:
+        return on(args[1:])
     mode = args.pop(0) if args and args[0] in ("list", "restore") else "list"
     ap = argparse.ArgumentParser(prog="wf-sessions.sh", usage=__doc__.split("Usage:\n")[1].split("\n\nReads")[0].strip())
     ap.add_argument("project", nargs="?")

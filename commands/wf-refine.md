@@ -7,12 +7,19 @@ You are a senior engineer facilitating the refinement of a task. Your goal is to
 
 ## Step 0 — Identify the ticket
 
+Before writing anything, read the session's ticket, unless `/wf` routed you here in this same run and
+has it, and say it in one line: Step 5 needs it as it was here (`guides/ticket-resolution.md` → *Where a ticket's work goes*).
+
+```bash
+~/.claude/scripts/wf-session.sh whoami
+```
+
 ```bash
 ~/.claude/scripts/wf-lib.sh version-notice
 ```
 
-Print whatever it outputs verbatim before anything else. This stage runs before the ticket exists,
-so `context` — which is where every later stage gets the same notice — is not available here.
+Print whatever it outputs verbatim before anything else. This stage can run before the ticket exists,
+so it does not wait for `context`, where every later stage gets the same notice.
 Silence means the installation is current.
 
 Detect the ticket ID in this order (`~/.claude/workflow/guides/ticket-resolution.md`):
@@ -33,19 +40,23 @@ Detect the ticket ID in this order (`~/.claude/workflow/guides/ticket-resolution
 Until the ticket's branch exists and is recorded (Step 5), prefix `wf-lib.sh` calls with
 `WF_TICKET=BC-XXXX`.
 
-Create the `.claude/workflow/BC-XXXX/` folder if it doesn't exist.
-All of this ticket's artifacts are saved there.
+Save the ticket's state, and find its folder:
+```bash
+export WF_TICKET=BC-XXXX
+~/.claude/scripts/wf-lib.sh enter-stage refine > /dev/null &&   # creates the folder
+  ~/.claude/scripts/wf-lib.sh context BC-XXXX                   # prints it as dir=, and its warnings
+```
 
-The `activeTicket` pointer is written only when the work stays in this checkout. Save
-`{ "activeTicket": "BC-XXXX" }` to `.claude/workflow/state.json` now, so the hooks attribute this
-refinement to it, only when `wf-lib.sh worktree BC-XXXX` prints no checkout other than this one
+If it fails, stop and show why; with no message, the ticket's `state.json` is not valid JSON.
+`{workflowDir}` is that `dir`. All of this ticket's artifacts are saved there, by its absolute path: it is
+in the main checkout, also when the session is in a worktree. Write them with the `Write` tool: a write by
+Bash ties the session to the ticket of the branch it runs in.
+
+The `activeTicket` pointer is written only as step 4 of the guide's *Where a ticket's work goes* says.
+Save `{ "activeTicket": "BC-XXXX" }` in it now, so the hooks attribute this refinement to the ticket,
+only when this is the main checkout, `wf-lib.sh worktree BC-XXXX` prints no checkout other than this one
 and either the current branch is the ticket's or `wf-lib.sh checkout-busy BC-XXXX` exits 1
 (`free`); otherwise Step 5 decides.
-
-Save the ticket's state in `.claude/workflow/BC-XXXX/state.json`:
-```json
-{ "stage": "refine", "completed": [], "started_at": "[ISO timestamp]" }
-```
 
 > **Write these files through `wf-lib.sh`, not by hand:** `wf-lib.sh enter-stage <stage>` and
 > `wf-lib.sh set-state <key> <json-value>`. Both validate the stage name; a hand-written JSON file
@@ -156,7 +167,7 @@ Show the DoD to the user and ask for confirmation.
 
 ## Step 5 — Write the output
 
-Save to `.claude/workflow/{ticketId}/refinement-summary.md`: a working note of the ticket. A
+Save to `{workflowDir}/refinement-summary.md`: a working note of the ticket. A
 decision the refinement settles that outlives the ticket, or an item it leaves for later, goes
 where `~/.claude/workflow/guides/documentation.md` says: the project's decisions or its backlog in the workspace, never
 a repo's own folder.
@@ -200,8 +211,9 @@ a repo's own folder.
 
 When done, find where the ticket's branch goes: follow `~/.claude/workflow/guides/ticket-resolution.md` → *Where a ticket's work goes*
 for BC-XXXX, with the name from `wf-lib.sh branch-name BC-XXXX "<ticket title>"` and the base from
-`wf-lib.sh base-start`. When it stops (the code is elsewhere, the checkout is busy, the user declined),
-say "open a session there for `/wf-analyze`" where it applies, and stop.
+`wf-lib.sh base-start`. The session's ticket is Step 0's answer. When the guide stops (the user goes on in
+another session, or declined), stop. When the session moved to the ticket's worktree, there is no branch
+to create and no pointer to write: suggest `/wf-analyze`, here.
 
 When the work stays here:
 - **the current branch is the ticket's** → nothing to create.
@@ -224,12 +236,13 @@ When the work stays here:
   run it and save the branch:
   ```bash
   WF_TICKET=BC-XXXX ~/.claude/scripts/wf-lib.sh set-state branch "\"$NAME\""
+  ~/.claude/scripts/wf-session.sh bind BC-XXXX   # creating it may have tied the session to the branch it left
   ```
 
 Unless the guide's step 4 says to stop (the user declined on another ticket's branch), in
 each of these cases — the branch already current, switched to, created, or declined — the work
-stays in this checkout: save
-`{ "activeTicket": "BC-XXXX" }` in `.claude/workflow/state.json`. Without it, a branch that names
+stays in this checkout: when it is the main one, save
+`{ "activeTicket": "BC-XXXX" }` in the pointer (the guide's step 4). Without it, a branch that names
 no ticket would resolve to the previous ticket's pointer and the next stage would write there.
 
 Suggest: "Next step: `/wf-analyze` for the technical analysis." Remind the user they can run `/wf-refine BC-XXXX` to switch the active ticket without losing the previous one's artifacts.

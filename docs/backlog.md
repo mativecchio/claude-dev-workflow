@@ -55,7 +55,7 @@ not start until the spec passed a double review, configurable in config.json.
 
 ### WF-7 — After creating a worktree, offer to continue in this session
 
-**Status:** ready · **Horizon:** next · **Lane:** product
+**Status:** in progress · **Horizon:** next · **Lane:** product
 **Depends on:** — · **Needs you:** —
 **Ticket:** QUICK-20261217-worktree-exits · **Area:** worktrees · **Opened:** 2026-12-14
 
@@ -64,14 +64,29 @@ continue here, only when the session has no other ticket in progress (it moves t
 the guard binds it to the new ticket), or open a new session there, the default when this session
 already works on another ticket. Prose in the three commands plus a guard test.
 
-Evidence and a requirement, 2026-12-17: the repo-backlog session did exactly this (created its
-worktree and kept working from the main checkout). The status line (`cmd_statusline`,
-`scripts/wf-session.sh:396`) then showed the branch of the session's folder
-(`feat/spec-manual-testing`) and "⚠ this checkout is QUICK-20261216-SPEC-MANUAL-TESTING", not the
-branch the work was on. For this exit to be usable the status line must show both: the session's
-folder (dimmed) and, when the bound ticket has a worktree elsewhere (`wf-lib.sh worktree`), that
-worktree and its branch (`→ .worktrees/<ticket> <branch>`), without the ⚠ in that case. Also
-matters for WF-9.
+The status line for a session that works a ticket from another folder is WF-44.
+
+### WF-44 — Status line: show the ticket's worktree when the session is in another folder
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** WF-7 (soft) · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-23
+
+Split from WF-7. On 2026-12-17 the repo-backlog session created its worktree and kept working from the
+main checkout. The status line (`cmd_statusline`, `scripts/wf-session.sh`) then showed the branch of the
+session's folder and "⚠ this checkout is QUICK-20261216-SPEC-MANUAL-TESTING", not the branch the work was
+on. When the ticket the session is tied to has a worktree elsewhere (`wf-lib.sh worktree`), show both: the
+session's folder (dimmed) and that worktree with its branch (`→ .worktrees/<ticket> <branch>`), without the
+⚠. A session that moves to the worktree already shows the right branch, so WF-7 does not need this; it
+matters for sessions that do not move, and for WF-9.
+
+Extended on 2026-12-23 from the QUICK-20261223-update-command session; to be done right after WF-7:
+
+- Starting another ticket in the same session moves the label and the tab to it. That session, tied to
+  QUICK-20261222-TITLE-AFTER-CLEAR, started its ticket through `wf-session.sh allow`, and both kept the first
+  ticket until `wf-session.sh bind` was run by hand. WF-7 covers only the move with `/cd`.
+- With no ticket (`main`, `master`, `develop`), show only the repo and the branch, without the grey "no ticket".
+  A session tied to a ticket keeps its label there.
 
 ### WF-35 — Keep the main checkout on its base branch
 
@@ -88,6 +103,8 @@ line change to `feat/sessions-iterm2`, which another session had checked out the
 An opt-in config key, per project: every ticket goes to its own worktree (`worktree-new`) even when
 the main checkout is free, and `/wf`, `/wf-quick` and `/wf-refine` never switch its branch. Off by
 default, since a worktree costs an install in repos such as React Native ones; on in this repo.
+Seen again on 2026-12-23: `checkout-busy` said `free` for a main checkout where another session had
+just created its branch, with nothing committed yet.
 Without WF-7 each ticket would need a new session, so WF-7 goes first or with it.
 
 ### WF-8 — Product agents read only their own project
@@ -110,7 +127,7 @@ session per checkout. Today `guides/ticket-resolution.md` requires a session ope
 checkout, because scripts resolve ticket, branch and diff from the current directory. Doing it means
 scripts take the checkout explicitly, while the guard still ties one session to one unit of work.
 Non-code work (backlog, discover, product-owner, board) already works from the workspace. Related:
-WF-7, WF-10.
+WF-7, WF-10, WF-44.
 
 ### WF-10 — Bind a session to what the user opened it for, and ask before renaming it
 
@@ -128,6 +145,9 @@ names as the candidate; the guard asks before binding when it differs from the b
 none; a write to shared workflow files does not bind; the unit may be an epic or feature
 (`wf-session.sh feature`). Cost: one question per session when the first message names nothing.
 Untried: a hook's "ask" in auto mode.
+
+Done in WF-7 (2026-12-23): an edit inside a ticket's folder neither binds nor asks. Left: the files
+directly under the tickets root, the improvement log included, and any write made by Bash.
 
 Also: the status line suggests `(/rename <ticket>)` whenever the session's name is not the ticket
 in upper case, so a name the user chose ("repo-backlog") is flagged as wrong.
@@ -408,6 +428,28 @@ records another branch or the worktree is filed under another ticket.
 
 Two runs at once collide on a `sibling` folder next to the temporary one, and its trap case fails when it is started in
 the background, where INT is ignored.
+
+### WF-45 — The session guard reads `specs_root` from `config.json` only
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-24
+
+`wf-lib.sh tickets-root` also honours `specs_root` in `project.json`, for a project of one repo
+(`guides/documentation.md`); `ws_tickets_root` (`scripts/wf-session.sh`) does not. There, an edit in a ticket's folder still
+asks when the specs checkout is on another ticket's branch, and the status line does not find the ticket's feature. It
+fails on the safe side. Found validating WF-7.
+
+### WF-46 — Two cleanups at once sometimes leave a branch behind
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** worktrees · **Opened:** 2026-12-24
+
+The case "two at once: nothing is left" of `tests/test-clean-remove.sh` failed once in seven runs on 2026-12-24, with two
+other suites running: the local and the remote branch were still there (`lr`) after a third call that should have finished
+the job. Either `wf-clean.sh remove` can leave a half-done row that the next call does not pick up, or the test reads too
+soon. Find out which before touching the lock (`R7`).
 
 ## Dropped
 
