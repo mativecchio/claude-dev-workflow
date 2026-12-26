@@ -22,6 +22,9 @@
 
 # Splits a command into simple commands, one per line, words separated by \037
 # (unit separator), quotes removed. Heredoc bodies and comments are dropped.
+# A command substitution, $( ) or backticks, quoted or not, runs: its commands
+# are listed too, and the word that held it gets "$(…)" in its place, so a
+# target built from one is never taken for a PR it does not name.
 wm__words() {
   printf '%s' "$1" | awk '
     BEGIN { RS = "\001"; US = "\037" }
@@ -29,16 +32,34 @@ wm__words() {
       if (inword) { if (drop) drop = 0; else cmd = cmd (ncmd++ ? US : "") word; word = ""; inword = 0 }
     }
     function flush_cmd()  { flush_word(); if (ncmd) print cmd; cmd = ""; ncmd = 0; drop = 0 }
+    function open_sub(kind) {   # save the command being read, start the substitution
+      sp++; sk[sp] = kind; sq[sp] = q; sc[sp] = cmd; sn[sp] = ncmd; sw[sp] = word
+      si[sp] = inword; sd[sp] = drop; pd[sp] = 0
+      q = ""; cmd = ""; ncmd = 0; word = ""; inword = 0; drop = 0
+    }
+    function close_sub() {      # end it, and go back to the command that held it
+      flush_cmd(); q = sq[sp]; cmd = sc[sp]; ncmd = sn[sp]; drop = sd[sp]
+      word = sw[sp] "$(\342\200\246)"; inword = 1; sp--
+    }
     {
       s = $0; n = length(s); i = 1; q = ""; word = ""; inword = 0; cmd = ""; ncmd = 0
-      nhd = 0; drop = 0
+      nhd = 0; drop = 0; sp = 0
       while (i <= n) {
         c = substr(s, i, 1)
-        if (q == "\x27") { if (c == "\x27") q = ""; else word = word c; i++; continue }
+        # A newline inside quotes is part of the word: kept as a space, so the
+        # text after it is never read as a command of its own.
+        if (q == "\x27") { if (c == "\x27") q = ""; else word = word (c == "\n" ? " " : c); i++; continue }
+        if (substr(s, i, 3) == "$((") {
+          # Arithmetic: one word up to its "))", never a command or a heredoc.
+          e = index(substr(s, i + 3), "))"); e = e ? i + 3 + e + 1 : n + 1
+          word = word substr(s, i, e - i); inword = 1; i = e; continue
+        }
+        if (substr(s, i, 2) == "$(") { open_sub("("); i += 2; continue }
+        if (c == "`") { if (sp && sk[sp] == "`") close_sub(); else open_sub("`"); i++; continue }
         if (q == "\"") {
           if (c == "\"") q = ""
           else if (c == "\\" && i < n && index("\"\\$`", substr(s, i + 1, 1))) { word = word substr(s, i + 1, 1); i++ }
-          else word = word c
+          else word = word (c == "\n" ? " " : c)
           i++; continue
         }
         if (c == "\\" && i < n) {
@@ -52,23 +73,29 @@ wm__words() {
           flush_word(); i += 2; strip = 0
           if (substr(s, i, 1) == "-") { strip = 1; i++ }
           while (substr(s, i, 1) == " " || substr(s, i, 1) == "\t") i++
-          d = ""
+          d = ""; quoted = 0
           while (i <= n && !index(" \t\n;&|()<>", substr(s, i, 1))) {
-            ch = substr(s, i, 1); if (ch != "\x27" && ch != "\"" && ch != "\\") d = d ch; i++
+            ch = substr(s, i, 1); if (ch != "\x27" && ch != "\"" && ch != "\\") d = d ch; else quoted = 1; i++
           }
-          if (d != "") { hd[++nhd] = d; hs[nhd] = strip }
+          if (d != "" && d !~ /^[0-9]+$/) { hd[++nhd] = d; hs[nhd] = strip; hq[nhd] = quoted }
           continue
         }
         if (c == "\n") {
           flush_cmd(); i++
-          for (h = 1; h <= nhd; h++) {            # skip each pending heredoc body
+          # Skip each pending heredoc body. One with an unquoted delimiter expands
+          # $( ) and backticks, as a double-quoted string does: it is read again
+          # as one, so the commands it runs are found and its text is not.
+          again = ""
+          for (h = 1; h <= nhd; h++) {
             while (i <= n) {
               e = index(substr(s, i), "\n"); line = e ? substr(s, i, e - 1) : substr(s, i)
               i += e ? e : length(line) + 1
               if (hs[h]) sub(/^\t+/, "", line)
               if (line == hd[h]) break
+              if (!hq[h]) { gsub(/"/, "\\\"", line); again = again line " " }
             }
           }
+          if (again != "") { s = "\"" again "\"\n" substr(s, i); n = length(s); i = 1 }
           nhd = 0; continue
         }
         if (c == "<" || c == ">") {
@@ -76,6 +103,11 @@ wm__words() {
           if (inword && word ~ /^[0-9]+$/) { word = ""; inword = 0 } else flush_word()
           while (i <= n && index("<>&|", substr(s, i, 1))) i++
           drop = 1; continue
+        }
+        if (c == "(" && sp) pd[sp]++
+        if (c == ")" && sp && sk[sp] == "(") {
+          if (pd[sp] == 0) { close_sub(); i++; continue }
+          pd[sp]--
         }
         if (index(";&|()", c)) { flush_cmd(); i++; continue }
         if (c == " " || c == "\t") { flush_word(); i++; continue }
@@ -93,15 +125,27 @@ wm_merge_calls() {
       return base == "" ? d : base "/" d
     }
     {
-      k = 1
-      while (k <= NF && ($k ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $k ~ /^(\{|\}|!|then|do|else|elif|if|while|until|time|command|exec|env|nohup)$/)) k++
+      # Prefixes and wrappers before the command: assignments (GH_REPO names
+      # the repo gh merges in), keywords, and env/sudo/nice/nohup/timeout.
+      k = 1; envrepo = ""
+      while (k <= NF) {
+        if ($k ~ /^GH_REPO=/) { envrepo = substr($k, 9); if (k == NF) gh_repo = envrepo; k++; continue }
+        if ($k ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $k ~ /^(\{|\}|!|then|do|else|elif|if|while|until|time|command|exec|env|nohup|export)$/) { k++; continue }
+        if ($k == "sudo" || $k == "nice" || $k == "timeout") {
+          wr = $k; k++
+          while (k <= NF && $k ~ /^-/) { if ($k ~ /^-(n|u|g|s|k)$/) k++; k++ }
+          if (wr == "timeout") k++          # its duration
+          continue
+        }
+        break
+      }
       if (k > NF) next
       w = $k; base = w; sub(/.*\//, "", base)
       if (w == "cd" || w == "pushd") { dir = (k + 1 <= NF && $(k + 1) != "-") ? join(dir, $(k + 1)) : "~"; next }
       if (base == "gh" && $(k + 1) == "pr" && $(k + 2) == "merge") { tool = "gh"; vf = "^(-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$"; vs = "^-[RbFtA]." }
       else if (base == "glab" && $(k + 1) == "mr" && $(k + 2) == "merge") { tool = "glab"; vf = "^(-R|--repo|-m|--message|--squash-message|--sha)$"; vs = "^-[Rm]." }
       else next
-      target = ""; repo = ""; skip = 0
+      target = ""; repo = (tool == "gh") ? (envrepo != "" ? envrepo : gh_repo) : ""; skip = 0
       for (j = k + 3; j <= NF; j++) {
         a = $j
         if (a == "--help" || a == "-h" || a == "--disable-auto") { skip = 1; break }

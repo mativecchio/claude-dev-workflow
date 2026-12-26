@@ -58,6 +58,24 @@ gh pr merge 2>/dev/null	gh|||;
 gh pr merge 5 2>&1 | tail	gh||5|;
 cat <<EOF\ngh pr merge 1\nEOF\ngh pr merge 2	gh||2|;
 cat <<-'X'\n\tgh pr merge 1\n\tX\necho done
+x="$(gh pr merge 1)"; echo "$x"	gh||1|;
+echo "$(gh pr merge 12)"	gh||12|;
+echo `gh pr merge --squash`	gh|||;
+x=$(cd /a && gh pr merge 3 | tail -1)	gh|/a|3|;
+gh pr merge "$(echo 12)"	gh||$(…)|;
+echo "a (b) $(echo ")") c"; gh pr merge 9	gh||9|;
+cat <<EOF\n$(gh pr merge 10)\nEOF	gh||10|;
+echo $((1 << 2))\ngh pr merge 4	gh||4|;
+GH_REPO=o/other gh pr merge 12	gh||12|o/other;
+export GH_REPO=o/x; gh pr merge 5	gh||5|o/x;
+sudo -u me gh pr merge 6	gh||6|;
+timeout 60 gh pr merge 7	gh||7|;
+nice -n 5 gh pr merge 8	gh||8|;
+echo '$(gh pr merge 1)'
+cat <<'EOF'\n$(gh pr merge 1)\nEOF
+cat <<EOF\ngh pr merge 1\nEOF
+git commit -m "x\ngh pr merge 1"
+echo 'a\ngh pr merge 2'
 gh pr view 12
 gh pr merge --help
 gh pr merge -h
@@ -220,7 +238,7 @@ eval "$ACC" >/dev/null 2>&1
 OUT="$(hk PreToolUse 'gh pr merge 7' dontAsk tu-da2)"
 eq "after the yes is recorded the merge passes" "" "$OUT"
 eq "recording merge_accepted how=chat" "chat" "$(events merge_accepted .data.how | tail -n 1)"
-eq "a yes counts in default mode too" "" "$(hk PreToolUse 'gh pr merge 7')"
+eq "a yes recorded in the chat does not skip the dialog where there is one" "ask" "$(dec "$(hk PreToolUse 'gh pr merge 7')")"
 edit a.txt after-yes; export GH_SHA="$(sha)"
 eq "a new commit asks again" "deny" "$(dec "$(hk PreToolUse 'gh pr merge 7' dontAsk)")"
 }
@@ -285,11 +303,24 @@ chmod 000 "$REC"
 OUT="$(hk PreToolUse 'gh pr merge')"
 eq "an unreadable record passes" "" "$OUT"
 has "and records merge_check_skipped with its cause" "wf-review.sh status exited" "$(events merge_check_skipped .data.cause)"
+eq "with the ticket and the call" "MA-1 gh tu-1" "$(events merge_check_skipped '"\(.ticket) \(.data.tool) \(.data.tool_use_id)"' | tail -n 1)"
 chmod 644 "$REC"
 mkdir -p "$HOME/.claude/workflow"; chmod 500 "$HOME/.claude/workflow"
 OUT="$(hk PreToolUse 'gh pr merge')"
 eq "an unwritable events.jsonl still asks" "ask" "$(dec "$OUT")"
 chmod 700 "$HOME/.claude/workflow"
+# A copy of the installed layout whose wf-review.sh misbehaves.
+mkdir -p "$SB/inst"; cp -R "$REPO/hooks" "$REPO/scripts" "$SB/inst/"
+printf '#!/bin/bash\ncase "$STUB_REVIEW" in slow) sleep 6 ;; *) echo "branch=$3"; echo "something=else" ;; esac\n' > "$SB/inst/scripts/wf-review.sh"
+SHOOK="$SB/inst/hooks/wf-merge-check.sh"
+hs() { jq -cn --arg c "$1" --arg cwd "$PWD" '{hook_event_name:"PreToolUse", tool_name:"Bash", tool_input:{command:$c}, cwd:$cwd, tool_use_id:"tu-s", permission_mode:"default"}' | bash "$SHOOK"; }
+eq "an unexpected status output passes" "" "$(STUB_REVIEW=garbage hs 'gh pr merge')"
+eq "recording why" "unexpected status output" "$(events merge_check_skipped .data.cause | tail -n 1)"
+eq "a status that does not answer passes" "" "$(STUB_REVIEW=slow WF_MERGE_CHECK_STATUS_TIMEOUT=1 hs 'gh pr merge')"
+eq "recording why" "wf-review.sh status did not answer in 1 s" "$(events merge_check_skipped .data.cause | tail -n 1)"
+n="$(EV | wc -l)"
+eq "a command that only mentions merge, in this worktree's path, passes" "" "$(hk PreToolUse "git log --grep=merge -- $D")"
+eq "without an event" "$n" "$(EV | wc -l)"
 OUT="$(hk PreToolUse 'gh pr merge' default x; echo "rc=$?")"
 has "always exit 0" "rc=0" "$OUT"
 eq "another tool passes" "" "$(printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"command":"gh pr merge"}}' | bash "$HOOK")"

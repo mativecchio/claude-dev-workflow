@@ -28,24 +28,19 @@
 MODE="${WF_MERGE_CHECK:-ask}"
 case "$MODE" in off) exit 0 ;; observe) ;; *) MODE=ask ;; esac
 INPUT="$(cat)"
-# Every Bash call comes through here: anything without the word leaves at once.
+# Every Bash call comes through here: anything without the word leaves at once,
+# and anything whose command names no PR or MR merge right after.
 printf '%s' "$INPUT" | grep -q 'merge' || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
-
-SCRIPTS="$(cd "$(dirname "$0")/../scripts" 2>/dev/null && pwd)" || exit 0
-[ -f "$SCRIPTS/wf-merge-rules.sh" ] && [ -f "$SCRIPTS/wf-session.sh" ] || exit 0
-# shellcheck source=../scripts/wf-merge-rules.sh
-. "$SCRIPTS/wf-merge-rules.sh" || exit 0
-WS_LIB="$SCRIPTS/wf-lib.sh"
-# Only the functions (ws_with_timeout): wf-session.sh's main part runs on its argument.
-eval "$(sed -n '/^# ── main/q;p' "$SCRIPTS/wf-session.sh")" 2>/dev/null || exit 0
-TIMEOUT="${WF_MERGE_CHECK_TIMEOUT:-5}"
-
 jget() { printf '%s' "$INPUT" | jq -r "$1 // empty" 2>/dev/null; }
-[ "$(jget '.tool_name')" = "Bash" ] || exit 0
-EVENT="$(jget '.hook_event_name')"
-USE_ID="$(jget '.tool_use_id')"
-CWD="$(jget '.cwd')"; [ -n "$CWD" ] || CWD="$PWD"
+CMD="$(jget 'select(.tool_name == "Bash") | .tool_input.command')"
+printf '%s' "$CMD" | grep -Eq '(pr|mr)[[:space:]\\]+merge' || exit 0
+
+IFS=$'\t' read -r EVENT USE_ID CWD PMODE < <(printf '%s' "$INPUT" |
+  jq -r '[.hook_event_name, .tool_use_id, .cwd, .permission_mode] | map(. // "-") | @tsv' 2>/dev/null)
+for v in EVENT USE_ID CWD PMODE; do [ "${!v}" = "-" ] && printf -v "$v" ''; done
+[ -n "$CWD" ] || CWD="$PWD"
+WF_HOME="${WF_HOME:-$HOME/.claude/workflow}"
 EVENTS="$WF_HOME/events.jsonl"
 
 record() {  # record <event> <ticket> <data-json>
@@ -72,14 +67,23 @@ if [ "$EVENT" = "PostToolUse" ]; then
 fi
 [ "$EVENT" = "PreToolUse" ] || exit 0
 
-CMD="$(jget '.tool_input.command')"
-PMODE="$(jget '.permission_mode')"
+SCRIPTS="$(cd "$(dirname "$0")/../scripts" 2>/dev/null && pwd)" || exit 0
+[ -f "$SCRIPTS/wf-merge-rules.sh" ] && [ -f "$SCRIPTS/wf-session.sh" ] || exit 0
+# shellcheck source=../scripts/wf-merge-rules.sh
+. "$SCRIPTS/wf-merge-rules.sh" || exit 0
 # A tab is whitespace to read, which would merge empty fields: \037 is not.
 CALLS="$(wm_merge_calls "$CMD" 2>/dev/null | tr '\t' '\037')" || exit 0
 [ -n "$CALLS" ] || exit 0
+WS_LIB="$SCRIPTS/wf-lib.sh"
+# Only the functions (ws_with_timeout): wf-session.sh's main part runs on its argument.
+eval "$(sed -n '/^# ── main/q;p' "$SCRIPTS/wf-session.sh")" 2>/dev/null || exit 0
+TIMEOUT="${WF_MERGE_CHECK_TIMEOUT:-5}"
+STATUS_TIMEOUT="${WF_MERGE_CHECK_STATUS_TIMEOUT:-20}"   # tests shorten it
 
-skipped() {  # skipped <cause> <pr> <branch>
-  record merge_check_skipped "" "$(jq -cn --arg c "$1" --arg pr "$2" --arg b "$3" '{cause:$c, pr:$pr, branch:$b}')"
+skipped() {  # skipped <cause>: the merge passes unchecked; uses the loop's call
+  record merge_check_skipped "$ticket" "$(jq -cn --arg c "$1" --arg pr "$target" --arg b "$branch" \
+    --arg r "$repo" --arg tool "$tool" --arg id "$USE_ID" \
+    '{cause:$c, pr:$pr, branch:$b, repo:$r, tool:$tool, tool_use_id:$id}')"
 }
 
 # Whether -R or a URL names this checkout's repository.
@@ -157,17 +161,19 @@ while IFS=$'\037' read -r -u 3 tool dir target repo; do
   if [ -z "$gaps" ]; then
     ticket="$(cd "$dir" && bash "$SCRIPTS/wf-lib.sh" ticket-of-branch "$branch" 2>/dev/null)"; ticket="${ticket%% *}"
     args=(status --branch "$branch"); [ -n "$tip" ] && args+=(--commit "$tip")
-    out="$(ws_with_timeout 20 "cd $(printf '%q' "$dir") && bash $(printf '%q ' "$SCRIPTS/wf-review.sh" "${args[@]}") 2>/dev/null" "" 2>/dev/null)"; rc=$?
+    out="$(ws_with_timeout "$STATUS_TIMEOUT" "cd $(printf '%q' "$dir") && bash $(printf '%q ' "$SCRIPTS/wf-review.sh" "${args[@]}") 2>/dev/null" "" 2>/dev/null)"; rc=$?
     get() { printf '%s\n' "$out" | sed -n "s/^$1=//p" | head -n 1; }
     case "$rc" in
       0)
         if [ "$(get branch)" != "$branch" ]; then
           gaps="the review record of $branch could not be read (wf-review.sh may be older than this hook)"
         elif [ -z "$(get cycle)" ] || ! [[ "$(get unreviewed)$(get important)$(get after_close)" =~ ^[0-9]+$ ]]; then
-          skipped "unexpected status output" "$target" "$branch"; continue
+          skipped "unexpected status output"; continue
         else
           gaps="$(printf '%s\n' "$out" | wm_gaps)"; state_id="$(get state_id)"
-          if [ -n "$gaps" ] && [ -n "$state_id" ] && printf '%s\n' "$out" | grep -qx "accepted=$state_id"; then
+          # A yes recorded in the chat stands in for the dialog only where there
+          # is none: anywhere else the user is asked, whoever recorded it.
+          if [ -n "$gaps" ] && [ "$PMODE" = dontAsk ] && [ -n "$state_id" ] && printf '%s\n' "$out" | grep -qx "accepted=$state_id"; then
             record merge_accepted "$ticket" "$(jq -cn --arg pr "$target" --arg b "$branch" --arg r "$repo" --arg id "$USE_ID" \
               '{pr:$pr, branch:$b, repo:$r, tool_use_id:$id, how:"chat"}')"
             continue
@@ -175,8 +181,8 @@ while IFS=$'\037' read -r -u 3 tool dir target repo; do
         fi ;;
       2) gaps="branch $branch names no ticket: no review is recorded for it" ;;
       5) gaps="branch $branch or its head is not in this clone: it cannot be told what was reviewed" ;;
-      124|143) skipped "wf-review.sh status did not answer in 20 s" "$target" "$branch"; continue ;;
-      *) skipped "wf-review.sh status exited $rc" "$target" "$branch"; continue ;;
+      124|143) skipped "wf-review.sh status did not answer in $STATUS_TIMEOUT s"; continue ;;
+      *) skipped "wf-review.sh status exited $rc"; continue ;;
     esac
   fi
   [ -n "$gaps" ] || continue
