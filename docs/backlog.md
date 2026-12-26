@@ -43,6 +43,20 @@ not `gh pr merge`, and recorded no gate event in 216. Untried here: hooks receiv
 a hook's "ask" still prompts in auto mode. What was reviewed is read with `wf-review.sh status`
 (`cycle`, `rounds`, `unreviewed`, `important`, `left`). Full track.
 
+Two MRs: the merge check first (`hooks/wf-merge-check.sh`), the close check after it is merged.
+Probed on 2026-12-23 with a PreToolUse hook answering "ask", one session per permission mode: the
+dialog appears in `default`, `auto` and `bypassPermissions` (in bypassPermissions too, and a "no"
+stops the command); in `dontAsk` no dialog appears and the command runs, so there the hook denies
+and the user's yes is given in the chat and recorded with `wf-review.sh accept-merge`. Every mode
+passes `permission_mode` and `tool_use_id`. Known limits of the merge check: a merge from the web
+UI, `gh api …/merge`, a local `git merge` into the base plus push, a merge inside `bash -c "…"` or
+`eval`, and `gh pr merge --auto` (asked when it is enabled, not when it lands).
+Verified on 2026-12-26 with the hook installed, in auto mode: `gh pr merge` of a PR that does not
+exist opened the dialog with the hook's reason and recorded `merge_ask`; after the yes, gh failed
+and no `merge_accepted` was recorded (PostToolUse runs only on success). Then a throwaway draft PR
+with an open review cycle (closed unmerged): the hook resolved it through gh, read its branch's
+record and asked "its review cycle is still open".
+
 ### WF-6 — Record code written with no spec or an unapproved plan
 
 **Status:** to decide · **Horizon:** next · **Lane:** product

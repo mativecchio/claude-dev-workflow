@@ -98,3 +98,10 @@ fixes of the last round, or commits the user made during it; they add no round).
 Then ask **once** for the push and, when there is a PR, the merge. Once merged, offer to clean up the
 ticket's worktree and branches: *After a merge* in `~/.claude/commands/wf-clean.md`. When the cycle came from
 `/wf-validate`, its next iteration runs first and the question comes after it.
+
+The merge itself is checked too: `hooks/wf-merge-check.sh` reads the PR's branch record before
+`gh pr merge` or `glab mr merge` runs, and asks the user through the permission dialog when the cycle
+is still open, a commit is not reviewed (after the close, once closed), an important finding is open
+or was left, no review is recorded, or the PR cannot be resolved. In `dontAsk` mode, where no dialog
+appears, it stops the merge with what is missing: tell the user, and only after their yes in the chat
+run the `wf-review.sh accept-merge` command its message gives, then merge again.
