@@ -1,0 +1,168 @@
+#!/bin/bash
+#
+# wf-merge-rules — the rules of the merge check (hooks/wf-merge-check.sh), with
+# no git, no gh and no files, so their tables can be tested by sourcing this.
+#
+#   wm_merge_calls <command>   one TSV line per merge the command runs:
+#                              tool \t dir \t target \t repo
+#                              tool: gh | glab; dir: the last `cd` before it
+#                              (empty: the hook's cwd); target: what was passed
+#                              (empty: the current branch); repo: -R/--repo.
+#   wm_target_kind <target>    current | number | branch | unknown, or
+#                              url \t <repo path of the URL>
+#   wm_gaps                    status lines of `wf-review.sh status` on stdin →
+#                              one line per thing the record lacks; none when
+#                              the merge can go ahead.
+#   wm_reason <what>           gap lines on stdin → the text of the ask.
+#
+# A merge counts only in command position: `echo "gh pr merge 1"`, a heredoc
+# body or a comment is text, not a merge. Quotes keep a word whole; ; && || | &
+# ( ) and newlines end a command. `bash -c "…"` and `eval` are not looked into
+# (a known limit, in the backlog).
+
+# Splits a command into simple commands, one per line, words separated by \037
+# (unit separator), quotes removed. Heredoc bodies and comments are dropped.
+wm__words() {
+  printf '%s' "$1" | awk '
+    BEGIN { RS = "\001"; US = "\037" }
+    function flush_word() {
+      if (inword) { if (drop) drop = 0; else cmd = cmd (ncmd++ ? US : "") word; word = ""; inword = 0 }
+    }
+    function flush_cmd()  { flush_word(); if (ncmd) print cmd; cmd = ""; ncmd = 0; drop = 0 }
+    {
+      s = $0; n = length(s); i = 1; q = ""; word = ""; inword = 0; cmd = ""; ncmd = 0
+      nhd = 0; drop = 0
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (q == "\x27") { if (c == "\x27") q = ""; else word = word c; i++; continue }
+        if (q == "\"") {
+          if (c == "\"") q = ""
+          else if (c == "\\" && i < n && index("\"\\$`", substr(s, i + 1, 1))) { word = word substr(s, i + 1, 1); i++ }
+          else word = word c
+          i++; continue
+        }
+        if (c == "\\" && i < n) {
+          if (substr(s, i + 1, 1) != "\n") { word = word substr(s, i + 1, 1); inword = 1 }
+          i += 2; continue
+        }
+        if (c == "\x27" || c == "\"") { q = c; inword = 1; i++; continue }
+        if (c == "#" && !inword) { while (i <= n && substr(s, i, 1) != "\n") i++; continue }
+        if (c == "<" && substr(s, i, 2) == "<<" && substr(s, i, 3) != "<<<") {
+          # A heredoc: remember its delimiter; its body starts at the next newline.
+          flush_word(); i += 2; strip = 0
+          if (substr(s, i, 1) == "-") { strip = 1; i++ }
+          while (substr(s, i, 1) == " " || substr(s, i, 1) == "\t") i++
+          d = ""
+          while (i <= n && !index(" \t\n;&|()<>", substr(s, i, 1))) {
+            ch = substr(s, i, 1); if (ch != "\x27" && ch != "\"" && ch != "\\") d = d ch; i++
+          }
+          if (d != "") { hd[++nhd] = d; hs[nhd] = strip }
+          continue
+        }
+        if (c == "\n") {
+          flush_cmd(); i++
+          for (h = 1; h <= nhd; h++) {            # skip each pending heredoc body
+            while (i <= n) {
+              e = index(substr(s, i), "\n"); line = e ? substr(s, i, e - 1) : substr(s, i)
+              i += e ? e : length(line) + 1
+              if (hs[h]) sub(/^\t+/, "", line)
+              if (line == hd[h]) break
+            }
+          }
+          nhd = 0; continue
+        }
+        if (c == "<" || c == ">") {
+          # A redirection: its fd and its target are not words of the command.
+          if (inword && word ~ /^[0-9]+$/) { word = ""; inword = 0 } else flush_word()
+          while (i <= n && index("<>&|", substr(s, i, 1))) i++
+          drop = 1; continue
+        }
+        if (index(";&|()", c)) { flush_cmd(); i++; continue }
+        if (c == " " || c == "\t") { flush_word(); i++; continue }
+        word = word c; inword = 1; i++
+      }
+      flush_cmd()
+    }'
+}
+
+wm_merge_calls() {
+  wm__words "$1" | awk -F '\037' '
+    function clean(v) { gsub(/[\t\n]/, " ", v); return v }
+    function join(base, d) {
+      if (d == "" || d == "~" || d ~ /^~\// || d ~ /^\//) return d
+      return base == "" ? d : base "/" d
+    }
+    {
+      k = 1
+      while (k <= NF && ($k ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $k ~ /^(\{|\}|!|then|do|else|elif|if|while|until|time|command|exec|env|nohup)$/)) k++
+      if (k > NF) next
+      w = $k; base = w; sub(/.*\//, "", base)
+      if (w == "cd" || w == "pushd") { dir = (k + 1 <= NF && $(k + 1) != "-") ? join(dir, $(k + 1)) : "~"; next }
+      if (base == "gh" && $(k + 1) == "pr" && $(k + 2) == "merge") { tool = "gh"; vf = "^(-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$"; vs = "^-[RbFtA]." }
+      else if (base == "glab" && $(k + 1) == "mr" && $(k + 2) == "merge") { tool = "glab"; vf = "^(-R|--repo|-m|--message|--squash-message|--sha)$"; vs = "^-[Rm]." }
+      else next
+      target = ""; repo = ""; skip = 0
+      for (j = k + 3; j <= NF; j++) {
+        a = $j
+        if (a == "--help" || a == "-h" || a == "--disable-auto") { skip = 1; break }
+        if (a ~ /^--repo=/) { repo = substr(a, 8); continue }
+        if (a ~ /^-R./) { repo = substr(a, 3); continue }
+        if (a ~ vf) { if (a == "-R" || a == "--repo") repo = $(j + 1); j++; continue }
+        if (a ~ /^--[^=]+=/ || a ~ vs) continue
+        if (a ~ /^-/) continue
+        if (target == "") target = a
+      }
+      if (!skip) printf "%s\t%s\t%s\t%s\n", tool, clean(dir), clean(target), clean(repo)
+    }'
+}
+
+wm_target_kind() {
+  local t="$1"
+  case "$t" in
+    "") echo current ;;
+    *[!0-9]*) ;;
+    *) echo number; return ;;
+  esac
+  [ -n "$t" ] || return 0
+  case "$t" in
+    http://*|https://*)
+      local p="${t#*://}"; p="${p#*/}"            # drop scheme and host
+      case "$p" in
+        */-/merge_requests/*) p="${p%%/-/merge_requests/*}" ;;
+        */pull/*)             p="${p%%/pull/*}" ;;
+        *) echo unknown; return ;;
+      esac
+      printf 'url\t%s\n' "$p" ;;
+    *[\$\`\*\?\[\ ]*|-*|*..*) echo unknown ;;
+    *) echo branch ;;
+  esac
+}
+
+wm_gaps() {
+  awk -F '=' '
+    { k = $1; v = substr($0, length(k) + 2) }
+    k == "cycle" { cycle = v }
+    k == "rounds" { rounds = v }
+    k == "unreviewed" { unrev = v }
+    k == "after_close" { after = v }
+    k == "important" { imp = v }
+    k == "left" && v ~ /^important: / { left = left (left == "" ? "" : "; ") substr(v, 12) }
+    END {
+      if (cycle == "none") { print "no review is recorded for this branch"; exit }
+      if (cycle == "open") {
+        print "its review cycle is still open (" rounds + 0 " round" (rounds == 1 ? "" : "s") " recorded)"
+        if (unrev + 0 > 0) print unrev " commit" (unrev == 1 ? " is" : "s are") " not reviewed"
+        if (imp + 0 > 0) print imp " important finding" (imp == 1 ? " is" : "s are") " still open"
+      }
+      if (cycle == "closed") {
+        if (after + 0 > 0) print after " commit" (after == 1 ? " was" : "s were") " made after the cycle closed and not reviewed"
+        if (imp + 0 > 0) print "the cycle closed leaving " imp " important finding" (imp == 1 ? "" : "s") (left == "" ? "" : ": " left)
+      }
+    }'
+}
+
+wm_reason() {
+  local gaps
+  gaps="$(sed 's/^/- /')"
+  printf 'Merge check: before merging %s, the review record says:\n%s\nMerge only if the user agrees to merge with this missing.' "$1" "$gaps"
+}

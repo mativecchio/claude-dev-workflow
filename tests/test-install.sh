@@ -56,6 +56,9 @@ check "hooks registered in settings"     "[ \$(jq '[.hooks[][].hooks[].command] 
 check "wf-shape registered on PostToolUse" "[ \$(jq '[.hooks.PostToolUse[].hooks[].command] | map(select(contains(\"wf-shape\"))) | length' $C/settings.json) -eq 1 ]"
 check "wf-ready registered on Stop"     "[ \$(jq '[.hooks.Stop[].hooks[].command] | map(select(contains(\"wf-ready\"))) | length' $C/settings.json) -eq 1 ]"
 check "wf-ready registered on Notification" "[ \$(jq '[.hooks.Notification[].hooks[].command] | map(select(contains(\"wf-ready\"))) | length' $C/settings.json) -eq 1 ]"
+check "wf-merge-check copied"            "[ -x $C/hooks/wf-merge-check.sh ] && [ -f $C/scripts/wf-merge-rules.sh ]"
+check "wf-merge-check on PreToolUse, Bash only" "[ \$(jq '[.hooks.PreToolUse[] | select(.matcher == \"Bash\") | .hooks[].command] | map(select(contains(\"wf-merge-check\"))) | length' $C/settings.json) -eq 1 ]"
+check "wf-merge-check on PostToolUse, Bash only" "[ \$(jq '[.hooks.PostToolUse[] | select(.matcher == \"Bash\") | .hooks[].command] | map(select(contains(\"wf-merge-check\"))) | length' $C/settings.json) -eq 1 ]"
 check "CLAUDE.md lists wf-deploy"        "grep -q 'wf-deploy' $C/CLAUDE.md"
 check "CLAUDE.md lists wf-init"          "grep -q 'wf-init' $C/CLAUDE.md"
 
@@ -96,6 +99,7 @@ jq '.hooks.Stop += [{"hooks":[{"type":"command","command":"afplay /System/Librar
 HOME="$SB" "$REPO/install.sh" >/dev/null 2>&1
 check "third-party hook preserved"       "grep -q 'afplay' $C/settings.json"
 check "telemetry not duplicated"         "[ \$(jq '[.hooks[][].hooks[].command] | map(select(contains(\"wf-telemetry\"))) | length' $C/settings.json) -eq 4 ]"
+check "wf-merge-check not duplicated"    "[ \$(jq '[.hooks[][].hooks[].command] | map(select(contains(\"wf-merge-check\"))) | length' $C/settings.json) -eq 2 ]"
 
 echo "═══ CASE 6 — --check detects orphans and divergences ═══"
 echo "# command with no origin in the repo" > "$C/commands/wf-invented.md"
