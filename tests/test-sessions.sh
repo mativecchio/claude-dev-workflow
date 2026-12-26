@@ -292,6 +292,13 @@ rm "$HOME/.claude/sessions/$STARTED.json"; open_as me "Me" "$SB/wt"; tied me '{"
 on MA-50 "$SB/wt"; eq "on: the session that asks is left out" "1/" "$RC/$OUT"
 sleep 0 & GONE=$!; wait "$GONE"; open_as d "Closed" "$SB/wt" "$GONE"
 on MA-50 "$SB/wt"; eq "on: a closed one is left out" "1/" "$RC/$OUT"
+# Resumed and not registered yet, as one waiting for macOS to grant access to its folder.
+starting() { session "$1" 10 "$1" "$SB/wt"; cp "$SB/bin/ps" "$SB/ps.keep"
+  printf 'case "$*" in *command=*) echo "99999 Mon Jan  5 10:00:00 2026 claude --resume %s" ;; esac\n' "$1" > "$SB/ps.add"
+  { echo '#!/bin/bash'; cat "$SB/ps.add"; tail -n +2 "$SB/ps.keep"; } > "$SB/bin/ps"; }
+rm "$HOME/.claude/sessions/s-me.json"
+starting start-1; on MA-50 "$SB/wt"; eq "on: one still starting there is named" "0/start-1" "$RC/$OUT"; cp "$SB/ps.keep" "$SB/bin/ps"
+starting me; on MA-50 "$SB/wt"; eq "on: unless it is the one that asks" "1/" "$RC/$OUT"; cp "$SB/ps.keep" "$SB/bin/ps"
 on; eq "on: no ticket is a usage error" "2" "$RC"
 mv "$HOME/.claude/sessions" "$SB/no-sessions"
 on MA-50; eq "on: without the sessions folder it cannot tell" "2/" "$RC/$OUT"
