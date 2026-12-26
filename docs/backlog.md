@@ -396,7 +396,7 @@ and `/clear`. No hook output does it. A mod may: the API of 2.1.355 declares `$.
 **Area:** ticket resolution · **Opened:** 2026-12-23
 
 `set-state` refuses a pointer whose ticket records another branch (WF-40). `enter-stage`, `tracker-done` and the
-stage counter of `hooks/wf-telemetry.sh` have the same fallback and still write. Refusing there too would stop
+stage counter of `hooks/wf-telemetry.sh` have the same fallback and still write, outside a worktree under `.worktrees/`. Refusing there too would stop
 `/wf-retro` run from the base branch after a merge, where the pointer is the only source.
 
 ### WF-41 — `tests/test-scripts.sh` depends on how it is run

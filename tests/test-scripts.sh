@@ -770,21 +770,28 @@ case "$OUT" in *"Its worktree is"*) bad "context does not send it to where it al
 rm -r .claude/workflow/MA-77; mkdir .claude/workflow/ma-77
 eq  "spelled as the ticket's folder" "ma-77" "$(cd "$FW" && bash "$S/wf-lib.sh" ticket)"
 rmdir .claude/workflow/ma-77; git worktree remove --force "$FW"
-mkdir -p .claude/workflow/MA-77; git worktree add -q "$TRP/.worktrees/MA-77/repo" fix/filed
-eq  "checkout-busy: the ticket's own filed worktree is free for it" "free
-1" "$(cd "$TRP/.worktrees/MA-77/repo" && bash "$S/wf-lib.sh" checkout-busy MA-77; echo "$?")"
-eq  "and busy for another ticket, even clean" "busy MA-77 this worktree is filed under it
-0" "$(cd "$TRP/.worktrees/MA-77/repo" && bash "$S/wf-lib.sh" checkout-busy MA-5; echo "$?")"
-git worktree remove --force "$TRP/.worktrees/MA-77/repo"; rm -r .claude/workflow/MA-77
-git worktree add -q "$TRP/.worktrees/release-2/repo" fix/filed
-eq  "a folder that only looks like a key is not a ticket" "MA-800" "$(cd "$TRP/.worktrees/release-2/repo" && bash "$S/wf-lib.sh" ticket)"
-git worktree remove --force "$TRP/.worktrees/release-2/repo"
-git worktree add -q "$TRP/.worktrees/experiment/repo" fix/filed
-eq  "a folder that is no ticket key is not a ticket" "MA-800 pointer" "$(cd "$TRP/.worktrees/experiment/repo" && bash "$S/wf-lib.sh" ticket) $(cd "$TRP/.worktrees/experiment/repo" && bash "$S/wf-lib.sh" ticket-source)"
-echo '{}' > $MA8
-(cd "$TRP/.worktrees/experiment/repo" && bash "$S/wf-lib.sh" set-state notes '"x"') >/dev/null 2>&1
-eq  "and set-state writes nothing through the pointer there" "1 {}" "$? $(cat $MA8)"
-git worktree remove --force "$TRP/.worktrees/experiment/repo"; git branch -qD fix/filed; rm -r "$TRP/.worktrees" .claude/workflow/MA-800
+mkdir -p .claude/workflow/MA-77; echo '{}' > $MA8; git worktree add -q "$FW" fix/filed
+cb() { (cd "$FW" && bash "$S/wf-lib.sh" checkout-busy "$1" 2>/dev/null; echo "rc=$?") | tr '\n' ' '; }
+eq  "checkout-busy: a clean filed worktree is free for its ticket" "free rc=1 " "$(cb MA-77)"
+eq  "and busy for another one" "busy MA-77 this worktree is filed under it rc=0 " "$(cb MA-5)"
+echo '{"branch":"fix/filed"}' > .claude/workflow/MA-77/state.json
+eq  "also when the ticket records the branch" "busy MA-77 this worktree is filed under it rc=0 " "$(cb MA-5)"
+echo y >> "$FW/src/a.js"
+eq  "on its recorded branch its changes are its own: free" "free rc=1 " "$(cb MA-77)"
+git -C "$FW" checkout -q --detach
+eq  "off it, a switch would carry them: busy" "busy MA-77 uncommitted changes rc=0 " "$(cb MA-77)"
+git worktree remove --force "$FW"; rm -r .claude/workflow/MA-77
+
+# A filed worktree whose folder is no known ticket: the pointer is not used.
+for n in experiment release-2 ma-78; do
+  W="$TRP/.worktrees/$n/repo"; git worktree add -q "$W" fix/filed
+  eq  "filed under $n: no ticket" " 1" "$(cd "$W" && bash "$S/wf-lib.sh" ticket; echo " $?")"
+  OUT="$(cd "$W" && bash "$S/wf-lib.sh" set-state notes '"x"' 2>&1)"
+  eq  "and nothing is written in the pointer's" "1 {}" "$? $(cat $MA8)"
+  git worktree remove --force "$W"
+done
+has "and it says how to name the ticket" "names no ticket.*" "$OUT"
+git branch -qD fix/filed; rm -r "$TRP/.worktrees" .claude/workflow/MA-800
 eq  "no command or guide records a branch or an approval without naming the ticket" "" \
     "$(grep -rnE 'wf-lib\.sh set-state (branch|approved)' "$REPO/commands" "$REPO/guides" | grep -v 'WF_TICKET=')"
 
