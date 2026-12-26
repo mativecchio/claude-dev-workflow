@@ -297,7 +297,57 @@ eq "another repo of the same ticket has its own cycle" "none" "$(state)"
 cd "$ONE" || exit 1; eq "while the first keeps its own" "review" "$(state)"
 }
 
-SECTIONS="rules cycle ends nothing_new second_start same_race rewritten failures place"
+t_branch() {
+echo "═══ status of another branch ═══"
+new_repo branch
+rv start code-review --important "a.txt:1 x" >/dev/null; edit a.txt fix; round
+HERE="$(rv status)"
+git checkout -q main
+THERE="$(rv status --branch feat/MA-1-x)"
+eq "status --branch from another checkout reads the same record" "$HERE" "$THERE"
+eq "it names the branch it read" "feat/MA-1-x" "$(get branch "$THERE")"
+eq "and its tip" "$(sha feat/MA-1-x)" "$(get tip "$THERE")"
+OLD="$(sha feat/MA-1-x~1)"
+eq "--commit reads the record up to that commit" "$OLD" "$(get tip "$(rv status --branch feat/MA-1-x --commit "$OLD")")"
+rv status --branch feat/MA-9-none; eq "a branch not in this clone exits 5" "5" "$?"
+rv status --branch feat/MA-1-x --commit 0123456789abcdef0123456789abcdef01234567; eq "a commit not in this clone exits 5" "5" "$?"
+git branch -q chore/nothing main
+rv status --branch chore/nothing; eq "a branch that names no ticket exits 2" "2" "$?"
+rv status --commit HEAD; eq "--commit without --branch is refused" "1" "$?"
+rv status --branch 'bad..name'; eq "a bad branch name is refused" "1" "$?"
+git remote add origin "$SB/nowhere.git"; git update-ref refs/remotes/origin/feat/MA-2-y "$(sha feat/MA-1-x)"
+eq "a branch only on the remote is read from its tracking ref" "feat/MA-2-y" "$(get branch "$(rv status --branch feat/MA-2-y)")"
+eq "and its ticket comes from that branch" "none" "$(get cycle "$(rv status --branch feat/MA-2-y)")"
+git checkout -q feat/MA-1-x
+eq "after_close is 0 on an open cycle" "0" "$(get after_close "$(rv status)")"
+rv close done >/dev/null
+eq "nothing after a close: after_close=0" "0" "$(get after_close "$(rv status)")"
+ID1="$(get state_id "$(rv status)")"
+edit a.txt later
+OUT="$(rv status)"
+eq "a commit after the close is counted in after_close" "1" "$(get after_close "$OUT")"
+[ "$(get state_id "$OUT")" != "$ID1" ] && ok "and changes state_id" || bad "and changes state_id" "a new id" "$ID1"
+}
+
+t_accept() {
+echo "═══ accept-merge ═══"
+new_repo accept
+rv start code-review >/dev/null
+git checkout -q main
+OUT="$(rv status --branch feat/MA-1-x)"; ID="$(get state_id "$OUT")"
+eq "accept-merge records the yes for that state" "accepted=$ID" "$(rv accept-merge --branch feat/MA-1-x --state "$ID" --pr 12)"
+eq "status lists it" "$ID" "$(get accepted "$(rv status --branch feat/MA-1-x)")"
+eq "the accepted line does not change the state" "$ID" "$(get state_id "$(rv status --branch feat/MA-1-x)")"
+[ -s "$D/.claude/workflow/MA-1/reviews.jsonl" ] && ok "written to the branch's ticket, from a checkout with none" || bad "written to the branch's ticket" "MA-1/reviews.jsonl" "missing"
+rv accept-merge --branch feat/MA-1-x --state 123; eq "a stale state is refused with 6" "6" "$?"
+rv accept-merge --state "$ID"; eq "accept-merge needs --branch" "1" "$?"
+rv accept-merge --branch feat/MA-1-x; eq "and --state" "1" "$?"
+git checkout -q feat/MA-1-x; edit a.txt more
+OUT="$(rv status)"
+[ "$(get state_id "$OUT")" != "$ID" ] && ok "a new commit leaves the yes behind" || bad "a new commit leaves the yes behind" "another id" "$ID"
+}
+
+SECTIONS="rules cycle ends nothing_new second_start same_race rewritten failures place branch accept"
 
 # One section, in a directory of its own.
 if [ "${1:-}" = "--one" ]; then

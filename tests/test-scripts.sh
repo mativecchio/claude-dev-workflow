@@ -862,6 +862,12 @@ echo '{"branch":"release/1.3.1"}' > .claude/workflow/QUICK-20261123-copy/state.j
 eq  "a ticket that records the branch wins" "QUICK-20261123-copy" "$(bash "$S/wf-lib.sh" ticket)"
 eq  "flagged as state" "state" "$(bash "$S/wf-lib.sh" ticket-source)"
 eq  "WF_TICKET wins over everything" "MA-5" "$(WF_TICKET=MA-5 bash "$S/wf-lib.sh" ticket)"
+# ticket-of-branch answers for any branch, checked out or not, from the branch alone.
+eq  "ticket-of-branch: the ticket that records it" "QUICK-20261123-copy state" "$(bash "$S/wf-lib.sh" ticket-of-branch release/1.3.1)"
+eq  "ticket-of-branch: the key in the name" "MA-77 branch" "$(bash "$S/wf-lib.sh" ticket-of-branch feat/MA-77-x)"
+eq  "ticket-of-branch ignores WF_TICKET" "MA-77 branch" "$(WF_TICKET=MA-5 bash "$S/wf-lib.sh" ticket-of-branch feat/MA-77-x)"
+bash "$S/wf-lib.sh" ticket-of-branch chore/no-key >/dev/null 2>&1; eq "ticket-of-branch never falls back to the pointer" "1" "$?"
+bash "$S/wf-lib.sh" ticket-of-branch >/dev/null 2>&1; eq "ticket-of-branch with no branch fails" "1" "$?"
 has "context <ticket> names it explicitly" "ticket_source=arg" "$(bash "$S/wf-lib.sh" context MA-5 2>/dev/null)"
 has "context exposes the worktree" "worktree=$TR" "$(bash "$S/wf-lib.sh" context MA-5 2>/dev/null)"
 
@@ -1404,6 +1410,7 @@ bash "$S/wf-lib.sh" ticket >/dev/null 2>&1; eq "without a workspace, 001-upload 
 jq '.workspace={"path":"../..","key":"fe"}' .claude/workflow/config.json > t && mv t .claude/workflow/config.json
 eq  "in a workspace the feature branch names the slice ticket" "001-fe" "$(bash "$S/wf-lib.sh" ticket)"
 eq  "flagged as slice" "slice" "$(bash "$S/wf-lib.sh" ticket-source)"
+eq  "ticket-of-branch names the slice of another feature branch" "002-fe slice" "$(bash "$S/wf-lib.sh" ticket-of-branch 002-search)"
 eq  "workspace resolves relative to the main checkout" "$WS" "$(bash "$S/wf-lib.sh" workspace)"
 eq  "workspace-check passes" "workspace=$WS key=fe" "$(bash "$S/wf-lib.sh" workspace-check 2>&1)"
 eq  "spec-dir finds the feature by number" "$WS/specs/001-upload" "$(bash "$S/wf-lib.sh" spec-dir)"
