@@ -71,6 +71,15 @@ export GH_REPO=o/x; gh pr merge 5	gh||5|o/x;
 sudo -u me gh pr merge 6	gh||6|;
 timeout 60 gh pr merge 7	gh||7|;
 nice -n 5 gh pr merge 8	gh||8|;
+x=$((cd /a && gh pr merge 3) | tail -1)	gh|/a|3|;
+echo $(( (1+2) * 3 ))\ngh pr merge 11	gh||11|;
+cat <<EOF > f\na \"b\nEOF\ngh pr merge 2	gh||2|;
+cat <<EOF\nuse `x\nEOF\ngh pr merge 2	gh||2|;
+cat <<EOF\n$(gh pr merge 10) and `gh pr merge 12`\nEOF	gh||10|;gh||12|;
+sudo -n gh pr merge 6	gh||6|;
+export GH_REPO=o/x FOO=1; gh pr merge 5	gh||5|o/x;
+gh 'pr' merge 5	gh||5|;
+cat <<EOF\n\$(gh pr merge 10)\nEOF
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
@@ -176,6 +185,8 @@ echo "═══ the hook: when it asks ═══"
 new_repo h
 eq "a command with no merge passes" "" "$(hk PreToolUse 'git status')"
 eq "gh pr view passes" "" "$(hk PreToolUse 'gh pr view 12')"
+eq "a merge split by a line continuation still asks" "ask" "$(dec "$(hk PreToolUse $'gh pr \\\nmerge --squash')")"
+eq "and one with a quoted subcommand" "ask" "$(dec "$(hk PreToolUse "gh 'pr' merge")")"
 OUT="$(hk PreToolUse 'gh pr merge --squash')"
 eq "no review recorded: asks" "ask" "$(dec "$OUT")"
 has "and says so" "no review is recorded for this branch" "$(why "$OUT")"

@@ -34,7 +34,8 @@ printf '%s' "$INPUT" | grep -q 'merge' || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 jget() { printf '%s' "$INPUT" | jq -r "$1 // empty" 2>/dev/null; }
 CMD="$(jget 'select(.tool_name == "Bash") | .tool_input.command')"
-printf '%s' "$CMD" | grep -Eq '(pr|mr)[[:space:]\\]+merge' || exit 0
+# Loose on purpose: quotes and line continuations are the parser's to read.
+[[ "$CMD" == *merge* && ( "$CMD" == *pr* || "$CMD" == *mr* ) ]] || exit 0
 
 IFS=$'\t' read -r EVENT USE_ID CWD PMODE < <(printf '%s' "$INPUT" |
   jq -r '[.hook_event_name, .tool_use_id, .cwd, .permission_mode] | map(. // "-") | @tsv' 2>/dev/null)

@@ -32,6 +32,34 @@ wm__words() {
       if (inword) { if (drop) drop = 0; else cmd = cmd (ncmd++ ? US : "") word; word = ""; inword = 0 }
     }
     function flush_cmd()  { flush_word(); if (ncmd) print cmd; cmd = ""; ncmd = 0; drop = 0 }
+    function match_paren(t, p,   d, k, ch, qq) {   # the ) that closes the ( at p, or 0
+      d = 0; qq = ""
+      for (k = p; k <= length(t); k++) {
+        ch = substr(t, k, 1)
+        if (qq != "") { if (ch == qq) qq = ""; else if (ch == "\\" && qq == "\"") k++; continue }
+        if (ch == "\\") { k++; continue }
+        if (ch == "\x27" || ch == "\"") { qq = ch; continue }
+        if (ch == "(") d++
+        else if (ch == ")" && --d == 0) return k
+      }
+      return 0
+    }
+    function body_subs(b,   k, ch, m, out) {    # the commands an unquoted heredoc body runs
+      out = ""
+      for (k = 1; k <= length(b); k++) {
+        ch = substr(b, k, 1)
+        if (ch == "\\") { k++; continue }
+        if (substr(b, k, 2) == "$(" && substr(b, k, 3) != "$((") {
+          m = match_paren(b, k + 1); if (!m) break
+          out = out substr(b, k + 2, m - k - 2) "\n"; k = m; continue
+        }
+        if (ch == "`") {
+          m = index(substr(b, k + 1), "`"); if (!m) break
+          out = out substr(b, k + 1, m - 1) "\n"; k += m; continue
+        }
+      }
+      return out
+    }
     function open_sub(kind) {   # save the command being read, start the substitution
       sp++; sk[sp] = kind; sq[sp] = q; sc[sp] = cmd; sn[sp] = ncmd; sw[sp] = word
       si[sp] = inword; sd[sp] = drop; pd[sp] = 0
@@ -50,9 +78,11 @@ wm__words() {
         # text after it is never read as a command of its own.
         if (q == "\x27") { if (c == "\x27") q = ""; else word = word (c == "\n" ? " " : c); i++; continue }
         if (substr(s, i, 3) == "$((") {
-          # Arithmetic: one word up to its "))", never a command or a heredoc.
-          e = index(substr(s, i + 3), "))"); e = e ? i + 3 + e + 1 : n + 1
-          word = word substr(s, i, e - i); inword = 1; i = e; continue
+          # Arithmetic when the inner ( closes right before a ) — as bash
+          # decides; else a substitution whose first command is a subshell.
+          m = match_paren(s, i + 2)
+          if (m && substr(s, m + 1, 1) == ")") { word = word substr(s, i, m + 2 - i); inword = 1; i = m + 2; continue }
+          open_sub("("); i += 2; continue
         }
         if (substr(s, i, 2) == "$(") { open_sub("("); i += 2; continue }
         if (c == "`") { if (sp && sk[sp] == "`") close_sub(); else open_sub("`"); i++; continue }
@@ -82,9 +112,9 @@ wm__words() {
         }
         if (c == "\n") {
           flush_cmd(); i++
-          # Skip each pending heredoc body. One with an unquoted delimiter expands
-          # $( ) and backticks, as a double-quoted string does: it is read again
-          # as one, so the commands it runs are found and its text is not.
+          # Skip each pending heredoc body. One with an unquoted delimiter runs
+          # the $( ) and backticks it holds: those commands are read next, and
+          # its text is not.
           again = ""
           for (h = 1; h <= nhd; h++) {
             while (i <= n) {
@@ -92,10 +122,10 @@ wm__words() {
               i += e ? e : length(line) + 1
               if (hs[h]) sub(/^\t+/, "", line)
               if (line == hd[h]) break
-              if (!hq[h]) { gsub(/"/, "\\\"", line); again = again line " " }
+              if (!hq[h]) again = again line "\n"
             }
           }
-          if (again != "") { s = "\"" again "\"\n" substr(s, i); n = length(s); i = 1 }
+          if (again != "") { again = body_subs(again); s = again "\n" substr(s, i); n = length(s); i = 1 }
           nhd = 0; continue
         }
         if (c == "<" || c == ">") {
@@ -129,17 +159,20 @@ wm_merge_calls() {
       # the repo gh merges in), keywords, and env/sudo/nice/nohup/timeout.
       k = 1; envrepo = ""
       while (k <= NF) {
-        if ($k ~ /^GH_REPO=/) { envrepo = substr($k, 9); if (k == NF) gh_repo = envrepo; k++; continue }
+        if ($k ~ /^GH_REPO=/) { envrepo = substr($k, 9); k++; continue }
         if ($k ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $k ~ /^(\{|\}|!|then|do|else|elif|if|while|until|time|command|exec|env|nohup|export)$/) { k++; continue }
         if ($k == "sudo" || $k == "nice" || $k == "timeout") {
           wr = $k; k++
-          while (k <= NF && $k ~ /^-/) { if ($k ~ /^-(n|u|g|s|k)$/) k++; k++ }
+          # The options of each that take a value.
+          vopt = (wr == "sudo") ? "^-[ugChpUrtDRT]$" : (wr == "nice") ? "^-n$" : "^-[ks]$"
+          while (k <= NF && $k ~ /^-/) { if ($k ~ vopt) k++; k++ }
           if (wr == "timeout") k++          # its duration
           continue
         }
         break
       }
-      if (k > NF) next
+      # Only assignments (export included): a GH_REPO set here holds for what follows.
+      if (k > NF) { if (envrepo != "") gh_repo = envrepo; next }
       w = $k; base = w; sub(/.*\//, "", base)
       if (w == "cd" || w == "pushd") { dir = (k + 1 <= NF && $(k + 1) != "-") ? join(dir, $(k + 1)) : "~"; next }
       if (base == "gh" && $(k + 1) == "pr" && $(k + 2) == "merge") { tool = "gh"; vf = "^(-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$"; vs = "^-[RbFtA]." }
