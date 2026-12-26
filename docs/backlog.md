@@ -396,8 +396,49 @@ and `/clear`. No hook output does it. A mod may: the API of 2.1.355 declares `$.
 **Area:** ticket resolution · **Opened:** 2026-12-23
 
 `set-state` refuses a pointer whose ticket records another branch (WF-40). `enter-stage`, `tracker-done` and the
-stage counter of `hooks/wf-telemetry.sh` have the same fallback and still write, outside a worktree under `.worktrees/`. Refusing there too would stop
+stage counter of `hooks/wf-telemetry.sh` have the same fallback and still write. Refusing there too would stop
 `/wf-retro` run from the base branch after a merge, where the pointer is the only source.
+
+### WF-47 — Take the ticket from the worktree's folder
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** ticket resolution · **Opened:** 2026-12-26
+
+`wf-session.sh` reads the ticket from `.worktrees/<ticket>/` first; `wf-lib.sh` ignores the folder when it resolves one, so
+the two can name different tickets for the same checkout. Tried in the PR of WF-40 and taken out: it changes every
+command, so it needs the full flow. A first version is in the local branch `feat/ticket-from-worktree-folder`. Left to
+solve there: a ticket's own worktree with uncommitted work reads as busy and `worktree-new` then refuses; a ticket
+activated in a worktree filed under no ticket is ignored; `checkout-busy` must read the ticket pattern from the main
+copy of the config; six commands recover a missing ticket by writing the pointer.
+
+### WF-48 — The version notice can suggest a downgrade after `/wf-update`
+
+**Status:** ready · **Horizon:** next · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** install · **Opened:** 2026-12-26
+
+`wf_version_notice` compares the installed version with the `VERSION` of the main checkout using `!=`, and `/wf-update`
+installs `origin/main` without moving that checkout. Found by a review, from the code; not reproduced.
+
+### WF-49 — `/wf-update` accepts a copy inside another repository
+
+**Status:** ready · **Horizon:** next · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** install · **Opened:** 2026-12-26
+
+`wf-update.sh` takes any `repo_path` where `git rev-parse --git-dir` works, also a folder inside another repo, whose
+`install.sh` it could then run. `install.sh` checks that the folder is the top of its checkout. Found by a review; not
+reproduced.
+
+### WF-50 — A name given with `claude -n` can be lost
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-26
+
+`hooks/wf-session-guard.sh` renames the session when the launch name equals a title it once gave to another session: a
+launch name leaves no `/rename` in the transcript to tell them apart. Found by a review; not reproduced.
 
 ### WF-41 — `tests/test-scripts.sh` depends on how it is run
 
@@ -406,7 +447,8 @@ stage counter of `hooks/wf-telemetry.sh` have the same fallback and still write,
 **Area:** tests · **Opened:** 2026-12-23
 
 Two runs at once collide on a `sibling` folder next to the temporary one, and its trap case fails when it is started in
-the background, where INT is ignored.
+the background, where INT is ignored. It also keeps a fixture at the fixed path
+`/tmp/wf-good.json`, which a second run deletes: 14 false failures on 2026-12-26.
 
 ## Dropped
 

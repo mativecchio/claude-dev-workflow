@@ -758,40 +758,16 @@ git checkout -q fix/MA-801; bash "$S/wf-lib.sh" set-state notes '"key"'
 eq  "a branch that names its ticket writes, whatever it records" "key" "$(jq -r .notes .claude/workflow/MA-801/state.json)"
 git checkout -q release/1.3.1; rm -r .claude/workflow/MA-801
 
-# A worktree filed under a ticket is that ticket's, before the pointer.
-FW="$TRP/.worktrees/MA-77/repo"; git worktree add -q -b fix/filed "$FW"
-eq  "the worktree's folder names the ticket" "MA-77 folder" "$(cd "$FW" && bash "$S/wf-lib.sh" ticket) $(cd "$FW" && bash "$S/wf-lib.sh" ticket-source)"
-(cd "$FW" && bash "$S/wf-lib.sh" set-state branch '"fix/old"')
-eq  "and set-state writes there" "fix/old" "$(jq -r .branch .claude/workflow/MA-77/state.json)"
-(cd "$FW" && git checkout -q --detach && bash "$S/wf-lib.sh" set-state notes '"own"')
-eq  "even detached, with another branch recorded" "own" "$(jq -r .notes .claude/workflow/MA-77/state.json)"
-OUT="$(cd "$FW" && bash "$S/wf-lib.sh" context 2>&1)"
-case "$OUT" in *"Its worktree is"*) bad "context does not send it to where it already is" "none" "$OUT" ;; *) ok "context does not send it to where it already is" ;; esac
-rm -r .claude/workflow/MA-77; mkdir .claude/workflow/ma-77
-eq  "spelled as the ticket's folder" "ma-77" "$(cd "$FW" && bash "$S/wf-lib.sh" ticket)"
-rmdir .claude/workflow/ma-77; git worktree remove --force "$FW"
-mkdir -p .claude/workflow/MA-77; echo '{}' > $MA8; git worktree add -q "$FW" fix/filed
-cb() { (cd "$FW" && bash "$S/wf-lib.sh" checkout-busy "$1" 2>/dev/null; echo "rc=$?") | tr '\n' ' '; }
-eq  "checkout-busy: a clean filed worktree is free for its ticket" "free rc=1 " "$(cb MA-77)"
-eq  "and busy for another one" "busy MA-77 this worktree is filed under it rc=0 " "$(cb MA-5)"
-echo '{"branch":"fix/filed"}' > .claude/workflow/MA-77/state.json
-eq  "also when the ticket records the branch" "busy MA-77 this worktree is filed under it rc=0 " "$(cb MA-5)"
-echo y >> "$FW/src/a.js"
-eq  "on its recorded branch its changes are its own: free" "free rc=1 " "$(cb MA-77)"
-git -C "$FW" checkout -q --detach
-eq  "off it, a switch would carry them: busy" "busy MA-77 uncommitted changes rc=0 " "$(cb MA-77)"
-git worktree remove --force "$FW"; rm -r .claude/workflow/MA-77
-
-# A filed worktree whose folder is no known ticket: the pointer is not used.
-for n in experiment release-2 ma-78; do
-  W="$TRP/.worktrees/$n/repo"; git worktree add -q "$W" fix/filed
-  eq  "filed under $n: no ticket" " 1" "$(cd "$W" && bash "$S/wf-lib.sh" ticket; echo " $?")"
-  OUT="$(cd "$W" && bash "$S/wf-lib.sh" set-state notes '"x"' 2>&1)"
-  eq  "and nothing is written in the pointer's" "1 {}" "$? $(cat $MA8)"
-  git worktree remove --force "$W"
-done
-has "and it says how to name the ticket" "names no ticket.*" "$OUT"
-git branch -qD fix/filed; rm -r "$TRP/.worktrees" .claude/workflow/MA-800
+# The worktree's folder confirms the pointer or stops the write.
+git worktree add -q -b fix/filed "$TRP/.worktrees/ma-800/repo"
+(cd "$TRP/.worktrees/ma-800/repo" && bash "$S/wf-lib.sh" set-state notes '"own"')
+eq  "a worktree filed under the pointer's ticket writes, with another branch recorded" "own" "$(jq -r .notes $MA8)"
+git worktree remove --force "$TRP/.worktrees/ma-800/repo"
+echo '{}' > $MA8; git worktree add -q "$TRP/.worktrees/MA-77/repo" fix/filed
+OUT="$(cd "$TRP/.worktrees/MA-77/repo" && bash "$S/wf-lib.sh" set-state notes '"x"' 2>&1)"
+eq  "one filed under another ticket writes nothing" "1 {}" "$? $(cat $MA8)"
+has "and says why" "filed under MA-77" "$OUT"
+git worktree remove --force "$TRP/.worktrees/MA-77/repo"; git branch -qD fix/filed; rm -r "$TRP/.worktrees" .claude/workflow/MA-800
 eq  "no command or guide records a branch or an approval without naming the ticket" "" \
     "$(grep -rnE 'wf-lib\.sh set-state (branch|approved)' "$REPO/commands" "$REPO/guides" | grep -v 'WF_TICKET=')"
 

@@ -86,9 +86,7 @@ wf_ticket_pattern() {
 #   arg      WF_TICKET (the command was given the ticket)
 #   state    a ticket whose state.json records the current branch
 #   branch   the ticket key in the branch name (fix/MA-801 → MA-801)
-#   folder   the ticket the worktree is filed under (.worktrees/<ticket>/<repo>)
-#   pointer  activeTicket in the root state.json — the last resort, and never
-#            in a filed worktree: its folder says whose it is, or nobody knows
+#   pointer  activeTicket in the root state.json — the last resort
 # The branch is read from git, so it is always current; the pointer is a memory
 # written earlier and goes stale the moment someone switches branch or opens a
 # worktree. It used to be the only source, so two tickets in parallel overwrote
@@ -115,37 +113,11 @@ wf_ticket_resolve() {
     key="$(printf '%s' "$branch" | grep -oE "$(wf_ticket_pattern)" | head -1)"
     if [ -n "$key" ]; then printf '%s branch' "$key"; return 0; fi
   fi
-  if _wf_filed_name >/dev/null; then
-    t="$(_wf_filed_ticket)" || return 1
-    printf '%s folder' "$t"; return 0
-  fi
   f="$(wf_workflow_root)/state.json"
   [ -f "$f" ] || return 1
   t="$(jq -r '.activeTicket // empty' "$f" 2>/dev/null)"
   [ -n "$t" ] || return 1
   printf '%s pointer' "$t"
-}
-
-# The name this worktree is filed under: .worktrees/<name>/<repo>. Exit 1 when it is not.
-_wf_filed_name() {
-  local dir
-  dir="$(dirname "$(wf_repo_root)")"
-  [ "$(basename "$(dirname "$dir")")" = ".worktrees" ] && basename "$dir"
-}
-
-# The ticket that name is, spelled as its folder in the workflow when it has one,
-# whatever the case. Without one it must be a key as written: release-2 is not
-# the ticket RELEASE-2.
-_wf_filed_ticket() {
-  local name key d
-  name="$(_wf_filed_name)" || return 1
-  key="$(wf_ticket_key "$name" 2>/dev/null)" || return 1
-  for d in "$(wf_tickets_root)"/*/; do
-    d="$(basename "$d")"
-    [ "$(printf '%s' "$d" | tr '[:lower:]' '[:upper:]')" = "$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')" ] || continue
-    printf '%s' "$d"; return 0
-  done
-  [ "$key" = "$name" ] && printf '%s' "$key"
 }
 
 # The ticket alone. Empty + exit 1 if there is none: the caller decides whether
@@ -800,8 +772,7 @@ wf_worktree_new() (
 # (exit 0) or "free" (exit 1); exit 2 when it cannot tell. Busy: uncommitted
 # changes (untracked included, .claude/ excluded), or — off the base branch —
 # commits ahead of base; whether the branch is another ticket's, nobody's, or a
-# detached HEAD. A worktree filed under another ticket is busy even when clean.
-# A checkout on the ticket's own branch is never busy for it.
+# detached HEAD. The ticket's own checkout is never busy for it.
 wf_checkout_busy() (
   [ -n "${1:-}" ] || { echo "usage: wf-lib.sh checkout-busy <ticket>" >&2; exit 2; }
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 2
@@ -810,12 +781,9 @@ wf_checkout_busy() (
   dirty="$(git status --porcelain -- . ':(exclude).claude' 2>/dev/null)" || exit 2
   unset WF_TICKET
   r="$(wf_ticket_resolve 2>/dev/null)"; owner=none
-  case "${r##* }" in state|slice|branch|folder) owner="${r%% *}" ;; esac
+  case "${r##* }" in state|slice|branch) owner="${r%% *}" ;; esac
   lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
-  # By the folder alone the branch is not known to be the ticket's: its work is checked below.
-  [ "$(lc "$owner")" = "$(lc "$want")" ] && [ "${r##* }" != folder ] && { echo free; exit 1; }
-  filed="$(_wf_filed_ticket)" && [ "$(lc "$filed")" != "$(lc "$want")" ] &&
-    { echo "busy $filed this worktree is filed under it"; exit 0; }
+  [ "$(lc "$owner")" = "$(lc "$want")" ] && { echo free; exit 1; }
   cur="$(git branch --show-current 2>/dev/null)"; base="$(wf_base)"
   local_base="$base"; r="$(_wf_base_named_remote "$base")" && local_base="${base#"$r"/}"
   if [ -n "$cur" ] && [ "$cur" = "$local_base" ]; then
@@ -1819,22 +1787,27 @@ wf_state() {
   jq -r "${1:-.} // empty" "$d/state.json" 2>/dev/null
 }
 
-# Refuses a write with no ticket, or whose ticket comes only from the
-# activeTicket pointer when it may be another session's: the ticket records a
-# branch (not this one, or it would have been found by it), or the write is the
-# branch itself, which would make the pointer's guess a recorded fact.
+# Refuses a write whose ticket comes only from the activeTicket pointer when it
+# may be another session's: this worktree is filed under another name
+# (.worktrees/<ticket>/<repo>), the ticket records a branch (not this one, or it
+# would have been found by it), or the write is the branch itself, which would
+# make the pointer's guess a recorded fact. A worktree filed under the pointer's
+# own ticket confirms it.
 wf_pointer_write_check() {  # <key> <json value>
-  local r t rec why
-  if ! r="$(wf_ticket_resolve)"; then why="this checkout names no ticket"
-  else
-    [ "${r##* }" = pointer ] || return 0
-    t="${r%% *}"
-    rec="$(jq -r '.branch // empty' "$(wf_tickets_root)/$t/state.json" 2>/dev/null)"
-    if [ -n "$rec" ]; then why="$t is only the activeTicket pointer, and it records branch '$rec', not this checkout's"
-    elif [ "$1" = branch ]; then why="$t is only the activeTicket pointer, and that does not say whose branch this is"
-    else return 0; fi
-  fi
-  printf "wf-lib: nothing written: %s.\n   Name the ticket: WF_TICKET=<ticket> wf-lib.sh set-state %s '%s'\n" "$why" "$1" "$2" >&2
+  local r t dir name rec why
+  r="$(wf_ticket_resolve)" || return 0     # no ticket: wf_dir fails on its own
+  [ "${r##* }" = pointer ] || return 0
+  t="${r%% *}"
+  dir="$(dirname "$(wf_repo_root)")"; name="$(basename "$dir")"
+  rec="$(jq -r '.branch // empty' "$(wf_tickets_root)/$t/state.json" 2>/dev/null)"
+  if [ "$(basename "$(dirname "$dir")")" = ".worktrees" ]; then
+    [ "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" = "$(printf '%s' "$t" | tr '[:lower:]' '[:upper:]')" ] && return 0
+    why="this worktree is filed under $name"
+  elif [ -n "$rec" ]; then why="it records branch '$rec', not this checkout's"
+  elif [ "$1" = branch ]; then why="that does not say whose branch this is"
+  else return 0; fi
+  printf "wf-lib: nothing written: %s is only the activeTicket pointer, and %s.\n   Name the ticket: WF_TICKET=<ticket> wf-lib.sh set-state %s '%s'\n" \
+    "$t" "$why" "$1" "$2" >&2
   return 1
 }
 
@@ -2198,7 +2171,6 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       tb="$(wf_state '.branch' 2>/dev/null)"
       if [ -n "$tb" ] && [ -n "$cur" ] && [ "$tb" != "$cur" ]; then
         wt="$(wf_worktree "$t" 2>/dev/null)"
-        [ "$wt" = "$(wf_repo_root)" ] && wt=""
         printf '\xe2\x9a\xa0 ticket %s records branch %s, but this checkout is on %s.%s\n' \
           "$t" "'$tb'" "'$cur'" "${wt:+ Its worktree is $wt — run the workflow from there.}" >&2
       fi

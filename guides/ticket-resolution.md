@@ -15,8 +15,7 @@ from facts about the checkout, not from a memory written earlier.
 | `state` | A ticket whose `state.json` records the current branch | A fact recorded for this branch |
 | `slice` | In a repo of a workspace (`workspace` in the repo's own `config.json`, never in `project.json`), the feature branch `NNN-name` gives the slice ticket `NNN-<key>` (`001-upload` → `001-fe`) | Read from git and config |
 | `branch` | The ticket key in the branch name (`fix/MA-801` → `MA-801`; pattern `ticket_pattern` in the project config, read from the main checkout's copy even when a ticket chose its branch's) | Read from git, always current |
-| `folder` | The ticket the worktree is filed under (`.worktrees/<ticket>/<repo>`), when the name is a ticket with a folder in the workflow, or a key as written | Where the user filed the work |
-| `pointer` | `activeTicket` in the root `state.json` | A memory: confirm it with the user before writing anything. Never used in a worktree under `.worktrees/`: its folder names the ticket, or there is none |
+| `pointer` | `activeTicket` in the root `state.json` | A memory: confirm it with the user before writing anything |
 
 No source → `context` fails and asks for the ticket. Never guess one.
 
@@ -24,7 +23,8 @@ Until a new ticket has its branch, pass it explicitly: `wf-lib.sh context <ticke
 the later `wf-lib.sh` calls with `WF_TICKET=<ticket>`. Once the branch exists, record it with
 `WF_TICKET=<ticket> wf-lib.sh set-state branch '"<branch>"'`; from then on any checkout of that branch
 resolves the ticket on its own. `set-state` refuses to write through the `pointer` when that ticket
-records another branch, and never records a branch through it.
+records another branch or the worktree is filed under another one, and never records a branch through
+it, unless the worktree is filed under that same ticket.
 
 ## Where the work happens
 
@@ -42,8 +42,7 @@ records another branch, and never records a branch through it.
 - `wf-lib.sh checkout-busy <ticket>` says whether this checkout holds other work, so that switching
   its branch would carry it along: `busy <owner|none> <reason>` (exit 0) for uncommitted changes
   (untracked files count, `.claude/` does not) or, off the base branch, commits ahead of base —
-  whether the branch is another ticket's, nobody's or a detached HEAD, and for a worktree filed under
-  another ticket, even clean; `free` (exit 1); exit 2 when
+  whether the branch is another ticket's, nobody's or a detached HEAD; `free` (exit 1); exit 2 when
   it cannot tell. `/wf`, `/wf-quick` and `/wf-refine` run it before creating a branch, and offer a
   worktree instead when it is busy.
 - `wf-lib.sh branch-name <ticket> "<description>" [type]` is the one naming rule:
@@ -109,8 +108,8 @@ records another branch, and never records a branch through it.
        start once this checkout is free (its work committed, stashed or moved), and stop.
 4. **The pointer** (`activeTicket`) is written only when the work stays here: 2, or 3 on `free`
    (or on exit 2 when the user chose here), whether or not a branch was created. One exception:
-   the user declined the switch or the new branch while the current branch, or the worktree's
-   folder, belongs to another ticket → stop and say so; that wins over the pointer, and the next stage would write
+   the user declined the switch or the new branch while the current branch belongs to another
+   ticket → stop and say so; that branch wins over the pointer, and the next stage would write
    into the other ticket.
    Stopping at 1 or 3 means no `cd` there, no pointer, and no "now active": a session works one
    ticket, so the work goes on in a session opened in that checkout.
