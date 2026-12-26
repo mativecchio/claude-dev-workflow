@@ -410,7 +410,10 @@ the two can name different tickets for the same checkout. Tried in the PR of WF-
 command, so it needs the full flow. A first version is in the local branch `feat/ticket-from-worktree-folder`. Left to
 solve there: a ticket's own worktree with uncommitted work reads as busy and `worktree-new` then refuses; a ticket
 activated in a worktree filed under no ticket is ignored; `checkout-busy` must read the ticket pattern from the main
-copy of the config; six commands recover a missing ticket by writing the pointer.
+copy of the config; six commands recover a missing ticket by writing the pointer. As in
+`main`, in a worktree filed under another ticket `enter-stage` and `tracker-done` still write through the pointer,
+`checkout-busy` says it is free when clean, and `/wf-refine` goes on when the new branch is declined; `context` can send
+the user to the worktree they are in; and `set-state` with no ticket fails without a message.
 
 ### WF-48 — The version notice can suggest a downgrade after `/wf-update`
 

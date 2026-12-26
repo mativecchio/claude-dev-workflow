@@ -13,7 +13,7 @@ WF_TICKET=<ticket> ~/.claude/scripts/wf-lib.sh enter-stage review-plan
 WF_TICKET=<ticket> ~/.claude/scripts/wf-lib.sh set-state approved false
 ```
 
-`<ticket>` is the one `context` printed: from a branch that is not the ticket's, `set-state` refuses to guess it.
+`<ticket>` is the one `context` printed, confirmed with the user when it warns that it comes from the pointer: from a branch that is not the ticket's, `set-state` refuses to guess it.
 
 `approved` always starts false: approval of this stage is explicit and is only written in Step 4.
 
