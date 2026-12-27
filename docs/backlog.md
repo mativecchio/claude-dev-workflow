@@ -436,25 +436,6 @@ copy of the config; six commands recover a missing ticket by writing the pointer
 `checkout-busy` says it is free when clean, and `/wf-refine` goes on when the new branch is declined; `context` can send
 the user to the worktree they are in; and `set-state` with no ticket fails without a message.
 
-### WF-48 — The version notice can suggest a downgrade after `/wf-update`
-
-**Status:** ready · **Horizon:** next · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
-**Area:** install · **Opened:** 2026-12-26
-
-`wf_version_notice` compares the installed version with the `VERSION` of the main checkout using `!=`, and `/wf-update`
-installs `origin/main` without moving that checkout. Found by a review, from the code; not reproduced.
-
-### WF-49 — `/wf-update` accepts a copy inside another repository
-
-**Status:** ready · **Horizon:** next · **Lane:** foundation
-**Depends on:** — · **Needs you:** —
-**Area:** install · **Opened:** 2026-12-26
-
-`wf-update.sh` takes any `repo_path` where `git rev-parse --git-dir` works, also a folder inside another repo, whose
-`install.sh` it could then run. `install.sh` checks that the folder is the top of its checkout. Found by a review; not
-reproduced.
-
 ### WF-50 — A name given with `claude -n` can be lost
 
 **Status:** ready · **Horizon:** later · **Lane:** foundation
@@ -525,3 +506,5 @@ Log entries and tech debt with no id, and why:
 | WF-28 — Documentation weighed apart from production | 2026-12-23 | PR #25 |
 | WF-33 — `wf-board.sh` finds branches on any remote | 2026-12-23 | PR #28 |
 | WF-40 — `set-state` never writes in another ticket through the pointer | 2026-12-23 | PR #30 |
+| WF-48 — The version notice can suggest a downgrade after `/wf-update` | 2026-12-27 | PR #34 |
+| WF-49 — `/wf-update` accepts a copy inside another repository | 2026-12-27 | PR #34 |
