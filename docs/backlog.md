@@ -409,16 +409,59 @@ The last steps of a ticket (`commands/wf-clean.md`, *After a merge*) still ask t
 and `/clear`. No hook output does it. A mod may: the API of 2.1.355 declares `$.command.run`, "as if the person typed
 `/command args`". Not tried.
 
-### WF-40 — A new branch lets `wf-lib.sh set-state` write in another ticket
+### WF-43 — Other writers still reach another ticket through the pointer
+
+**Status:** to decide · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** whether `/wf-retro` from the base branch must name its ticket
+**Area:** ticket resolution · **Opened:** 2026-12-23
+
+`set-state` refuses a pointer whose ticket records another branch (WF-40). `enter-stage`, `tracker-done` and the
+stage counter of `hooks/wf-telemetry.sh` have the same fallback and still write. Refusing there too would stop
+`/wf-retro` run from the base branch after a merge, where the pointer is the only source.
+
+### WF-47 — Take the ticket from the worktree's folder
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** ticket resolution · **Opened:** 2026-12-26
+
+`wf-session.sh` reads the ticket from `.worktrees/<ticket>/` first; `wf-lib.sh` ignores the folder when it resolves one, so
+the two can name different tickets for the same checkout. Tried in the PR of WF-40 and taken out: it changes every
+command, so it needs the full flow. A first version is in the local branch `feat/ticket-from-worktree-folder`. Left to
+solve there: a ticket's own worktree with uncommitted work reads as busy and `worktree-new` then refuses; a ticket
+activated in a worktree filed under no ticket is ignored; `checkout-busy` must read the ticket pattern from the main
+copy of the config; six commands recover a missing ticket by writing the pointer. As in
+`main`, in a worktree filed under another ticket `enter-stage` and `tracker-done` still write through the pointer,
+`checkout-busy` says it is free when clean, and `/wf-refine` goes on when the new branch is declined; `context` can send
+the user to the worktree they are in; and `set-state` with no ticket fails without a message.
+
+### WF-48 — The version notice can suggest a downgrade after `/wf-update`
 
 **Status:** ready · **Horizon:** next · **Lane:** foundation
 **Depends on:** — · **Needs you:** —
-**Area:** ticket resolution · **Opened:** 2026-12-23
+**Area:** install · **Opened:** 2026-12-26
 
-On a branch no ticket records yet, `wf-lib.sh set-state branch …` without `WF_TICKET` falls back to `activeTicket`, which
-may be another session's ticket, and overwrites its branch without a word. It happened on 2026-12-23, from the
-worktree of `/wf-clean`, to the ticket of PR #25. Writing through the pointer should refuse, or ask, when that ticket
-records another branch or the worktree is filed under another ticket.
+`wf_version_notice` compares the installed version with the `VERSION` of the main checkout using `!=`, and `/wf-update`
+installs `origin/main` without moving that checkout. Found by a review, from the code; not reproduced.
+
+### WF-49 — `/wf-update` accepts a copy inside another repository
+
+**Status:** ready · **Horizon:** next · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** install · **Opened:** 2026-12-26
+
+`wf-update.sh` takes any `repo_path` where `git rev-parse --git-dir` works, also a folder inside another repo, whose
+`install.sh` it could then run. `install.sh` checks that the folder is the top of its checkout. Found by a review; not
+reproduced.
+
+### WF-50 — A name given with `claude -n` can be lost
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-26
+
+`hooks/wf-session-guard.sh` renames the session when the launch name equals a title it once gave to another session: a
+launch name leaves no `/rename` in the transcript to tell them apart. Found by a review; not reproduced.
 
 ### WF-41 — `tests/test-scripts.sh` depends on how it is run
 
@@ -427,7 +470,8 @@ records another branch or the worktree is filed under another ticket.
 **Area:** tests · **Opened:** 2026-12-23
 
 Two runs at once collide on a `sibling` folder next to the temporary one, and its trap case fails when it is started in
-the background, where INT is ignored.
+the background, where INT is ignored. It also keeps a fixture at the fixed path
+`/tmp/wf-good.json`, which a second run deletes: 14 false failures on 2026-12-26.
 
 ### WF-45 — The session guard reads `specs_root` from `config.json` only
 
@@ -479,3 +523,4 @@ Log entries and tech debt with no id, and why:
 | WF-32 — Clean up a ticket's worktree and branches after its merge | 2026-12-23 | PRs #26, #29 |
 | WF-28 — Documentation weighed apart from production | 2026-12-23 | PR #25 |
 | WF-33 — `wf-board.sh` finds branches on any remote | 2026-12-23 | PR #28 |
+| WF-40 — `set-state` never writes in another ticket through the pointer | 2026-12-23 | PR #30 |

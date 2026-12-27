@@ -85,7 +85,8 @@ If `$ARGUMENTS` contains a ticket ID (e.g. "BC-1522"):
    with 5.
 2. **Work stays here** → go on with 3.
 3. Save `{ "activeTicket": "BC-1522" }` in the main checkout's pointer, when the guide's step 4 says
-   so — the pointer only matters on branches that name no ticket — and use `WF_TICKET=BC-1522` until its branch is recorded.
+   so — the pointer only matters on branches that name no ticket — and use `WF_TICKET=BC-1522` until this
+   checkout is on the branch it records.
 4. Confirm: "🎯 Now active: BC-1522"
 5. Read `{workflowDir}/state.json` and show the current stage. No stage in it → the
    *Retroactive ticket* case below when it applies, else the ticket was never started: it goes to
@@ -110,8 +111,8 @@ shows it after its stage (`⏳ install pending`, `⏳ installing`).
 ```
 Don't block — report it and offer a concrete action, not just a warning:
 - If `{workflowDir}/state.json` already has a `branch` field saved from a previous session → follow `guides/ticket-resolution.md` → *Where a ticket's work goes*, step 3: `wf-lib.sh checkout-busy` first, and only when it is free, switch to the recorded branch as that step says.
-- If there's no saved branch and this is the first time this ticket is activated → the same step 3, and when the work stays here, offer to create a new one: `git checkout --no-track -b <name> <start>`, with `<start>` from `wf-lib.sh base-start` (it fetches, so a stale local base is not used; if it fails, show its message and stop) and `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `set-state branch`.
-- If the user prefers to stay on the current branch as-is → continue without forcing anything.
+- If there's no saved branch and this is the first time this ticket is activated → the same step 3, and when the work stays here, offer to create a new one: `git checkout --no-track -b <name> <start>`, with `<start>` from `wf-lib.sh base-start` (it fetches, so a stale local base is not used; if it fails, show its message and stop) and `<name>` from `wf-lib.sh branch-name {ticketId} "<ticket title>"` (the one naming rule; `wf-refine` Step 5 uses it too). Ask before running it, and record it with `WF_TICKET={ticketId} wf-lib.sh set-state branch '"<name>"'`.
+- If the user prefers to stay on the current branch as-is → continue without forcing anything, with `WF_TICKET={ticketId}` on every `wf-lib.sh` call.
 
 Ask: "Continue from here, switch branches, or reset with `/wf reset`?"
 
