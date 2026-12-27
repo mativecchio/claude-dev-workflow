@@ -94,6 +94,16 @@ time -p gh pr merge 1	gh||1|;
 export GH_REPO=o/x; export GH_REPO=; gh pr merge 5	gh||5|;
 gh pr 'mer'ge 5	gh||5|;
 cat <<EOF\n$((1+2)) fine\nEOF
+cat <<EOF\n$(( $(gh pr merge 4) + 1 ))\nEOF	gh||4|;
+echo $(( $(gh pr merge 4) + 1 ))	gh||4|;
+echo $(( `gh pr merge 5` + 1 ))	gh||5|;
+cd /a && env -C /b gh pr merge	gh|/b||;
+cd /a && env -C sub gh pr merge	gh|/a/sub||;
+env --chdir=/c gh pr merge 1	gh|/c|1|;
+sudo -D /d gh pr merge 1	gh|/d|1|;
+sudo --chroot /x gh pr merge 1	gh||1|;
+sudo --auth-type x gh pr merge 1	gh||1|;
+env - gh pr merge 1	gh||1|;
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF

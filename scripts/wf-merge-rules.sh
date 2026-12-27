@@ -51,7 +51,7 @@ wm__words() {
         if (ch == "\\") { k++; continue }
         if (substr(b, k, 3) == "$((") {   # arithmetic only as the main loop decides
           m = match_paren(b, k + 2)
-          if (m && substr(b, m + 1, 1) == ")") { k = m + 1; continue }
+          if (m && substr(b, m + 1, 1) == ")") { out = out body_subs(substr(b, k + 3, m - k - 3)); k = m + 1; continue }
         }
         if (substr(b, k, 2) == "$(") {
           m = match_paren(b, k + 1); if (!m) break
@@ -74,7 +74,10 @@ wm__words() {
       word = sw[sp] "$(\342\200\246)"; inword = 1; sp--
     }
     {
-      s = $0; n = length(s); i = 1; q = ""; word = ""; inword = 0; cmd = ""; ncmd = 0
+      # Commands found inside arithmetic are read in a pass of their own.
+      src = $0; extra = ""
+      do {
+      s = src; n = length(s); i = 1; q = ""; word = ""; inword = 0; cmd = ""; ncmd = 0
       nhd = 0; drop = 0; sp = 0
       while (i <= n) {
         c = substr(s, i, 1)
@@ -85,7 +88,10 @@ wm__words() {
           # Arithmetic when the inner ( closes right before a ) — as bash
           # decides; else a substitution whose first command is a subshell.
           m = match_paren(s, i + 2)
-          if (m && substr(s, m + 1, 1) == ")") { word = word substr(s, i, m + 2 - i); inword = 1; i = m + 2; continue }
+          if (m && substr(s, m + 1, 1) == ")") {
+            extra = extra body_subs(substr(s, i + 3, m - i - 3))
+            word = word substr(s, i, m + 2 - i); inword = 1; i = m + 2; continue
+          }
           open_sub("("); i += 2; continue
         }
         if (substr(s, i, 2) == "$(") { open_sub("("); i += 2; continue }
@@ -148,6 +154,8 @@ wm__words() {
         word = word c; inword = 1; i++
       }
       flush_cmd()
+      src = extra; extra = ""
+      } while (src != "")
     }'
 }
 
@@ -156,7 +164,7 @@ wm_merge_calls() {
     BEGIN {
       # Wrappers that run a command: their short options that take a value,
       # and their long ones (between spaces).
-      WSHORT["sudo"] = "ugChpUrtDRTac"; WLONG["sudo"] = " user group chdir host prompt other-user role type close-from command-timeout login-class "
+      WSHORT["sudo"] = "ugChpUrtDRTac"; WLONG["sudo"] = " user group chdir host prompt other-user role type close-from command-timeout login-class chroot auth-type "
       WSHORT["nice"] = "n";             WLONG["nice"] = " adjustment "
       WSHORT["timeout"] = "ks";         WLONG["timeout"] = " kill-after signal "
       WSHORT["env"] = "uCS";            WLONG["env"] = " unset chdir split-string "
@@ -173,7 +181,7 @@ wm_merge_calls() {
     {
       # Prefixes and wrappers before the command: assignments (GH_REPO names
       # the repo gh merges in), keywords, and env/sudo/nice/nohup/timeout.
-      k = 1; envrepo = ""; seen = 0
+      k = 1; envrepo = ""; seen = 0; cdir = ""
       while (k <= NF) {
         if ($k ~ /^GH_REPO=/) { envrepo = substr($k, 9); seen = 1; k++; continue }
         if ($k ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $k ~ /^(\{|\}|!|then|do|else|elif|if|while|until|export)$/) { k++; continue }
@@ -181,11 +189,24 @@ wm_merge_calls() {
           # A wrapper: step over its options as getopt reads them, then go on
           # with the command it runs (for timeout, its duration first).
           wr = $k; k++
-          while (k <= NF && $k ~ /^-./ && $k != "--") {
+          # env -C and sudo -D run it in another directory.
+          dl = (wr == "env") ? "C" : (wr == "sudo") ? "D" : ""
+          while (k <= NF && ($k ~ /^-./ || ($k == "-" && wr == "env")) && $k != "--") {
             o = $k; k++
-            if (o ~ /^--/) { if (o !~ /=/ && index(WLONG[wr], " " substr(o, 3) " ")) k++; continue }
-            for (c = 2; c <= length(o); c++)
-              if (index(WSHORT[wr], substr(o, c, 1))) { if (c == length(o)) k++; break }
+            if (o ~ /^--/) {
+              if (o ~ /^--chdir=/ && dl != "") cdir = join(cdir, substr(o, 9))
+              else if (o !~ /=/ && index(WLONG[wr], " " substr(o, 3) " ")) { if (o == "--chdir" && dl != "") cdir = join(cdir, $k); k++ }
+              continue
+            }
+            for (c = 2; c <= length(o); c++) {
+              l = substr(o, c, 1)
+              if (index(WSHORT[wr], l)) {
+                v = (c == length(o)) ? $k : substr(o, c + 1)
+                if (c == length(o)) k++
+                if (l == dl) cdir = join(cdir, v)
+                break
+              }
+            }
           }
           if ($k == "--") k++
           if (wr == "timeout") k++
@@ -211,7 +232,7 @@ wm_merge_calls() {
         if (a ~ /^-/) continue
         if (target == "") target = a
       }
-      if (!skip) printf "%s\t%s\t%s\t%s\n", tool, clean(dir), clean(target), clean(repo)
+      if (!skip) printf "%s\t%s\t%s\t%s\n", tool, clean(cdir == "" ? dir : join(dir, cdir)), clean(target), clean(repo)
     }'
 }
 
