@@ -371,20 +371,21 @@ Every workflow change is recorded in `~/.claude/workflow/improvements.md` with i
 
 `VERSION` + `CHANGELOG.md` + a git tag per release. Semver applies to the **workflow contract**: the commands, the config schema, and the scripts commands invoke by fixed path. A major bump means an existing project's `config.json` needs attention.
 
-`install.sh` stamps `installed_version` into the global config. That single field is what separates the two failure modes the file comparison can't tell apart:
+`install.sh` stamps `installed_version` and `installed_commit` into the global config. They separate the failure modes the file comparison can't tell apart:
 
-| Signal | Means | Needs network |
+| Signal | Means | Told by |
 |---|---|---|
-| `installed_version` ≠ `VERSION` | edited or pulled the repo, never reinstalled | no |
-| `HEAD` behind `@{u}` | someone pushed, never pulled | yes |
+| commits in `installed_commit..origin/main` that touch installed files | `main` has something new; without the commit, a newer `VERSION` there | `wf_version_notice` |
+| `installed_version` ≠ `VERSION` | edited or pulled the repo, never reinstalled | `install.sh --check` |
+| `HEAD` behind `@{u}` | someone pushed, never pulled | `install.sh --check` |
 
-`wf_version_notice` in `wf-lib.sh` reports both. Every stage command that starts with an active ticket gets it through `context`, which calls it first. `/wf` and `/wf-refine` run *before* a ticket exists — `context` exits 1 there — so they call `version-notice` directly. Between them that covers every way into the pipeline, which is the property that matters: the entry point is exactly where a stale install is still cheap to fix.
+`wf_version_notice` in `wf-lib.sh` never looks at the checkout: `/wf-update` installs `origin/main` without moving it, so comparing with it offered an older version. Every stage command that starts with an active ticket gets it through `context`, which calls it first. `/wf` and `/wf-refine` run *before* a ticket exists — `context` exits 1 there — so they call `version-notice` directly. Between them that covers every way into the pipeline, which is the property that matters: the entry point is exactly where a stale install is still cheap to fix.
 
 It was a `SessionStart` hook first, which would have covered every project on the machine. That doesn't work, and the failure is worth recording: **the hook fires — confirmed with a logging probe — but its stdout never reaches the terminal.** A notice nobody sees is not a notice, and depending on the model to relay what it read in context is the prose-as-mechanism pattern this system exists to remove. Moving it into `context` costs coverage outside the workflow and buys a notice that is actually visible.
 
-It keeps the containment rules the hook had: no network call on the path (the `git fetch` is backgrounded at most once a day and only cached results are read), no output unless there is an action to take, silent and exit 0 on every error — including a `repo_path` that no longer exists.
+It keeps the containment rules the hook had: no network call on the path (the `git fetch` is backgrounded at most once a day and only local refs are read), no output unless there is an action to take, silent and exit 0 on every error — including a `repo_path` that no longer exists.
 
-`install.sh --check` reports the same two signals on demand, and there it *does* fetch synchronously — an explicit check can afford to wait.
+`install.sh --check` reports its two signals on demand, and there it *does* fetch synchronously — an explicit check can afford to wait.
 
 Note this is distinct from `improvements.md`: that records individual workflow changes with their evidence and lives per-machine; `CHANGELOG.md` records releases and lives in the repo.
 

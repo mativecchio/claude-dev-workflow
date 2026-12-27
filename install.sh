@@ -271,13 +271,18 @@ if command -v jq >/dev/null 2>&1 && jq -e . "$WORKFLOW_DIR/config.json" >/dev/nu
   TMP="$(mktemp)"
   # `installed_version` is what lets a session tell "the repo moved and you
   # didn't reinstall" from "you're up to date" without touching the network.
+  # `installed_commit` says it exactly, since VERSION moves far less often than
+  # main; from a copy that is not a checkout there is none, and an old one goes.
   #
   # `projects` and `preferences` are dropped: they were dead from the start and
   # nothing has ever read them. `preferences.language` in particular became
   # actively misleading once `language` turned into a real per-project key, so a
   # stale global copy would read like it controls something. It doesn't.
-  if jq --arg p "$MAIN_DIR" --arg v "$VERSION" \
-       '.repo_path = $p | .installed_version = $v | del(.projects, .preferences)' \
+  COMMIT=""
+  [ "$IN_GIT" = 0 ] || COMMIT="$(git -C "$REPO_DIR" rev-parse --verify --quiet HEAD || true)"
+  if jq --arg p "$MAIN_DIR" --arg v "$VERSION" --arg c "$COMMIT" \
+       '.repo_path = $p | .installed_version = $v | del(.projects, .preferences, .installed_commit)
+        | if $c == "" then . else .installed_commit = $c end' \
        "$WORKFLOW_DIR/config.json" > "$TMP" 2>/dev/null; then
     mv "$TMP" "$WORKFLOW_DIR/config.json"
     echo "  ✓ repo_path points to $MAIN_DIR"

@@ -450,18 +450,41 @@ echo "═══ update notice (wf-lib) ═══"
 # Lives here rather than in a hook because a SessionStart hook fires but its
 # stdout never reaches the terminal — an unseen notice is not a notice.
 VH="$(mktemp -d)"; mkdir -p "$VH/.claude/workflow"
-FAKE="$(mktemp -d)"; git init -q "$FAKE"; echo "9.9.9" > "$FAKE/VERSION"
-jq -n --arg p "$FAKE" '{repo_path:$p, installed_version:"0.0.1"}' > "$VH/.claude/workflow/config.json"
+FAKE="$(mktemp -d)"
+fgit() { git -C "$FAKE" -c user.name=t -c user.email=t@t "$@"; }
+# origin/main is a local ref here: the notice only ever reads refs.
+fake_main() { fgit add -A; fgit commit -q -m "$1"; fgit update-ref refs/remotes/origin/main HEAD; fgit rev-parse HEAD; }
+installed_as() {  # installed_as <version> [commit]
+  jq -n --arg p "$FAKE" --arg v "$1" --arg c "${2:-}" \
+    '{repo_path:$p, installed_version:$v} + (if $c == "" then {} else {installed_commit:$c} end)' > "$VH/.claude/workflow/config.json"
+}
+notice() { HOME="$VH" "$S/wf-lib.sh" version-notice 2>&1; }
+# A fresh cache, so that no case starts the background fetch. Its old `behind` is ignored.
+jq -n --argjson n "$(date +%s)" '{last_fetch:$n, behind:7}' > "$VH/.claude/workflow/.version-check"
+git init -q "$FAKE"; mkdir "$FAKE/commands" "$FAKE/docs"
+echo "1.9.0" > "$FAKE/VERSION"; echo a > "$FAKE/commands/wf.md"; C1="$(fake_main one)"
+echo "1.10.0" > "$FAKE/VERSION"; echo b > "$FAKE/commands/wf.md"; C2="$(fake_main two)"
 
-OUT="$(HOME="$VH" "$S/wf-lib.sh" version-notice 2>&1)"
-has "warns when installed is behind the repo" "v9.9.9 available (v0.0.1 installed)" "$OUT"
+installed_as 1.9.0 "$C1"; OUT="$(notice)"
+has "warns when main has something new" "v1.10.0 available (v1.9.0 installed), 1 new commit(s) in main" "$OUT"
+has "names /wf-update"                  "→ /wf-update" "$OUT"
 
-jq '.installed_version="9.9.9"' "$VH/.claude/workflow/config.json" > "$VH/c" && mv "$VH/c" "$VH/.claude/workflow/config.json"
-OUT="$(HOME="$VH" "$S/wf-lib.sh" version-notice 2>&1)"
-eq "silent when up to date"          "" "$OUT"
+# After /wf-update: main is installed, and the checkout stays where it was.
+fgit checkout -q --detach "$C1"
+installed_as 1.10.0 "$C2"; eq "no downgrade when the checkout is behind"  "" "$(notice)"
+installed_as 1.10.0;       eq "nor without the installed commit"           "" "$(notice)"
+installed_as 1.9.0;        has "without the commit, a newer version is told" "v1.10.0 available (v1.9.0 installed)" "$(notice)"
+installed_as 1.11.0 "$(printf '%040d' 1)"; eq "an unknown commit falls back to the version" "" "$(notice)"
+fgit checkout -q --detach "$C2"
 
-OUT="$(HOME="$VH" WF_VERSION_CHECK=off "$S/wf-lib.sh" version-notice 2>&1)"
-eq "silent when disabled"            "" "$OUT"
+echo x > "$FAKE/docs/backlog.md"; fake_main docs >/dev/null
+installed_as 1.10.0 "$C2"; eq "silent when only docs changed" "" "$(notice)"
+echo c > "$FAKE/commands/wf.md"; fake_main three >/dev/null
+OUT="$(notice)"
+has "same version, new commits: told" "claude-workflow: 1 new commit(s) in main" "$OUT"
+eq  "silent when disabled"            "" "$(WF_VERSION_CHECK=off notice)"
+fgit update-ref -d refs/remotes/origin/main
+eq  "silent without origin/main"      "" "$(notice)"
 
 # Fail-silent: this runs at the top of every stage command, so a broken global
 # config must never produce noise, let alone a non-zero exit.

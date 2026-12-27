@@ -112,6 +112,7 @@ rm -f "$C/commands/wf-invented.md"
 HOME="$SB" "$REPO/install.sh" >/dev/null 2>&1
 V="$(cat "$REPO/VERSION" | tr -d '[:space:]')"
 check "installed_version stamped"        "[ \"\$(jq -r '.installed_version' $C/workflow/config.json)\" = \"$V\" ]"
+check "installed_commit stamped"         "[ \"\$(jq -r '.installed_commit' $C/workflow/config.json)\" = \"$(git -C "$REPO" rev-parse HEAD)\" ]"
 check "dead 'preferences' key removed"   "[ \"\$(jq -r '.preferences // \"gone\"' $C/workflow/config.json)\" = \"gone\" ]"
 check "dead 'projects' key removed"      "[ \"\$(jq -r '.projects // \"gone\"' $C/workflow/config.json)\" = \"gone\" ]"
 check "SessionStart hook not registered" "! jq -e '.hooks.SessionStart' $C/settings.json >/dev/null 2>&1"
@@ -253,6 +254,7 @@ check "says what it updates, and only that"     "[ \"\$(echo \"\$OUT\" | grep -c
 check "the checkout keeps its branch and work"  "[ \"\$(git -C $R branch --show-current)\" = work ] && [ -f $R/dirty.txt ]"
 check "no worktree is left behind"              "[ \"\$(git -C $R worktree list | grep -c detached)\" = 0 ]"
 check "repo_path is still the main checkout"    "[ \"\$(jq -r .repo_path $IC/workflow/config.json)\" = \"$R\" ]"
+check "installed_commit is the one of main"     "[ \"\$(jq -r .installed_commit $IC/workflow/config.json)\" = \"$(git -C "$R" rev-parse main)\" ]"
 upd; check "again: no file changes"             "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'no file changes'"
 echo "by hand" >> "$IC/commands/wf.md"; rm "$IC/commands/wf-jira.md"
 upd
@@ -288,6 +290,10 @@ check "from a folder that is gone: no false conflict" "[ $RC -eq 0 ] && ! echo \
 git clone -q --separate-git-dir "$G/sep.git" "$G/origin.git" "$G/sep"
 jq --arg p "$G/sep" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
 upd; check "a separate git dir: repo_path is kept" "[ $RC -eq 0 ] && [ \"\$(jq -r .repo_path $IC/workflow/config.json)\" = \"$G/sep\" ]"
+# A copy without its own .git, inside another repository that even has an origin/main.
+git clone -q "$G/origin.git" "$G/outer"; mkdir "$G/outer/copy"; cp -R "$R/install.sh" "$R/VERSION" "$G/outer/copy/"
+jq --arg p "$G/outer/copy" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
+upd; check "a copy inside another repository: exit 1" "[ $RC -eq 1 ] && echo \"\$OUT\" | grep -q 'not the top of a git checkout'"
 jq --arg p "$R" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
 gq checkout -q -B unmerged main; echo "unmerged" >> "$R/hooks/wf-ready.sh"; gq commit -q -am unmerged
 cp "$R/hooks/wf-ready.sh" "$IC/hooks/"

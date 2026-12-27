@@ -409,21 +409,21 @@ To verify that the repo and the installed copy match:
 
 `VERSION` holds the current one, `CHANGELOG.md` records what changed in each. Versioning is semver applied to the *workflow contract* — commands, config schema, and the scripts commands call — so a major bump means an existing project's `config.json` needs attention.
 
-`install.sh` stamps `installed_version` into the global config, which is what makes it possible to tell "the repo moved and I didn't reinstall" from "I'm up to date" without any network call.
+`install.sh` stamps `installed_version` and `installed_commit` into the global config, which is what makes it possible to tell "`main` has something new" from "I'm up to date" without any network call.
 
 **You get told automatically**, at the top of any `/wf-*` command:
 
 ```
 $ /wf-analyze
-⬆️  claude-workflow v0.5.2 available (v0.5.0 installed)
-   → ~/claude-workflow/install.sh
+⬆️  claude-workflow v0.5.2 available (v0.5.0 installed), 12 new commit(s) in main
+   → /wf-update
 
 ticket=MA-812  stage=analyze  base=development
 ```
 
-It reports two independent situations, because they need different fixes: the repo is ahead of what's installed (you edited or pulled and didn't reinstall), and origin is ahead of the repo (someone pushed and you haven't pulled).
+It compares what is installed with `origin/main`, which is what `/wf-update` installs, whatever branch the checkout is on, and counts only the commits that touch installed files. An edit in the repo not reinstalled yet is told by `install.sh --check`, not here.
 
-It never makes a network call on that path — the `git fetch` is spawned in the background at most once a day, and only cached results are read, so a slow or unreachable remote can never hold up a command. It prints nothing when there's nothing to do, stays silent on every error, and honors `WF_VERSION_CHECK=off`.
+It never makes a network call on that path — the `git fetch` is spawned in the background at most once a day, and only local refs are read, so a slow or unreachable remote can never hold up a command. It prints nothing when there's nothing to do, stays silent on every error, and honors `WF_VERSION_CHECK=off`.
 
 > This started as a `SessionStart` hook, so it would show up in every project. That doesn't work: the hook fires — verified with a logging probe — but its stdout never reaches the terminal. The tradeoff is deliberate: you only see the notice while actually using the workflow, and in exchange it's a notice you can actually see.
 
