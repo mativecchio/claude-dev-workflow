@@ -86,10 +86,10 @@ main() {
   [ -n "$REPO" ] && f="$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$f" ] ||
     die "repo_path in $WF/config.json names no git checkout; run install.sh from the repo once"
   # A copy inside another repository would fetch and install from that one.
-  [ "$(cd "$f" && pwd -P)" = "$(cd "$REPO" && pwd -P)" ] ||
+  [ "$f" -ef "$REPO" ] ||   # not the names: macOS takes any case
     die "repo_path in $WF/config.json is not the top of a git checkout; run install.sh from the repo once"
   cd "$REPO" || die "cannot enter $REPO"   # git needs a folder that exists
-  git -C "$REPO" fetch --quiet origin main:refs/remotes/origin/main || die "could not fetch origin/main; nothing installed"
+  git -C "$REPO" fetch --quiet origin +main:refs/remotes/origin/main || die "could not fetch origin/main; nothing installed"
 
   trap cleanup EXIT; trap 'exit 1' INT TERM
   TMP="$(mktemp -d)" || die "no temporary folder"

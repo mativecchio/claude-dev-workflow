@@ -483,6 +483,17 @@ echo c > "$FAKE/commands/wf.md"; fake_main three >/dev/null
 OUT="$(notice)"
 has "same version, new commits: told" "claude-workflow: 1 new commit(s) in main" "$OUT"
 eq  "silent when disabled"            "" "$(WF_VERSION_CHECK=off notice)"
+C3="$(fgit rev-parse HEAD)"; echo d > "$FAKE/commands/wf.md"; fake_main four >/dev/null
+echo c > "$FAKE/commands/wf.md"; fake_main revert >/dev/null
+installed_as 1.10.0 "$C3"; eq "silent when a change was reverted" "" "$(notice)"
+
+# The daily fetch, in the background, follows main also after it was rewritten.
+git init -q --bare "$VH/origin.git"; fgit remote add origin "$VH/origin.git"
+NEW="$(fgit commit-tree "$C2^{tree}" -m rewritten)"; fgit push -q origin "$NEW:refs/heads/main"
+fgit update-ref refs/remotes/origin/main "$C3"
+echo '{"last_fetch":0}' > "$VH/.claude/workflow/.version-check"; notice >/dev/null
+for _ in $(seq 50); do grep -q '"last_fetch":0' "$VH/.claude/workflow/.version-check" || break; sleep 0.2; done
+eq "the daily fetch follows a rewritten main" "$NEW" "$(fgit rev-parse refs/remotes/origin/main)"
 fgit update-ref -d refs/remotes/origin/main
 eq  "silent without origin/main"      "" "$(notice)"
 

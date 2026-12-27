@@ -1722,7 +1722,7 @@ wf_implement_advice() {
 # reads, and costs nothing in projects that never invoke the workflow.
 #
 # Same discipline as before: never a network call on this path (the fetch is
-# spawned in the background at most once a day and only cached results are read),
+# spawned in the background at most once a day and only local refs are read),
 # never any output unless there is an action to take, and silent on every error.
 #
 # It compares what is installed with origin/main, which is what /wf-update
@@ -1735,6 +1735,8 @@ wf_version_notice() {
   local cfg="$HOME/.claude/workflow/config.json"
   local cache="$HOME/.claude/workflow/.version-check"
   local repo installed commit latest now last tmp new="" msg=""
+  # What install.sh installs, as target() of wf-update.sh knows it too.
+  local shipped="VERSION install.sh commands agents hooks scripts guides templates"
   [ -f "$cfg" ] || return 0
 
   repo="$(jq -r '.repo_path // empty' "$cfg" 2>/dev/null)"
@@ -1745,7 +1747,7 @@ wf_version_notice() {
   case "$last" in ''|*[!0-9]*) last=0 ;; esac
   if [ $(( now - last )) -gt 86400 ]; then
     (
-      git -C "$repo" fetch --quiet origin main:refs/remotes/origin/main 2>/dev/null
+      git -C "$repo" fetch --quiet origin +main:refs/remotes/origin/main 2>/dev/null
       tmp="$(mktemp)" || exit 0
       if jq -cn --argjson last "$now" '{last_fetch:$last}' > "$tmp" 2>/dev/null; then
         mv "$tmp" "$cache" 2>/dev/null || rm -f "$tmp"
@@ -1759,8 +1761,13 @@ wf_version_notice() {
   [ -n "$installed" ] && [ -n "$latest" ] || return 0
 
   # Only commits that touch what install.sh installs: a backlog edit is no update.
-  [ -z "$commit" ] || new="$(git -C "$repo" rev-list --count "$commit..refs/remotes/origin/main" -- \
-    VERSION install.sh commands agents hooks scripts guides templates 2>/dev/null)"
+  # Nor is a change and its revert, which leave the same files.
+  if [ -n "$commit" ]; then
+    # shellcheck disable=SC2086 # a list of paths
+    new="$(git -C "$repo" rev-list --count "$commit..refs/remotes/origin/main" -- $shipped 2>/dev/null)"
+    # shellcheck disable=SC2086
+    git -C "$repo" diff --quiet "$commit" refs/remotes/origin/main -- $shipped 2>/dev/null && new=0
+  fi
   # The version is named only when it is newer, compared number by number.
   if [ "$latest" != "$installed" ] && [ "$new" != 0 ] &&
      [ "$(printf '%s\n' "$installed" "$latest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$latest" ]; then

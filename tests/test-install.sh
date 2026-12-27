@@ -226,8 +226,10 @@ gq checkout -q main
 # the outer repository's branch must not block it.
 O="$G/outer"; mkdir -p "$O"; git -C "$O" init -q -b feat
 cp -R "$R" "$O/claude-workflow"; rm -rf "$O/claude-workflow/.git"
+mkdir -p "$G/home14/.claude/workflow"; echo '{"installed_commit":"old"}' > "$G/home14/.claude/workflow/config.json"
 OUT="$(inst 14 env -u WF_INSTALL_FORCE "$O/claude-workflow/install.sh" 2>&1)"; RC=$?
 check "copy inside another repo: installs"     "[ $RC -eq 0 ] && ! echo \"\$OUT\" | grep -q 'Not installing from main'"
+check "a copy records no commit, and drops an old one" "jq -e '.installed_version and (has(\"installed_commit\") | not)' $G/home14/.claude/workflow/config.json"
 
 echo "═══ CASE 10 — repo_path from a worktree ═══"
 W="$G/wt/claude-workflow"
@@ -245,7 +247,7 @@ echo "═══ CASE 11 — wf-update ═══"
 gq checkout -q main; git clone -q --bare "$R" "$G/origin.git"; gq remote add origin "$G/origin.git"
 H="$G/home20"; IC="$H/.claude"
 inst 20 "$R/install.sh" >/dev/null 2>&1
-echo "one" >> "$R/guides/checks.md"; gq commit -q -am one; gq push -q origin main
+echo "one" >> "$R/guides/checks.md"; echo 99.0.0 > "$R/VERSION"; gq commit -q -am one; gq push -q origin main
 gq checkout -q -B work HEAD~1; echo dirty > "$R/dirty.txt"
 upd() { OUT="$(inst 20 env -u WF_INSTALL_FORCE bash "$IC/scripts/wf-update.sh" "$@" 2>&1)"; RC=$?; }
 upd
@@ -255,7 +257,32 @@ check "the checkout keeps its branch and work"  "[ \"\$(git -C $R branch --show-
 check "no worktree is left behind"              "[ \"\$(git -C $R worktree list | grep -c detached)\" = 0 ]"
 check "repo_path is still the main checkout"    "[ \"\$(jq -r .repo_path $IC/workflow/config.json)\" = \"$R\" ]"
 check "installed_commit is the one of main"     "[ \"\$(jq -r .installed_commit $IC/workflow/config.json)\" = \"$(git -C "$R" rev-parse main)\" ]"
+jq -n --argjson n "$(date +%s)" '{last_fetch:$n}' > "$IC/workflow/.version-check"   # no background fetch
+OUT="$(inst 20 bash "$IC/scripts/wf-lib.sh" version-notice 2>&1)"
+check "no notice after it, with the checkout behind" "[ -z \"\$OUT\" ]"
 upd; check "again: no file changes"             "[ $RC -eq 0 ] && echo \"\$OUT\" | grep -q 'no file changes'"
+NEW="$(git -C "$R" -c user.name=t -c user.email=t@t commit-tree 'main^{tree}' -p main~1 -m rewritten)"
+gq push -f origin "$NEW:refs/heads/main"
+upd; check "main rewritten on origin: followed" "[ $RC -eq 0 ] && [ \"\$(jq -r .installed_commit $IC/workflow/config.json)\" = \"$NEW\" ]"
+RU="$(dirname "$R")/$(basename "$R" | tr '[:lower:]' '[:upper:]')"
+if [ -d "$RU" ]; then   # macOS: the same folder in another case
+  jq --arg p "$RU" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
+  upd; check "repo_path in another case: accepted" "[ $RC -eq 0 ]"
+  inst 21 "$RU/install.sh" >/dev/null 2>&1
+  check "installed from a path in another case: commit recorded" "jq -e .installed_commit $G/home21/.claude/workflow/config.json"
+fi
+# Every folder with a file wf-update installs is one the update notice watches.
+eval "$(sed -n '/^target() {/,/^}/p' "$REPO/scripts/wf-update.sh")"
+SHIPPED="$(sed -n 's/^  local shipped="\(.*\)"$/\1/p' "$REPO/scripts/wf-lib.sh")"
+unwatched() {   # a function: bash 3.2 cannot read a `case` inside $( )
+  local p
+  while IFS= read -r p; do
+    [ -n "$(target "$p")" ] || continue
+    case " $SHIPPED " in *" ${p%%/*} "*) ;; *) echo "$p" ;; esac
+  done
+}
+MISSED="$(git -C "$REPO" ls-files | unwatched)"
+check "the update notice watches all that is installed" "[ -n \"$SHIPPED\" ] && [ -z \"$MISSED\" ]"
 echo "by hand" >> "$IC/commands/wf.md"; rm "$IC/commands/wf-jira.md"
 upd
 check "a file edited by hand: exit 3, named"    "[ $RC -eq 3 ] && echo \"\$OUT\" | grep -q 'CONFLICT commands/wf.md'"
@@ -280,9 +307,11 @@ upd; check "settings.json rewritten: told and saved" "[ $RC -eq 0 ] && echo \"\$
 N="$(ls -d "$IC"/workflow/backups/update-* | wc -l)"; upd
 check "nothing to save: no folder left behind" "[ $RC -eq 0 ] && [ \"\$(ls -d $IC/workflow/backups/update-* | wc -l)\" = \"$N\" ]"
 mkdir "$G/bin"; printf '#!/bin/sh\nexit 1\n' > "$G/bin/chmod"; chmod +x "$G/bin/chmod"
+jq '.installed_commit = "before"' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
 echo "by hand 2" >> "$IC/commands/wf.md"; PATH="$G/bin:$PATH" upd --replace
 AT="$(echo "$OUT" | sed -n 's/^Previous versions saved in //p')"
 check "a failed install: exit 1, says where the copies are" "[ $RC -eq 1 ] && grep -q 'by hand 2' '$AT/commands/wf.md' && [ -f '$AT/settings.json' ]"
+check "a failed install is not recorded as done" "[ \"\$(jq -r .installed_commit $IC/workflow/config.json)\" = before ]"
 upd
 git -C "$R" show main~1:guides/checks.md > "$IC/workflow/guides/checks.md"
 mkdir "$G/gone"; OUT="$(cd "$G/gone" && rmdir "$G/gone" && inst 20 bash "$IC/scripts/wf-update.sh" 2>&1)"; RC=$?
@@ -291,9 +320,9 @@ git clone -q --separate-git-dir "$G/sep.git" "$G/origin.git" "$G/sep"
 jq --arg p "$G/sep" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
 upd; check "a separate git dir: repo_path is kept" "[ $RC -eq 0 ] && [ \"\$(jq -r .repo_path $IC/workflow/config.json)\" = \"$G/sep\" ]"
 # A copy without its own .git, inside another repository that even has an origin/main.
-git clone -q "$G/origin.git" "$G/outer"; mkdir "$G/outer/copy"; cp -R "$R/install.sh" "$R/VERSION" "$G/outer/copy/"
-jq --arg p "$G/outer/copy" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
-upd; check "a copy inside another repository: exit 1" "[ $RC -eq 1 ] && echo \"\$OUT\" | grep -q 'not the top of a git checkout'"
+git clone -q "$G/origin.git" "$G/outer2"; mkdir "$G/outer2/copy"; cp "$R/install.sh" "$R/VERSION" "$G/outer2/copy/"
+jq --arg p "$G/outer2/copy" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
+upd; check "a copy inside another repository: exit 1" "git -C $G/outer2 rev-parse -q --verify origin/main && [ $RC -eq 1 ] && echo \"\$OUT\" | grep -q 'not the top of a git checkout'"
 jq --arg p "$R" '.repo_path = $p' "$IC/workflow/config.json" > "$G/s" && mv "$G/s" "$IC/workflow/config.json"
 gq checkout -q -B unmerged main; echo "unmerged" >> "$R/hooks/wf-ready.sh"; gq commit -q -am unmerged
 cp "$R/hooks/wf-ready.sh" "$IC/hooks/"

@@ -376,7 +376,7 @@ Every workflow change is recorded in `~/.claude/workflow/improvements.md` with i
 | Signal | Means | Told by |
 |---|---|---|
 | commits in `installed_commit..origin/main` that touch installed files | `main` has something new; without the commit, a newer `VERSION` there | `wf_version_notice` |
-| `installed_version` ≠ `VERSION` | edited or pulled the repo, never reinstalled | `install.sh --check` |
+| `installed_version` ≠ `VERSION` | edited or pulled the repo, never reinstalled; or the checkout is behind what `/wf-update` installed | `install.sh --check` |
 | `HEAD` behind `@{u}` | someone pushed, never pulled | `install.sh --check` |
 
 `wf_version_notice` in `wf-lib.sh` never looks at the checkout: `/wf-update` installs `origin/main` without moving it, so comparing with it offered an older version. Every stage command that starts with an active ticket gets it through `context`, which calls it first. `/wf` and `/wf-refine` run *before* a ticket exists — `context` exits 1 there — so they call `version-notice` directly. Between them that covers every way into the pipeline, which is the property that matters: the entry point is exactly where a stale install is still cheap to fix.
