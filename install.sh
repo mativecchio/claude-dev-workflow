@@ -31,7 +31,7 @@ done
 IN_GIT=0
 if command -v git >/dev/null 2>&1; then
   TOP="$(git -C "$REPO_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
-  [ -n "$TOP" ] && [ "$(cd "$TOP" && pwd -P)" = "$(cd "$REPO_DIR" && pwd -P)" ] && IN_GIT=1
+  [ -n "$TOP" ] && [ "$TOP" -ef "$REPO_DIR" ] && IN_GIT=1
 fi
 
 # The checkout `repo_path` must name. From a linked worktree
@@ -269,19 +269,14 @@ fi
 
 if command -v jq >/dev/null 2>&1 && jq -e . "$WORKFLOW_DIR/config.json" >/dev/null 2>&1; then
   TMP="$(mktemp)"
-  # `installed_version` is what lets a session tell "the repo moved and you
-  # didn't reinstall" from "you're up to date" without touching the network.
-  #
   # `projects` and `preferences` are dropped: they were dead from the start and
   # nothing has ever read them. `preferences.language` in particular became
   # actively misleading once `language` turned into a real per-project key, so a
   # stale global copy would read like it controls something. It doesn't.
-  if jq --arg p "$MAIN_DIR" --arg v "$VERSION" \
-       '.repo_path = $p | .installed_version = $v | del(.projects, .preferences)' \
+  if jq --arg p "$MAIN_DIR" '.repo_path = $p | del(.projects, .preferences)' \
        "$WORKFLOW_DIR/config.json" > "$TMP" 2>/dev/null; then
     mv "$TMP" "$WORKFLOW_DIR/config.json"
     echo "  ✓ repo_path points to $MAIN_DIR"
-    echo "  ✓ installed version: $VERSION"
   else
     rm -f "$TMP"
     echo "  ⚠ Could not write repo_path into the global config"
@@ -561,6 +556,24 @@ else
   echo "  ✓ Section added to $CLAUDE_MD"
 fi
 rm -f "$BLOCK"
+
+# What is installed, for the update notice (wf_version_notice) and --check. Last,
+# so an install that stops half way is not recorded as done. `installed_commit`
+# is exact, since VERSION moves far less often than main; a copy that is not a
+# checkout has none, and an old one goes. Uncommitted edits are not in it.
+if command -v jq >/dev/null 2>&1 && jq -e . "$WORKFLOW_DIR/config.json" >/dev/null 2>&1; then
+  COMMIT=""
+  [ "$IN_GIT" = 0 ] || COMMIT="$(git -C "$REPO_DIR" rev-parse --verify --quiet HEAD || true)"
+  TMP="$(mktemp)"
+  if jq --arg v "$VERSION" --arg c "$COMMIT" '.installed_version = $v | del(.installed_commit)
+        | if $c == "" then . else .installed_commit = $c end' "$WORKFLOW_DIR/config.json" > "$TMP" 2>/dev/null; then
+    mv "$TMP" "$WORKFLOW_DIR/config.json"
+    echo "  ✓ installed version: $VERSION"
+  else
+    rm -f "$TMP"
+    echo "  ⚠ Could not write the installed version into the global config"
+  fi
+fi
 
 echo ""
 echo "✅ claude-workflow installed successfully"

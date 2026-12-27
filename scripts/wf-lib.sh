@@ -1722,55 +1722,64 @@ wf_implement_advice() {
 # reads, and costs nothing in projects that never invoke the workflow.
 #
 # Same discipline as before: never a network call on this path (the fetch is
-# spawned in the background at most once a day and only cached results are read),
+# spawned in the background at most once a day and only local refs are read),
 # never any output unless there is an action to take, and silent on every error.
+#
+# It compares what is installed with origin/main, which is what /wf-update
+# installs, and never with the checkout: that one stays where it was, and
+# comparing with it offered the older version right after an update.
 wf_version_notice() {
   [ "${WF_VERSION_CHECK:-on}" = "off" ] && return 0
   command -v jq >/dev/null 2>&1 || return 0
 
   local cfg="$HOME/.claude/workflow/config.json"
   local cache="$HOME/.claude/workflow/.version-check"
-  local repo installed current now last behind msg=""
+  local repo installed commit latest now last tmp new="" msg=""
+  # What install.sh installs, as target() of wf-update.sh knows it too.
+  local shipped="VERSION install.sh commands agents hooks scripts guides templates"
   [ -f "$cfg" ] || return 0
 
   repo="$(jq -r '.repo_path // empty' "$cfg" 2>/dev/null)"
   [ -n "$repo" ] && [ -d "$repo/.git" ] || return 0
 
-  installed="$(jq -r '.installed_version // empty' "$cfg" 2>/dev/null)"
-  current="$(tr -d '[:space:]' < "$repo/VERSION" 2>/dev/null)"
-
-  if [ -n "$current" ] && [ -n "$installed" ] && [ "$current" != "$installed" ]; then
-    msg="⬆️  claude-workflow v$current available (v$installed installed)
-   → $repo/install.sh"
-  fi
-
   now="$(date +%s)"; last=0
   [ -f "$cache" ] && last="$(jq -r '.last_fetch // 0' "$cache" 2>/dev/null)"
   case "$last" in ''|*[!0-9]*) last=0 ;; esac
-
-  behind=0
-  [ -f "$cache" ] && behind="$(jq -r '.behind // 0' "$cache" 2>/dev/null)"
-  case "$behind" in ''|*[!0-9]*) behind=0 ;; esac
-
   if [ $(( now - last )) -gt 86400 ]; then
     (
-      git -C "$repo" fetch --quiet origin 2>/dev/null
-      b="$(git -C "$repo" rev-list --count HEAD..@{u} 2>/dev/null)"
-      case "$b" in ''|*[!0-9]*) b=0 ;; esac
+      git -C "$repo" fetch --quiet origin +main:refs/remotes/origin/main 2>/dev/null
       tmp="$(mktemp)" || exit 0
-      if jq -cn --argjson last "$now" --argjson behind "$b" \
-           '{last_fetch:$last, behind:$behind}' > "$tmp" 2>/dev/null; then
+      if jq -cn --argjson last "$now" '{last_fetch:$last}' > "$tmp" 2>/dev/null; then
         mv "$tmp" "$cache" 2>/dev/null || rm -f "$tmp"
       else rm -f "$tmp"; fi
     ) >/dev/null 2>&1 &
   fi
 
-  if [ "$behind" -gt 0 ]; then
-    [ -n "$msg" ] && msg="$msg
-"
-    msg="$msg⬆️  $behind commit(s) behind origin
-   → git -C $repo pull && $repo/install.sh"
+  installed="$(jq -r '.installed_version // empty' "$cfg" 2>/dev/null)"
+  commit="$(jq -r '.installed_commit // empty' "$cfg" 2>/dev/null)"
+  latest="$(git -C "$repo" show refs/remotes/origin/main:VERSION 2>/dev/null | tr -d '[:space:]')"
+  [ -n "$installed" ] && [ -n "$latest" ] || return 0
+
+  # Only commits that touch what install.sh installs: a backlog edit is no update.
+  # Nor is a change and its revert, which leave the same files.
+  if [ -n "$commit" ]; then
+    # shellcheck disable=SC2086 # a list of paths
+    new="$(git -C "$repo" rev-list --count "$commit..refs/remotes/origin/main" -- $shipped 2>/dev/null)"
+    # shellcheck disable=SC2086
+    git -C "$repo" diff --quiet "$commit" refs/remotes/origin/main -- $shipped 2>/dev/null && new=0
   fi
+  # The version is named only when it is newer, compared number by number.
+  if [ "$latest" != "$installed" ] && [ "$new" != 0 ] &&
+     [ "$(printf '%s\n' "$installed" "$latest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$latest" ]; then
+    msg="⬆️  claude-workflow v$latest available (v$installed installed)"
+  fi
+  # Braces around a name before a non-ASCII character: bash 3.2 reads its bytes as part of the name.
+  if [ "${new:-0}" -gt 0 ]; then
+    if [ -n "$msg" ]; then msg="${msg}, $new new commit(s) in main"
+    else msg="⬆️  claude-workflow: $new new commit(s) in main"; fi
+  fi
+  [ -z "$msg" ] || msg="$msg
+   → /wf-update"
 
   [ -n "$msg" ] || return 0
   printf '%s\n\n' "$msg"
