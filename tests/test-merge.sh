@@ -61,7 +61,7 @@ cat <<-'X'\n\tgh pr merge 1\n\tX\necho done
 x="$(gh pr merge 1)"; echo "$x"	gh||1|;
 echo "$(gh pr merge 12)"	gh||12|;
 echo `gh pr merge --squash`	gh|||;
-x=$(cd /a && gh pr merge 3 | tail -1)	gh|/a|3|;
+x=$(cd /a && gh pr merge 3 | tail -1)	gh|?|3|;
 gh pr merge "$(echo 12)"	gh||$(…)|;
 echo "a (b) $(echo ")") c"; gh pr merge 9	gh||9|;
 cat <<EOF\n$(gh pr merge 10)\nEOF	gh||10|;
@@ -80,7 +80,7 @@ sudo -n gh pr merge 6	gh||6|;
 export GH_REPO=o/x FOO=1; gh pr merge 5	gh||5|o/x;
 gh 'pr' merge 5	gh||5|;
 cat <<EOF\n\$(gh pr merge 10)\nEOF
-cat <<EOF\n$((cd /a && gh pr merge 3) | tail -1)\nEOF	gh|/a|3|;
+cat <<EOF\n$((cd /a && gh pr merge 3) | tail -1)\nEOF	gh|?|3|;
 sudo --user me gh pr merge 6	gh||6|;
 sudo -iu me gh pr merge 6	gh||6|;
 sudo -uroot gh pr merge 6	gh||6|;
@@ -108,16 +108,26 @@ cd /a && echo $(( $(gh pr merge 4) )) && cd sub	gh|?|4|;
 echo $(( $(gh pr merge 4) )); cd /b	gh|?|4|;
 echo $(( $(gh pr merge 4) )); export GH_REPO=o/x	gh||4|?;
 env -C /b -C sub gh pr merge 1	gh|?|1|;
-cd /a; x=$(cd /b); gh pr merge 1	gh|/a|1|;
-x=$(GH_REPO=o/y; gh pr merge 1); gh pr merge 2	gh||1|o/y;gh||2|;
-x=$(export GH_REPO=o/y; gh pr merge 1)	gh||1|o/y;
-export GH_REPO=o/z; x=$(gh pr merge 1)	gh||1|o/z;
-(cd /b); gh pr merge 1	gh||1|;
-(cd /b && gh pr merge 2)	gh|/b|2|;
-cd /b | gh pr merge 1	gh||1|;
+cd /a; x=$(cd /b); gh pr merge 1	gh|?|1|;
+x=$(GH_REPO=o/y; gh pr merge 1); gh pr merge 2	gh||1|?;gh||2|?;
+x=$(export GH_REPO=o/y; gh pr merge 1)	gh||1|?;
+export GH_REPO=o/z; x=$(gh pr merge 1)	gh||1|?;
+(cd /b); gh pr merge 1	gh|?|1|;
+(cd /b && gh pr merge 2)	gh|?|2|;
+cd /b | gh pr merge 1	gh|?|1|;
 pushd /b; popd; gh pr merge 1	gh|?|1|;
-cd /a && gh pr merge 2 | tail -1	gh|/a|2|;
+cd /a && gh pr merge 2 | tail -1	gh|?|2|;
 cd /a; (cd b; (cd c; gh pr merge 3))	gh|?|3|;
+(cd /b; x=$(gh pr merge 1))	gh|?|1|;
+cd "$(git rev-parse --show-toplevel | head -1)" && gh pr merge 1	gh|?|1|;
+(cd /b | gh pr merge 1)	gh|?|1|;
+x |& cd /b; gh pr merge 1	gh|?|1|;
+{ cd /b; } | gh pr merge 1	gh|?|1|;
+(case $x in a) cd /b;; esac); gh pr merge 1	gh|?|1|;
+if [ -d /b ]; then cd /b; fi; gh pr merge 1	gh|?|1|;
+x=$(date); cd /a && gh pr merge 1	gh|?|1|;
+out=$(gh pr merge 12 --squash); echo "$out"	gh||12|;
+cd /a && gh pr merge 3 --squash	gh|/a|3|;
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
