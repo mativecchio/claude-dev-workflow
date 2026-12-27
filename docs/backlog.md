@@ -50,9 +50,11 @@ stops the command); in `dontAsk` no dialog appears and the command runs, so ther
 and the user's yes is given in the chat and recorded with `wf-review.sh accept-merge`. Every mode
 passes `permission_mode` and `tool_use_id`. Known limits of the merge check: a merge from the web
 UI, `gh api …/merge`, a local `git merge` into the base plus push, a merge inside `bash -c "…"` or
-`eval`, a merge run through `xargs` or `find -exec`, `gh pr merge --auto` (asked when it is enabled,
+`eval`, ANSI-C quoting (`$'…'`) holding an escaped quote, a merge run through `xargs` or `find -exec`, `gh pr merge --auto` (asked when it is enabled,
 not when it lands), and a merge by branch name or of the current branch, which reads the local tip,
-so commits pushed from another clone are not seen.
+so commits pushed from another clone are not seen. A command that changes directory or sets
+`GH_REPO` and also has a substitution, subshell, pipe, heredoc, background `&` or compound command
+asks: where its merge runs is not read.
 Verified on 2026-12-26 with the hook installed, in auto mode: `gh pr merge` of a PR that does not
 exist opened the dialog with the hook's reason and recorded `merge_ask`; after the yes, gh failed
 and no `merge_accepted` was recorded (PostToolUse runs only on success). Then a throwaway draft PR
