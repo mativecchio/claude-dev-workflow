@@ -221,11 +221,23 @@ has "a double slash is not a folder"            "ask" "$(edit m2 "$Q" "$TR//proj
 eq  "nor does it hide the ticket's"             "" "$(edit m2 "$Q" "$TR//MA-50//plan.md")"
 cp "$TR/config.json" "$SB/config.keep"; jq '.specs_root = "missing"' "$SB/config.keep" > "$TR/config.json"
 has "with no tickets folder to be found it is judged by its checkout" "ask" "$(edit m2 "$SB/app" "$TR/MA-50/plan.md")"
-mv "$SB/config.keep" "$TR/config.json"
+# specs_root may be the top of a repo, where most folders are no ticket's.
+jq '.specs_root = "."' "$SB/config.keep" > "$TR/config.json"; mkdir -p "$SB/app/001-fe" "$SB/app/docs"; echo '{}' > "$SB/app/001-fe/state.json"
+has "a folder beside the tickets' is not a ticket's" "ask" "$(edit m2 "$Q" "$SB/app/docs/x.md")"
+has "nor one that only mentions a ticket"       "ask" "$(edit m2 "$Q" "$SB/app/MA-50-draft/x.md")"
+eq  "one named after a ticket is, before it exists" "" "$(edit m2 "$Q" "$SB/app/ma-51/plan.md")"
+eq  "and so is a QUICK one"                     "" "$(edit m2 "$Q" "$SB/app/QUICK-20261207-other/plan.md")"
+eq  "and any with a state.json"                 "" "$(edit m2 "$Q" "$SB/app/001-fe/plan.md")"
+rm -r "$SB/app/001-fe" "$SB/app/docs"; mv "$SB/config.keep" "$TR/config.json"
 bashc m4 "$SB/app" "git checkout --no-track -b MA-60-y develop" >/dev/null
 eq  "a new branch created there ties to that branch's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/session-tickets/m4.json")"
 WF_SESSION_ID=m4 bash "$S" bind QUICK-20261207-copy-fix >/dev/null
 eq  "and bind replaces it" "" "$(edit m4 "$Q" "$Q/a.ts")"
+# The next ticket in a free checkout: the switch leaves the old ticket's branch.
+WF_SESSION_ID=m5 bash "$S" bind MA-12 >/dev/null
+eq  "switching before bind is silent"           "" "$(bashc m5 "$SB/app" "git checkout --no-track -b MA-60-y develop")"
+WF_SESSION_ID=m5 bash "$S" bind MA-60 >/dev/null
+has "binding first would ask about the switch"  "ask" "$(bashc m5 "$SB/app" "git checkout --no-track -b MA-60-y develop")"
 git -C "$SB/app" checkout -q develop; rm -rf "$TR/MA-50"
 
 echo "═══ session title ═══"

@@ -59,10 +59,10 @@ not start until the spec passed a double review, configurable in config.json.
 **Depends on:** — · **Needs you:** —
 **Ticket:** QUICK-20261217-worktree-exits · **Area:** worktrees · **Opened:** 2026-12-14
 
-Today `/wf`, `/wf-quick` and `/wf-refine` only say "open a session in <path>". Offer two exits:
-continue here, only when the session has no other ticket in progress (it moves to the worktree and
-the guard binds it to the new ticket), or open a new session there, the default when this session
-already works on another ticket. Prose in the three commands plus a guard test.
+When a ticket's code is in a worktree, the commands offer two exits: continue here, moving with `/cd <path>`, which
+the user types, or open a session there. A session tied to another ticket is not moved. The rule is in
+`guides/ticket-resolution.md` (PR #33). Left: try both exits for real once the PR is merged and installed with
+`/wf-update`, with the list in the ticket's `plan.md`; it is done when that passes.
 
 The status line for a session that works a ticket from another folder is WF-44.
 
@@ -84,7 +84,8 @@ Extended on 2026-12-23 from the QUICK-20261223-update-command session; to be don
 
 - Starting another ticket in the same session moves the label and the tab to it. That session, tied to
   QUICK-20261222-TITLE-AFTER-CLEAR, started its ticket through `wf-session.sh allow`, and both kept the first
-  ticket until `wf-session.sh bind` was run by hand. WF-7 covers only the move with `/cd`.
+  ticket until `wf-session.sh bind` was run by hand. WF-7 makes the commands run `bind`, on
+  a move and when the work stays in the checkout; left is a session that starts a ticket without them.
 - With no ticket (`main`, `master`, `develop`), show only the repo and the branch, without the grey "no ticket".
   A session tied to a ticket keeps its label there.
 

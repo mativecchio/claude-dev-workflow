@@ -80,14 +80,16 @@ ticket**: what `wf-session.sh whoami` says (ignore case) at the very start of th
 tie the session to that one. A command it routes to in the same run keeps that answer; one typed later
 reads it again. A `bind` made since, with the user's yes or for an untied session, replaces it. If the
 reading failed, take it as another ticket; if it was lost (a compaction), ask the user which ticket this
-session works on.
+session works on. A ticket on its `also:` line is one the user already allowed here: it is never asked
+about again, only bound.
 
 In this order:
 
 1. **Its code is elsewhere.** `wf-lib.sh worktree <ticket>` prints a checkout other than this one →
    relay every ⚠ line it prints, then *Continue here or open another session* with that path.
 2. **It is here.** The current branch is the ticket's → work here, with the session tied to it:
-   - the session's ticket is none → `wf-session.sh bind <ticket>`; this one → nothing to do;
+   - the session's ticket is none, or this one is only on its `also:` line → `wf-session.sh bind
+     <ticket>`; this one → nothing to do;
    - it is another → don't go on yet, or the guard would ask at every edit. Say "This session is tied
      to <other>. Does it work on <ticket> from now on?" Yes → `bind`. No → the exits of *another
      ticket* in *Continue here or open another session*, and stop.
@@ -98,10 +100,11 @@ In this order:
      the user declines a new worktree, <ticket> starts from the main checkout, not here. If it is this
      ticket's own worktree on another branch, don't create a second one: say which branch it is on
      and ask.
-   - **exit 1** (`free`) → work here, after the user agrees. When the session's ticket is another, ask
-     2's question first. Once on the ticket's branch, always run `wf-session.sh bind <ticket>`: the
-     switch is itself a change, and may have tied the session to the ticket of the branch it left. To
-     get there:
+   - **exit 1** (`free`) → work here, after the user agrees, always in this order: the answer, the
+     switch, `bind`. When the session's ticket is another, ask 2's question, but don't `bind` on the
+     yes: the checkout is still on the branch it leaves, and the guard would ask about the switch.
+     Once on the ticket's branch, always run `wf-session.sh bind <ticket>`: the switch may have tied
+     an untied session to the ticket of the branch it left. To get there:
      - the ticket records a branch → `git fetch <remote> <branch>` (a failure is fine: it may
        exist only here), then `git checkout <branch>`; if it has an upstream and is behind it
        (`git rev-list --count <branch>..<branch>@{upstream}`), say so. No `set-state`: it is
@@ -150,7 +153,7 @@ can type.
    | The session's ticket | Offer |
    |---|---|
    | none | Ask: **1. continue here (recommended)**, 2. open another session in `<path>` |
-   | this ticket | Continue here, without asking which exit: go to 4 |
+   | this ticket, or this one on its `also:` line | Continue here, without asking which exit: go to 4 |
    | another ticket, even a closed one | Don't move. Say "This session works on <other>: open a session in `<path>` and type `<command>`, or type `/clear` here and then `<command>`", and stop |
 
 4. **Move**:

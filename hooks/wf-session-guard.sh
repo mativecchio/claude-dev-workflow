@@ -88,17 +88,21 @@ if [ "$EVENT" = "UserPromptSubmit" ]; then
 fi
 
 # Whether a file is inside some ticket's folder. The files directly under the
-# tickets root (project.json, the improvement log) are shared, not a ticket's.
+# tickets root (project.json, the improvement log) are shared, not a ticket's, and
+# so is any other folder there: specs_root may be the top of a repo. A ticket's
+# folder has its state.json, or is named after a ticket when it is just created.
 in_ticket_folder() {  # in_ticket_folder <absolute path>
-  local root dir rest
+  local root dir rest name
   [ -L "$1" ] && return 1   # it writes wherever the link points
   root="$(ws_tickets_root "$CWD")" && root="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
   dir="$(ws_existing_dir "$1")"
   rest="${1#"$dir"}"   # what does not exist yet: links and .. cannot be resolved there
   case "$rest/" in */../*) return 1 ;; esac
   dir="$(cd "$dir" 2>/dev/null && pwd -P)" || return 1
-  case "$(printf '%s' "$dir$rest" | tr -s /)" in "$root"/*/*) return 0 ;; esac
-  return 1
+  name="$(printf '%s' "$dir$rest" | tr -s /)"
+  case "$name" in "$root"/*/*) name="${name#"$root"/}"; name="${name%%/*}" ;; *) return 1 ;; esac
+  [ -f "$root/$name/state.json" ] && return 0
+  [ "$(ws_quick_key "$name" || ws_key "$name" "$(ws_pattern "$CWD")")" = "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" ]
 }
 
 TOOL="$(jget '.tool_name')"

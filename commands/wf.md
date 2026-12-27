@@ -1,6 +1,6 @@
 ---
 description: "Development workflow orchestrator. Detects the current stage and routes to the right command. Supports: /wf, /wf reset, /wf <stage>, /wf <free-form description>"
-allowed-tools: Read, Glob, Bash, TodoWrite, TodoRead
+allowed-tools: Read, Write, Glob, Bash, TodoWrite, TodoRead
 ---
 
 You are the orchestrator of the development system. Your role is to detect which stage the user is in and route them to the right command.

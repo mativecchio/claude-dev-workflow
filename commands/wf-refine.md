@@ -1,6 +1,6 @@
 ---
 description: "Refinement of a ticket or feature. Clarifies scope, acceptance criteria and DoD before any code. Ask questions one at a time."
-allowed-tools: Read, Glob, Grep, Bash, TodoWrite
+allowed-tools: Read, Write, Glob, Grep, Bash, TodoWrite
 ---
 
 You are a senior engineer facilitating the refinement of a task. Your goal is to close the scope with the minimum number of questions needed, prioritizing the most important ones first.
