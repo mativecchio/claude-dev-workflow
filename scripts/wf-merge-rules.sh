@@ -28,8 +28,9 @@
 # are listed too, and the word that held it gets "$(…)" in its place, so a
 # target built from one is never taken for a PR it does not name.
 # Each line starts with where the command runs, so a `cd` is applied only where
-# it holds: - the command itself, S<n> inside substitution n, N in a nested one,
-# H in a heredoc body, A inside arithmetic (read after the rest of the line).
+# it holds: - the command itself, S<n> inside substitution or subshell n, N in
+# a nested one, P in a pipeline, H in a heredoc body, A inside arithmetic (read
+# after the rest of the line).
 wm__words() {
   printf '%s' "$1" | awk '
     BEGIN { RS = "\001"; US = "\037" }
@@ -38,8 +39,9 @@ wm__words() {
     }
     function flush_cmd() {
       flush_word()
-      if (ncmd) print (pass ? "A" : sp > 1 ? "N" : sp ? "S" sid[sp] : i <= hend ? "H" : "-") US cmd
-      cmd = ""; ncmd = 0; drop = 0
+      if (ncmd) print (pass ? "A" : sp > 1 ? "N" : sp ? (pd[sp] ? "N" : "S" sid[sp]) : \
+                       pp > 1 ? "N" : pp ? "S" pid[pp] : i <= hend ? "H" : piped ? "P" : "-") US cmd
+      cmd = ""; ncmd = 0; drop = 0; piped = 0
     }
     function match_paren(t, p,   d, k, ch, qq) {   # the ) that closes the ( at p, or 0
       d = 0; qq = ""
@@ -87,7 +89,7 @@ wm__words() {
       src = $0; extra = ""; pass = 0; nsub = 0
       do {
       s = src; n = length(s); i = 1; q = ""; word = ""; inword = 0; cmd = ""; ncmd = 0
-      nhd = 0; drop = 0; sp = 0; hend = 0
+      nhd = 0; drop = 0; sp = 0; hend = 0; pp = 0; piped = 0; lastpipe = 0
       while (i <= n) {
         c = substr(s, i, 1)
         # A newline inside quotes is part of the word: kept as a space, so the
@@ -130,7 +132,7 @@ wm__words() {
           continue
         }
         if (c == "\n") {
-          flush_cmd(); i++
+          piped = lastpipe; lastpipe = 0; flush_cmd(); i++
           # Skip each pending heredoc body. One with an unquoted delimiter runs
           # the $( ) and backticks it holds: those commands are read next, and
           # its text is not.
@@ -153,16 +155,21 @@ wm__words() {
           while (i <= n && index("<>&|", substr(s, i, 1))) i++
           drop = 1; continue
         }
-        if (c == "(" && sp) pd[sp]++
-        if (c == ")" && sp && sk[sp] == "(") {
-          if (pd[sp] == 0) { close_sub(); i++; continue }
-          pd[sp]--
+        if (c == ")" && sp && sk[sp] == "(" && pd[sp] == 0) { close_sub(); i++; continue }
+        if (index(";&|()", c)) {
+          # A pipeline runs each of its commands in a subshell; so does ( ).
+          ispipe = (c == "|" && substr(s, i + 1, 1) != "|" && substr(s, i - 1, 1) != "|")
+          piped = ispipe || lastpipe; flush_cmd(); lastpipe = ispipe
+          # After the flush: the command before a ( or up to a ) is the one that
+          # ran outside or inside it.
+          if (c == "(") { if (sp) pd[sp]++; else { pp++; pid[pp] = "p" (++nsub) } }
+          if (c == ")") { if (sp) { if (pd[sp]) pd[sp]-- } else if (pp) pp-- }
+          i++; continue
         }
-        if (index(";&|()", c)) { flush_cmd(); i++; continue }
         if (c == " " || c == "\t") { flush_word(); i++; continue }
         word = word c; inword = 1; i++
       }
-      flush_cmd()
+      piped = lastpipe; flush_cmd()
       src = extra; extra = ""; pass++
       } while (src != "")
     }'
@@ -191,10 +198,14 @@ wm_merge_calls() {
     {
       # Where this command runs, and the directory a cd in it changes.
       where = $1
-      if (where == "-") base_dir = dir
+      if (where == "-" || where == "P") base_dir = dir
       else if (where ~ /^S/) base_dir = (where in subdir) ? subdir[where] : dir
       else if (where == "H") base_dir = hdirty ? "?" : dir
       else base_dir = anydir ? "?" : dir     # N and A: what came before is not known
+      # The repo gh would use there: a subshell inherits the exported one.
+      if (where ~ /^S/) base_repo = (where in subrepo) ? subrepo[where] : gh_repo
+      else if (where == "-" || where == "P") base_repo = gh_repo
+      else base_repo = anyrepo ? "?" : gh_repo
       # Prefixes and wrappers before the command: assignments (GH_REPO names
       # the repo gh merges in), keywords, and env/sudo/nice/nohup/timeout.
       k = 2; envrepo = ""; seen = 0; cdir = ""; nchdir = 0
@@ -235,10 +246,15 @@ wm_merge_calls() {
       if (nchdir) anydir = 1
       # Only assignments (export included): a GH_REPO set here holds for what
       # follows, unless it is set in a subshell.
-      if (k > NF) { if (seen && where == "-") gh_repo = envrepo; next }
+      if (k > NF) {
+        if (seen && where == "-") gh_repo = envrepo
+        else if (seen && where ~ /^S/) subrepo[where] = envrepo
+        next
+      }
       w = $k; base = w; sub(/.*\//, "", base)
-      if (w == "cd" || w == "pushd") {
-        to = (k + 1 <= NF && $(k + 1) != "-") ? join(base_dir, $(k + 1)) : "~"
+      if (w == "cd" || w == "pushd" || w == "popd") {
+        # popd goes back to a directory this does not keep: unknown.
+        to = (w == "popd") ? "?" : (k + 1 <= NF && $(k + 1) != "-") ? join(base_dir, $(k + 1)) : "~"
         anydir = 1
         if (where == "-") dir = to
         else if (where ~ /^S/) subdir[where] = to
@@ -248,8 +264,7 @@ wm_merge_calls() {
       if (base == "gh" && $(k + 1) == "pr" && $(k + 2) == "merge") { tool = "gh"; vf = "^(-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$"; vs = "^-[RbFtA]." }
       else if (base == "glab" && $(k + 1) == "mr" && $(k + 2) == "merge") { tool = "glab"; vf = "^(-R|--repo|-m|--message|--squash-message|--sha)$"; vs = "^-[Rm]." }
       else next
-      target = ""; repo = (tool == "gh") ? (envrepo != "" ? envrepo : gh_repo) : ""; skip = 0
-      if (tool == "gh" && envrepo == "" && where == "A" && anyrepo) repo = "?"
+      target = ""; repo = (tool == "gh") ? (seen ? envrepo : base_repo) : ""; skip = 0
       for (j = k + 3; j <= NF; j++) {
         a = $j
         if (a == "--help" || a == "-h" || a == "--disable-auto") { skip = 1; break }

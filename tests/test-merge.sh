@@ -71,7 +71,7 @@ export GH_REPO=o/x; gh pr merge 5	gh||5|o/x;
 sudo -u me gh pr merge 6	gh||6|;
 timeout 60 gh pr merge 7	gh||7|;
 nice -n 5 gh pr merge 8	gh||8|;
-x=$((cd /a && gh pr merge 3) | tail -1)	gh|/a|3|;
+x=$((cd /a && gh pr merge 3) | tail -1)	gh|?|3|;
 echo $(( (1+2) * 3 ))\ngh pr merge 11	gh||11|;
 cat <<EOF > f\na \"b\nEOF\ngh pr merge 2	gh||2|;
 cat <<EOF\nuse `x\nEOF\ngh pr merge 2	gh||2|;
@@ -80,7 +80,7 @@ sudo -n gh pr merge 6	gh||6|;
 export GH_REPO=o/x FOO=1; gh pr merge 5	gh||5|o/x;
 gh 'pr' merge 5	gh||5|;
 cat <<EOF\n\$(gh pr merge 10)\nEOF
-cat <<EOF\n$((cd /a && gh pr merge 3) | tail -1)\nEOF	gh|?|3|;
+cat <<EOF\n$((cd /a && gh pr merge 3) | tail -1)\nEOF	gh|/a|3|;
 sudo --user me gh pr merge 6	gh||6|;
 sudo -iu me gh pr merge 6	gh||6|;
 sudo -uroot gh pr merge 6	gh||6|;
@@ -109,7 +109,15 @@ echo $(( $(gh pr merge 4) )); cd /b	gh|?|4|;
 echo $(( $(gh pr merge 4) )); export GH_REPO=o/x	gh||4|?;
 env -C /b -C sub gh pr merge 1	gh|?|1|;
 cd /a; x=$(cd /b); gh pr merge 1	gh|/a|1|;
-x=$(GH_REPO=o/y; gh pr merge 1); gh pr merge 2	gh||1|;gh||2|;
+x=$(GH_REPO=o/y; gh pr merge 1); gh pr merge 2	gh||1|o/y;gh||2|;
+x=$(export GH_REPO=o/y; gh pr merge 1)	gh||1|o/y;
+export GH_REPO=o/z; x=$(gh pr merge 1)	gh||1|o/z;
+(cd /b); gh pr merge 1	gh||1|;
+(cd /b && gh pr merge 2)	gh|/b|2|;
+cd /b | gh pr merge 1	gh||1|;
+pushd /b; popd; gh pr merge 1	gh|?|1|;
+cd /a && gh pr merge 2 | tail -1	gh|/a|2|;
+cd /a; (cd b; (cd c; gh pr merge 3))	gh|?|3|;
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
