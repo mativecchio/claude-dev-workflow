@@ -73,7 +73,7 @@ line pointing here.
 **Which copy is read.** The main checkout's, by default. A linked worktree whose
 `project.json` differs from the main checkout's, or the main checkout on a branch other than
 its base whose file differs from the base's committed copy, is told in every stage, with the
-command to choose it: `wf-lib.sh set-state project_config '"branch"'` writes the choice into
+command to choose it: `WF_TICKET=<ticket> wf-lib.sh set-state project_config '"branch"'` writes the choice into
 that ticket's `state.json`, so another ticket in the same repo still reads the main copy. The
 user decides; the session asks. The ticket itself is always found with the main copy, so a
 branch copy that changes `ticket_pattern` applies after the choice, not to finding the ticket.

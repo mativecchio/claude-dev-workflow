@@ -1153,8 +1153,8 @@ wf_project_check() {
       if [ "$_WF_CFG_DSTATE" = none ]; then shown="$base_copy, which has none"
       else shown="$base_copy ($(_wf_project_label "$_WF_CFG_DEFAULT"))"; fi
       if [ -n "$_WF_CFG_TICKET" ]; then
-        printf '\xe2\x9a\xa0 this checkout'\''s project.json (%s) differs from %s; %s uses the latter.\n   Ask the user which one this ticket should use; for this checkout'\''s: wf-lib.sh set-state project_config '\''"branch"'\''\n' \
-          "$_WF_CFG_OTHER" "$shown" "$_WF_CFG_TICKET" >&2
+        printf '\xe2\x9a\xa0 this checkout'\''s project.json (%s) differs from %s; %s uses the latter.\n   Ask the user which one this ticket should use; for this checkout'\''s: WF_TICKET=%s wf-lib.sh set-state project_config '\''"branch"'\''\n' \
+          "$_WF_CFG_OTHER" "$shown" "$_WF_CFG_TICKET" "$_WF_CFG_TICKET" >&2
       else
         printf '\xe2\x9a\xa0 this checkout'\''s project.json (%s) differs from %s; the default is used.\n   Resolve the ticket (wf-lib.sh context <ticket>) to choose.\n' \
           "$_WF_CFG_OTHER" "$shown" >&2
@@ -1787,6 +1787,30 @@ wf_state() {
   jq -r "${1:-.} // empty" "$d/state.json" 2>/dev/null
 }
 
+# Refuses a write whose ticket comes only from the activeTicket pointer when it
+# may be another session's: this worktree is filed under another name
+# (.worktrees/<ticket>/<repo>), the ticket records a branch (not this one, or it
+# would have been found by it), or the write is the branch itself, which would
+# make the pointer's guess a recorded fact. A worktree filed under the pointer's
+# own ticket confirms it.
+wf_pointer_write_check() {  # <key> <json value>
+  local r t dir name rec why
+  r="$(wf_ticket_resolve)" || return 0     # no ticket: wf_dir fails on its own
+  [ "${r##* }" = pointer ] || return 0
+  t="${r%% *}"
+  dir="$(dirname "$(wf_repo_root)")"; name="$(basename "$dir")"
+  rec="$(jq -r '.branch // empty' "$(wf_tickets_root)/$t/state.json" 2>/dev/null)"
+  if [ "$(basename "$(dirname "$dir")")" = ".worktrees" ]; then
+    [ "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" = "$(printf '%s' "$t" | tr '[:lower:]' '[:upper:]')" ] && return 0
+    why="this worktree is filed under $name"
+  elif [ -n "$rec" ]; then why="it records branch '$rec', not this checkout's"
+  elif [ "$1" = branch ]; then why="that does not say whose branch this is"
+  else return 0; fi
+  printf "wf-lib: nothing written: %s is only the activeTicket pointer, and %s.\n   Name the ticket: WF_TICKET=<ticket> wf-lib.sh set-state %s '%s'\n" \
+    "$t" "$why" "$1" "$2" >&2
+  return 1
+}
+
 # Writes a key, preserving the rest of the file.
 # Usage: wf_set_state approved true   |   wf_set_state branch '"MA-123-fix"'
 wf_set_state() {
@@ -1798,6 +1822,7 @@ wf_set_state() {
     bare="${val%\"}"; bare="${bare#\"}"
     wf_is_stage "$bare" || { wf_reject_stage "$bare"; return 1; }
   fi
+  wf_pointer_write_check "$key" "$val" || return 1
   d="$(wf_dir)" || return 1
   f="$d/state.json"
   [ -f "$f" ] || echo '{}' > "$f"
@@ -2150,8 +2175,8 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
           "$t" "'$tb'" "'$cur'" "${wt:+ Its worktree is $wt — run the workflow from there.}" >&2
       fi
       wf_ticket_repo_check || true
-      wf_is_stage "$st" || printf '\xe2\x9a\xa0 stage %s is not a pipeline stage, so no model can be resolved for it and any Agent would inherit the session model. Fix it with: wf-lib.sh set-state stage %s\n' \
-        "'$st'" "'<one of: $WF_STAGES>'" >&2
+      wf_is_stage "$st" || printf '\xe2\x9a\xa0 stage %s is not a pipeline stage, so no model can be resolved for it and any Agent would inherit the session model. Fix it with: WF_TICKET=%s wf-lib.sh set-state stage %s\n' \
+        "'$st'" "$t" "'<one of: $WF_STAGES>'" >&2
       # A broken related_projects path has to surface at startup, not three
       # stages later when a cross-repo claim is already in a document.
       wf_related_projects_check || true

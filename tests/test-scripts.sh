@@ -737,6 +737,40 @@ eq  "a branch without a key falls back to the pointer" "MA-800" "$(bash "$S/wf-l
 eq  "flagged as the pointer" "pointer" "$(bash "$S/wf-lib.sh" ticket-source)"
 has "context warns when the ticket is only the pointer" "comes from the activeTicket pointer" "$(bash "$S/wf-lib.sh" context 2>&1)"
 
+# set-state through the pointer: never into a ticket whose work is elsewhere.
+MA8=.claude/workflow/MA-800/state.json
+bash "$S/wf-lib.sh" set-state notes '"n"'
+eq  "set-state writes through the pointer when the ticket records no branch" "n" "$(jq -r .notes $MA8)"
+bash "$S/wf-lib.sh" set-state branch '"release/1.3.1"' >/dev/null 2>&1
+eq  "but never records a branch through it" "1 null" "$? $(jq -r .branch $MA8)"
+echo '{"branch":"feat/other-session"}' > $MA8
+OUT="$(bash "$S/wf-lib.sh" set-state branch '"release/1.3.1"' 2>&1)"; RC=$?
+eq  "set-state refuses a pointer ticket that records another branch" "1 feat/other-session" "$RC $(jq -r .branch $MA8)"
+has "and shows how to name the ticket" "WF_TICKET=<ticket> wf-lib.sh set-state branch '\"release/1.3.1\"'" "$OUT"
+git checkout -q --detach
+bash "$S/wf-lib.sh" set-state notes '"d"' >/dev/null 2>&1
+eq  "and on a detached HEAD" "1 null" "$? $(jq -r .notes $MA8)"
+git checkout -q release/1.3.1
+WF_TICKET=MA-800 bash "$S/wf-lib.sh" set-state notes '"named"'
+eq  "naming the ticket writes" "named" "$(jq -r .notes $MA8)"
+mkdir -p .claude/workflow/MA-801; echo '{"branch":"feat/elsewhere"}' > .claude/workflow/MA-801/state.json
+git checkout -q fix/MA-801; bash "$S/wf-lib.sh" set-state notes '"key"'
+eq  "a branch that names its ticket writes, whatever it records" "key" "$(jq -r .notes .claude/workflow/MA-801/state.json)"
+git checkout -q release/1.3.1; rm -r .claude/workflow/MA-801
+
+# The worktree's folder confirms the pointer or stops the write.
+git worktree add -q -b fix/filed "$TRP/.worktrees/ma-800/repo"
+(cd "$TRP/.worktrees/ma-800/repo" && bash "$S/wf-lib.sh" set-state notes '"own"')
+eq  "a worktree filed under the pointer's ticket writes, with another branch recorded" "own" "$(jq -r .notes $MA8)"
+git worktree remove --force "$TRP/.worktrees/ma-800/repo"
+echo '{}' > $MA8; git worktree add -q "$TRP/.worktrees/MA-77/repo" fix/filed
+OUT="$(cd "$TRP/.worktrees/MA-77/repo" && bash "$S/wf-lib.sh" set-state notes '"x"' 2>&1)"
+eq  "one filed under another ticket writes nothing" "1 {}" "$? $(cat $MA8)"
+has "and says why" "filed under MA-77" "$OUT"
+git worktree remove --force "$TRP/.worktrees/MA-77/repo"; git branch -qD fix/filed; rm -r "$TRP/.worktrees" .claude/workflow/MA-800
+eq  "no command or guide records a branch or an approval without naming the ticket" "" \
+    "$(grep -rnE 'wf-lib\.sh set-state (branch|approved)' "$REPO/commands" "$REPO/guides" | grep -v 'WF_TICKET=')"
+
 mkdir -p .claude/workflow/QUICK-20261123-copy
 echo '{"branch":"release/1.3.1"}' > .claude/workflow/QUICK-20261123-copy/state.json
 eq  "a ticket that records the branch wins" "QUICK-20261123-copy" "$(bash "$S/wf-lib.sh" ticket)"

@@ -21,8 +21,10 @@ No source → `context` fails and asks for the ticket. Never guess one.
 
 Until a new ticket has its branch, pass it explicitly: `wf-lib.sh context <ticket>`, and prefix
 the later `wf-lib.sh` calls with `WF_TICKET=<ticket>`. Once the branch exists, record it with
-`wf-lib.sh set-state branch '"<branch>"'`; from then on any checkout of that branch resolves the
-ticket on its own.
+`WF_TICKET=<ticket> wf-lib.sh set-state branch '"<branch>"'`; from then on any checkout of that branch
+resolves the ticket on its own. `set-state` refuses to write through the `pointer` when that ticket
+records another branch or the worktree is filed under another one, and never records a branch through
+it, unless the worktree is filed under that same ticket.
 
 ## Where the work happens
 
@@ -88,7 +90,8 @@ ticket on its own.
        one), or stop? Say whether the fetch failed: a deleted branch and an unreachable remote
        look alike. Any other failure → stop. Never replace a recorded branch on your own.
      - otherwise → create one with the name from `wf-lib.sh branch-name` (each command says from
-       which base and with which type) and record it with `set-state branch`.
+       which base and with which type) and record it with
+       `WF_TICKET=<ticket> wf-lib.sh set-state branch`.
    - **exit 2** (it cannot tell) → say so, and ask: work here, or a worktree? Never take it as
      free: switching branch carries uncommitted work along without a word. "Here" goes on as
      `free`; "a worktree" as `busy` below.
