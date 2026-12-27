@@ -89,7 +89,7 @@ wm__words() {
       src = $0; extra = ""; st = 0
       do {
       s = src; n = length(s); i = 1; q = ""; word = ""; inword = 0; cmd = ""; ncmd = 0
-      nhd = 0; drop = 0; sp = 0
+      nhd = 0; drop = 0; sp = 0; escat = 0
       while (i <= n) {
         c = substr(s, i, 1)
         # A newline inside quotes is part of the word: kept as a space, so the
@@ -115,7 +115,7 @@ wm__words() {
         }
         if (c == "\\" && i < n) {
           if (substr(s, i + 1, 1) != "\n") { word = word substr(s, i + 1, 1); inword = 1 }
-          i += 2; continue
+          escat = i + 1; i += 2; continue
         }
         if (c == "\x27" || c == "\"") { q = c; inword = 1; i++; continue }
         if (c == "#" && !inword) { while (i <= n && substr(s, i, 1) != "\n") i++; continue }
@@ -159,8 +159,10 @@ wm__words() {
         if (index(";&|()", c)) {
           # A pipe or a subshell runs commands in a subshell of their own.
           # So does a command sent to the background (a single &, not &&, |& or &>).
-          if (c == "(" || c == ")" || (c == "|" && substr(s, i + 1, 1) != "|" && substr(s, i - 1, 1) != "|") ||
-              (c == "&" && !index("&>", substr(s, i + 1, 1)) && !index("&|", substr(s, i - 1, 1)))) st = 1
+          # An escaped character before it is a word, not the first half of || or &&.
+          prev = (i - 1 == escat) ? "" : substr(s, i - 1, 1)
+          if (c == "(" || c == ")" || (c == "|" && substr(s, i + 1, 1) != "|" && prev != "|") ||
+              (c == "&" && !index("&>", substr(s, i + 1, 1)) && (prev == "" || !index("&|", prev)))) st = 1
           flush_cmd()
           if (c == "(" && sp) pd[sp]++
           if (c == ")" && sp && pd[sp]) pd[sp]--

@@ -132,6 +132,9 @@ cd /other & gh pr merge 1	gh|?|1|;
 export GH_REPO=o/x & gh pr merge 1	gh||1|?;
 cd /a && gh pr merge 1 &>/dev/null	gh|/a|1|;
 cd /a && gh pr merge 1 2>&1	gh|/a|1|;
+cd /x \&& gh pr merge 1	gh|?|1|;
+cd /x\|& gh pr merge 1	gh|?|1|;
+cd /x \\\\&& gh pr merge 1	gh|/x|1|;
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
