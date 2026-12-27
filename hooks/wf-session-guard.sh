@@ -102,7 +102,7 @@ in_ticket_folder() {  # in_ticket_folder <absolute path>
   name="$(printf '%s' "$dir$rest" | tr -s /)"
   case "$name" in "$root"/*/*) name="${name#"$root"/}"; name="${name%%/*}" ;; *) return 1 ;; esac
   [ -f "$root/$name/state.json" ] && return 0
-  [ "$(ws_quick_key "$name" || ws_key "$name" "$(ws_pattern "$CWD")")" = "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" ]
+  [ "$(ws_quick_key "$name" || ws_slice_of "$CWD" "$name" || ws_key "$name" "$(ws_pattern "$CWD")")" = "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" ]
 }
 
 TOOL="$(jget '.tool_name')"

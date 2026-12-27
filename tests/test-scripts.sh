@@ -526,6 +526,8 @@ has "a lost reading is asked for"             "if it was lost (a compaction), as
 has "working here ties an untied session"     "is none, or this one is only on its .also:. line → .wf-session.sh bind <ticket>." "$WHERE"
 has "and asks one tied to another ticket"     "it is another → don't go on yet" "$WHERE"
 has "a free checkout asks, switches and then binds" "the answer, the switch, .bind.*ask 2's question, but don't .bind. on the yes" "$WHERE"
+has "and it binds when the branch is declined"  "When the user declines the branch and the work stays here all the same (4), run it then" "$WHERE"
+has "an allowed ticket is said, not asked"     "say that the session changes from <other> to it before the .bind." "$WHERE"
 has "a switch in a free checkout is followed by bind" "Once on the ticket's branch, always run .wf-session.sh bind <ticket>." "$WHERE"
 eq  "nowhere else says when to read it"       "1" "$(grep -c 'wf-session.sh whoami' "$GUIDE")"
 has "after /clear the command names the ticket" "After a ./clear. it is ./wf <ticket>." "$(sed -n '/^### Continue here/,/^## /p' "$GUIDE" | tr '\n' ' ')"

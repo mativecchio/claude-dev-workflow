@@ -227,6 +227,9 @@ has "a folder beside the tickets' is not a ticket's" "ask" "$(edit m2 "$Q" "$SB/
 has "nor one that only mentions a ticket"       "ask" "$(edit m2 "$Q" "$SB/app/MA-50-draft/x.md")"
 eq  "one named after a ticket is, before it exists" "" "$(edit m2 "$Q" "$SB/app/ma-51/plan.md")"
 eq  "and so is a QUICK one"                     "" "$(edit m2 "$Q" "$SB/app/QUICK-20261207-other/plan.md")"
+has "a number is not enough for a slice's"      "ask" "$(edit m2 "$Q" "$SB/app/002-fe/plan.md")"
+jq '.specs_root = "." | .workspace.key = "fe"' "$SB/config.keep" > "$TR/config.json"
+eq  "a slice's is, before its state.json"   "" "$(edit m2 "$SB/app" "$SB/app/002-fe/plan.md")"
 eq  "and any with a state.json"                 "" "$(edit m2 "$Q" "$SB/app/001-fe/plan.md")"
 rm -r "$SB/app/001-fe" "$SB/app/docs"; mv "$SB/config.keep" "$TR/config.json"
 bashc m4 "$SB/app" "git checkout --no-track -b MA-60-y develop" >/dev/null

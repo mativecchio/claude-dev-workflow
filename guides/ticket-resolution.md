@@ -80,8 +80,8 @@ ticket**: what `wf-session.sh whoami` says (ignore case) at the very start of th
 tie the session to that one. A command it routes to in the same run keeps that answer; one typed later
 reads it again. A `bind` made since, with the user's yes or for an untied session, replaces it. If the
 reading failed, take it as another ticket; if it was lost (a compaction), ask the user which ticket this
-session works on. A ticket on its `also:` line is one the user already allowed here: it is never asked
-about again, only bound.
+session works on. A ticket on its `also:` line is one the user already allowed here: don't ask
+again, but say that the session changes from <other> to it before the `bind`.
 
 In this order:
 
@@ -104,7 +104,8 @@ In this order:
      switch, `bind`. When the session's ticket is another, ask 2's question, but don't `bind` on the
      yes: the checkout is still on the branch it leaves, and the guard would ask about the switch.
      Once on the ticket's branch, always run `wf-session.sh bind <ticket>`: the switch may have tied
-     an untied session to the ticket of the branch it left. To get there:
+     an untied session to the ticket of the branch it left. When the user declines the branch and the
+     work stays here all the same (4), run it then. To get there:
      - the ticket records a branch → `git fetch <remote> <branch>` (a failure is fine: it may
        exist only here), then `git checkout <branch>`; if it has an upstream and is behind it
        (`git rev-list --count <branch>..<branch>@{upstream}`), say so. No `set-state`: it is
