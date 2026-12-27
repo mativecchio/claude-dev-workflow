@@ -158,7 +158,9 @@ wm__words() {
         if (c == ")" && sp && sk[sp] == "(" && pd[sp] == 0) { close_sub(); i++; continue }
         if (index(";&|()", c)) {
           # A pipe or a subshell runs commands in a subshell of their own.
-          if (c == "(" || c == ")" || (c == "|" && substr(s, i + 1, 1) != "|" && substr(s, i - 1, 1) != "|")) st = 1
+          # So does a command sent to the background (a single &, not &&, |& or &>).
+          if (c == "(" || c == ")" || (c == "|" && substr(s, i + 1, 1) != "|" && substr(s, i - 1, 1) != "|") ||
+              (c == "&" && !index("&>", substr(s, i + 1, 1)) && !index("&|", substr(s, i - 1, 1)))) st = 1
           flush_cmd()
           if (c == "(" && sp) pd[sp]++
           if (c == ")" && sp && pd[sp]) pd[sp]--

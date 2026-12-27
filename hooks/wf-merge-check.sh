@@ -132,14 +132,14 @@ while IFS=$'\037' read -r -u 3 tool dir target repo; do
   [ "$repo" = "?" ] && { unsure="which repository it merges in"; repo=""; }
   [ "$dir" = "?" ] && { unsure="in which directory it runs"; dir=""; }
   case "$dir" in "") dir="$CWD" ;; "~") dir="$HOME" ;; "~/"*) dir="$HOME/${dir#"~/"}" ;; /*) ;; *) dir="$CWD/$dir" ;; esac
-  noun="PR"; [ "$tool" = glab ] && noun="MR"
+  noun="PR"; sub="pr"; [ "$tool" = glab ] && { noun="MR"; sub="mr"; }
   kind="$(wm_target_kind "$target")"; urlrepo=""
   case "$kind" in url*) urlrepo="${kind#*$'\t'}"; kind=url ;; esac
   what="the $noun of the current branch"; [ -n "$target" ] && what="$noun $target"
   branch=""; tip=""; gaps=""
 
   if [ -n "$unsure" ]; then
-    gaps="it is not known $unsure: the command is too involved to tell what is merged"
+    gaps="it is not known $unsure: the command is too involved to tell what is merged. Run the merge as a command of its own (cd <checkout> && $tool $sub merge <number>, or with -R) to have it checked"
   elif ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
     gaps="it is not known what is merged: $dir is not a git checkout"
   elif [ -n "$repo$urlrepo" ] && ! same_repo "$dir" "${repo:-$urlrepo}"; then

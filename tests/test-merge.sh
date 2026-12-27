@@ -128,6 +128,10 @@ if [ -d /b ]; then cd /b; fi; gh pr merge 1	gh|?|1|;
 x=$(date); cd /a && gh pr merge 1	gh|?|1|;
 out=$(gh pr merge 12 --squash); echo "$out"	gh||12|;
 cd /a && gh pr merge 3 --squash	gh|/a|3|;
+cd /other & gh pr merge 1	gh|?|1|;
+export GH_REPO=o/x & gh pr merge 1	gh||1|?;
+cd /a && gh pr merge 1 &>/dev/null	gh|/a|1|;
+cd /a && gh pr merge 1 2>&1	gh|/a|1|;
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
@@ -330,6 +334,7 @@ has "a branch that names no ticket asks" "branch chore/no-key names no ticket" "
 has "a head not in this clone asks" "its head 1234567 is not in this clone" "$(why "$(GH_SHA=1234567890abcdef1234567890abcdef12345678 hk PreToolUse 'gh pr merge 5')")"
 has "a branch not in this clone asks" "it cannot be told what was reviewed" "$(why "$(hk PreToolUse 'gh pr merge feat/MA-9-gone')")"
 has "a merge whose directory cannot be told asks" "it is not known in which directory it runs" "$(why "$(hk PreToolUse 'env -C /x -C y gh pr merge 3')")"
+has "and says how to have it checked" "Run the merge as a command of its own (cd <checkout> && gh pr merge <number>, or with -R)" "$(why "$(hk PreToolUse 'env -C /x -C y gh pr merge 3')")"
 has "and one whose repository cannot be told" "it is not known which repository it merges in" "$(why "$(hk PreToolUse 'echo $(( $(gh pr merge 4) )); export GH_REPO=o/x')")"
 has "a target that is no PR asks" "is not a PR number, URL or branch" "$(why "$(hk PreToolUse 'gh pr merge $PR')")"
 
