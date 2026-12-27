@@ -8,6 +8,8 @@
 #                              tool: gh | glab; dir: the last `cd` before it
 #                              (empty: the hook's cwd); target: what was passed
 #                              (empty: the current branch); repo: -R/--repo.
+#                              dir or repo is "?" when the command is too
+#                              involved to tell them: the hook then asks.
 #   wm_target_kind <target>    current | number | branch | unknown, or
 #                              url \t <repo path of the URL>
 #   wm_gaps                    status lines of `wf-review.sh status` on stdin →
@@ -25,13 +27,20 @@
 # A command substitution, $( ) or backticks, quoted or not, runs: its commands
 # are listed too, and the word that held it gets "$(…)" in its place, so a
 # target built from one is never taken for a PR it does not name.
+# Each line starts with where the command runs, so a `cd` is applied only where
+# it holds: - the command itself, S<n> inside substitution n, N in a nested one,
+# H in a heredoc body, A inside arithmetic (read after the rest of the line).
 wm__words() {
   printf '%s' "$1" | awk '
     BEGIN { RS = "\001"; US = "\037" }
     function flush_word() {
       if (inword) { if (drop) drop = 0; else cmd = cmd (ncmd++ ? US : "") word; word = ""; inword = 0 }
     }
-    function flush_cmd()  { flush_word(); if (ncmd) print cmd; cmd = ""; ncmd = 0; drop = 0 }
+    function flush_cmd() {
+      flush_word()
+      if (ncmd) print (pass ? "A" : sp > 1 ? "N" : sp ? "S" sid[sp] : i <= hend ? "H" : "-") US cmd
+      cmd = ""; ncmd = 0; drop = 0
+    }
     function match_paren(t, p,   d, k, ch, qq) {   # the ) that closes the ( at p, or 0
       d = 0; qq = ""
       for (k = p; k <= length(t); k++) {
@@ -65,7 +74,7 @@ wm__words() {
       return out
     }
     function open_sub(kind) {   # save the command being read, start the substitution
-      sp++; sk[sp] = kind; sq[sp] = q; sc[sp] = cmd; sn[sp] = ncmd; sw[sp] = word
+      sp++; sid[sp] = ++nsub; sk[sp] = kind; sq[sp] = q; sc[sp] = cmd; sn[sp] = ncmd; sw[sp] = word
       si[sp] = inword; sd[sp] = drop; pd[sp] = 0
       q = ""; cmd = ""; ncmd = 0; word = ""; inword = 0; drop = 0
     }
@@ -75,10 +84,10 @@ wm__words() {
     }
     {
       # Commands found inside arithmetic are read in a pass of their own.
-      src = $0; extra = ""
+      src = $0; extra = ""; pass = 0; nsub = 0
       do {
       s = src; n = length(s); i = 1; q = ""; word = ""; inword = 0; cmd = ""; ncmd = 0
-      nhd = 0; drop = 0; sp = 0
+      nhd = 0; drop = 0; sp = 0; hend = 0
       while (i <= n) {
         c = substr(s, i, 1)
         # A newline inside quotes is part of the word: kept as a space, so the
@@ -135,7 +144,7 @@ wm__words() {
               if (!hq[h]) again = again line "\n"
             }
           }
-          if (again != "") { again = body_subs(again); s = again "\n" substr(s, i); n = length(s); i = 1 }
+          if (again != "") { again = body_subs(again); s = again "\n" substr(s, i); n = length(s); i = 1; hend = length(again) + 1 }
           nhd = 0; continue
         }
         if (c == "<" || c == ">") {
@@ -154,7 +163,7 @@ wm__words() {
         word = word c; inword = 1; i++
       }
       flush_cmd()
-      src = extra; extra = ""
+      src = extra; extra = ""; pass++
       } while (src != "")
     }'
 }
@@ -175,15 +184,22 @@ wm_merge_calls() {
     }
     function clean(v) { gsub(/[\t\n]/, " ", v); return v }
     function join(base, d) {
-      if (d == "" || d == "~" || d ~ /^~\// || d ~ /^\//) return d
+      if (d == "" || d == "?" || d == "~" || d ~ /^~\// || d ~ /^\//) return d
+      if (base == "?") return "?"
       return base == "" ? d : base "/" d
     }
     {
+      # Where this command runs, and the directory a cd in it changes.
+      where = $1
+      if (where == "-") base_dir = dir
+      else if (where ~ /^S/) base_dir = (where in subdir) ? subdir[where] : dir
+      else if (where == "H") base_dir = hdirty ? "?" : dir
+      else base_dir = anydir ? "?" : dir     # N and A: what came before is not known
       # Prefixes and wrappers before the command: assignments (GH_REPO names
       # the repo gh merges in), keywords, and env/sudo/nice/nohup/timeout.
-      k = 1; envrepo = ""; seen = 0; cdir = ""
+      k = 2; envrepo = ""; seen = 0; cdir = ""; nchdir = 0
       while (k <= NF) {
-        if ($k ~ /^GH_REPO=/) { envrepo = substr($k, 9); seen = 1; k++; continue }
+        if ($k ~ /^GH_REPO=/) { envrepo = substr($k, 9); seen = 1; anyrepo = 1; k++; continue }
         if ($k ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $k ~ /^(\{|\}|!|then|do|else|elif|if|while|until|export)$/) { k++; continue }
         if ($k in WSHORT) {
           # A wrapper: step over its options as getopt reads them, then go on
@@ -194,8 +210,8 @@ wm_merge_calls() {
           while (k <= NF && ($k ~ /^-./ || ($k == "-" && wr == "env")) && $k != "--") {
             o = $k; k++
             if (o ~ /^--/) {
-              if (o ~ /^--chdir=/ && dl != "") cdir = join(cdir, substr(o, 9))
-              else if (o !~ /=/ && index(WLONG[wr], " " substr(o, 3) " ")) { if (o == "--chdir" && dl != "") cdir = join(cdir, $k); k++ }
+              if (o ~ /^--chdir=/ && dl != "") { cdir = join(cdir, substr(o, 9)); nchdir++ }
+              else if (o !~ /=/ && index(WLONG[wr], " " substr(o, 3) " ")) { if (o == "--chdir" && dl != "") { cdir = join(cdir, $k); nchdir++ }; k++ }
               continue
             }
             for (c = 2; c <= length(o); c++) {
@@ -203,7 +219,7 @@ wm_merge_calls() {
               if (index(WSHORT[wr], l)) {
                 v = (c == length(o)) ? $k : substr(o, c + 1)
                 if (c == length(o)) k++
-                if (l == dl) cdir = join(cdir, v)
+                if (l == dl) { cdir = join(cdir, v); nchdir++ }
                 break
               }
             }
@@ -214,14 +230,26 @@ wm_merge_calls() {
         }
         break
       }
-      # Only assignments (export included): a GH_REPO set here holds for what follows.
-      if (k > NF) { if (seen) gh_repo = envrepo; next }
+      # More than one directory option: which one holds is not worth guessing.
+      if (nchdir > 1) cdir = "?"
+      if (nchdir) anydir = 1
+      # Only assignments (export included): a GH_REPO set here holds for what
+      # follows, unless it is set in a subshell.
+      if (k > NF) { if (seen && where == "-") gh_repo = envrepo; next }
       w = $k; base = w; sub(/.*\//, "", base)
-      if (w == "cd" || w == "pushd") { dir = (k + 1 <= NF && $(k + 1) != "-") ? join(dir, $(k + 1)) : "~"; next }
+      if (w == "cd" || w == "pushd") {
+        to = (k + 1 <= NF && $(k + 1) != "-") ? join(base_dir, $(k + 1)) : "~"
+        anydir = 1
+        if (where == "-") dir = to
+        else if (where ~ /^S/) subdir[where] = to
+        else if (where == "H") hdirty = 1
+        next
+      }
       if (base == "gh" && $(k + 1) == "pr" && $(k + 2) == "merge") { tool = "gh"; vf = "^(-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$"; vs = "^-[RbFtA]." }
       else if (base == "glab" && $(k + 1) == "mr" && $(k + 2) == "merge") { tool = "glab"; vf = "^(-R|--repo|-m|--message|--squash-message|--sha)$"; vs = "^-[Rm]." }
       else next
       target = ""; repo = (tool == "gh") ? (envrepo != "" ? envrepo : gh_repo) : ""; skip = 0
+      if (tool == "gh" && envrepo == "" && where == "A" && anyrepo) repo = "?"
       for (j = k + 3; j <= NF; j++) {
         a = $j
         if (a == "--help" || a == "-h" || a == "--disable-auto") { skip = 1; break }
@@ -232,7 +260,7 @@ wm_merge_calls() {
         if (a ~ /^-/) continue
         if (target == "") target = a
       }
-      if (!skip) printf "%s\t%s\t%s\t%s\n", tool, clean(cdir == "" ? dir : join(dir, cdir)), clean(target), clean(repo)
+      if (!skip) printf "%s\t%s\t%s\t%s\n", tool, clean(cdir == "" ? base_dir : join(base_dir, cdir)), clean(target), clean(repo)
     }'
 }
 

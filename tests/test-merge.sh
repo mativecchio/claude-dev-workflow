@@ -80,7 +80,7 @@ sudo -n gh pr merge 6	gh||6|;
 export GH_REPO=o/x FOO=1; gh pr merge 5	gh||5|o/x;
 gh 'pr' merge 5	gh||5|;
 cat <<EOF\n\$(gh pr merge 10)\nEOF
-cat <<EOF\n$((cd /a && gh pr merge 3) | tail -1)\nEOF	gh|/a|3|;
+cat <<EOF\n$((cd /a && gh pr merge 3) | tail -1)\nEOF	gh|?|3|;
 sudo --user me gh pr merge 6	gh||6|;
 sudo -iu me gh pr merge 6	gh||6|;
 sudo -uroot gh pr merge 6	gh||6|;
@@ -104,6 +104,12 @@ sudo -D /d gh pr merge 1	gh|/d|1|;
 sudo --chroot /x gh pr merge 1	gh||1|;
 sudo --auth-type x gh pr merge 1	gh||1|;
 env - gh pr merge 1	gh||1|;
+cd /a && echo $(( $(gh pr merge 4) )) && cd sub	gh|?|4|;
+echo $(( $(gh pr merge 4) )); cd /b	gh|?|4|;
+echo $(( $(gh pr merge 4) )); export GH_REPO=o/x	gh||4|?;
+env -C /b -C sub gh pr merge 1	gh|?|1|;
+cd /a; x=$(cd /b); gh pr merge 1	gh|/a|1|;
+x=$(GH_REPO=o/y; gh pr merge 1); gh pr merge 2	gh||1|;gh||2|;
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
@@ -305,6 +311,8 @@ git branch -q chore/no-key main
 has "a branch that names no ticket asks" "branch chore/no-key names no ticket" "$(why "$(GH_BRANCH=chore/no-key GH_SHA="$(sha main)" hk PreToolUse 'gh pr merge 5')")"
 has "a head not in this clone asks" "its head 1234567 is not in this clone" "$(why "$(GH_SHA=1234567890abcdef1234567890abcdef12345678 hk PreToolUse 'gh pr merge 5')")"
 has "a branch not in this clone asks" "it cannot be told what was reviewed" "$(why "$(hk PreToolUse 'gh pr merge feat/MA-9-gone')")"
+has "a merge whose directory cannot be told asks" "it is not known in which directory it runs" "$(why "$(hk PreToolUse 'env -C /x -C y gh pr merge 3')")"
+has "and one whose repository cannot be told" "it is not known which repository it merges in" "$(why "$(hk PreToolUse 'echo $(( $(gh pr merge 4) )); export GH_REPO=o/x')")"
 has "a target that is no PR asks" "is not a PR number, URL or branch" "$(why "$(hk PreToolUse 'gh pr merge $PR')")"
 
 echo "═══ the hook: when gh fails ═══"

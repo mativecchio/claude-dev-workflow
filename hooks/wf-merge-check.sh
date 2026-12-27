@@ -128,6 +128,9 @@ ERRF="$(mktemp 2>/dev/null)" || exit 0
 trap 'rm -f "$ERRF"' EXIT
 ASKS=""; ACCEPT=""; NOTES=()
 while IFS=$'\037' read -r -u 3 tool dir target repo; do
+  unsure=""
+  [ "$repo" = "?" ] && { unsure="which repository it merges in"; repo=""; }
+  [ "$dir" = "?" ] && { unsure="in which directory it runs"; dir=""; }
   case "$dir" in "") dir="$CWD" ;; "~") dir="$HOME" ;; "~/"*) dir="$HOME/${dir#"~/"}" ;; /*) ;; *) dir="$CWD/$dir" ;; esac
   noun="PR"; [ "$tool" = glab ] && noun="MR"
   kind="$(wm_target_kind "$target")"; urlrepo=""
@@ -135,7 +138,9 @@ while IFS=$'\037' read -r -u 3 tool dir target repo; do
   what="the $noun of the current branch"; [ -n "$target" ] && what="$noun $target"
   branch=""; tip=""; gaps=""
 
-  if ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
+  if [ -n "$unsure" ]; then
+    gaps="it is not known $unsure: the command is too involved to tell what is merged"
+  elif ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
     gaps="it is not known what is merged: $dir is not a git checkout"
   elif [ -n "$repo$urlrepo" ] && ! same_repo "$dir" "${repo:-$urlrepo}"; then
     gaps="it is a $noun of ${repo:-$urlrepo}, whose review record is not in this checkout"
