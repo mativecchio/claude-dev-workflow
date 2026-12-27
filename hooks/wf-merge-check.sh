@@ -30,12 +30,14 @@ case "$MODE" in off) exit 0 ;; observe) ;; *) MODE=ask ;; esac
 INPUT="$(cat)"
 # Every Bash call comes through here: anything without the word leaves at once,
 # and anything whose command names no PR or MR merge right after.
-printf '%s' "$INPUT" | grep -q 'merge' || exit 0
+# Loose on purpose: a quote or a backslash may split the word (mer''ge).
+printf '%s' "$INPUT" | grep -Eq 'm.{0,8}e.{0,8}r.{0,8}g.{0,8}e' || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 jget() { printf '%s' "$INPUT" | jq -r "$1 // empty" 2>/dev/null; }
 CMD="$(jget 'select(.tool_name == "Bash") | .tool_input.command')"
 # Loose on purpose: quotes and line continuations are the parser's to read.
-[[ "$CMD" == *merge* && ( "$CMD" == *pr* || "$CMD" == *mr* ) ]] || exit 0
+BARE="${CMD//$'\\\n'/}"; BARE="${BARE//[\'\"\\]/}"
+[[ "$BARE" == *merge* && ( "$BARE" == *pr* || "$BARE" == *mr* ) ]] || exit 0
 
 IFS=$'\t' read -r EVENT USE_ID CWD PMODE < <(printf '%s' "$INPUT" |
   jq -r '[.hook_event_name, .tool_use_id, .cwd, .permission_mode] | map(. // "-") | @tsv' 2>/dev/null)

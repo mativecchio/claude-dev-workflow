@@ -49,7 +49,11 @@ wm__words() {
       for (k = 1; k <= length(b); k++) {
         ch = substr(b, k, 1)
         if (ch == "\\") { k++; continue }
-        if (substr(b, k, 2) == "$(" && substr(b, k, 3) != "$((") {
+        if (substr(b, k, 3) == "$((") {   # arithmetic only as the main loop decides
+          m = match_paren(b, k + 2)
+          if (m && substr(b, m + 1, 1) == ")") { k = m + 1; continue }
+        }
+        if (substr(b, k, 2) == "$(") {
           m = match_paren(b, k + 1); if (!m) break
           out = out substr(b, k + 2, m - k - 2) "\n"; k = m; continue
         }
@@ -149,6 +153,18 @@ wm__words() {
 
 wm_merge_calls() {
   wm__words "$1" | awk -F '\037' '
+    BEGIN {
+      # Wrappers that run a command: their short options that take a value,
+      # and their long ones (between spaces).
+      WSHORT["sudo"] = "ugChpUrtDRTac"; WLONG["sudo"] = " user group chdir host prompt other-user role type close-from command-timeout login-class "
+      WSHORT["nice"] = "n";             WLONG["nice"] = " adjustment "
+      WSHORT["timeout"] = "ks";         WLONG["timeout"] = " kill-after signal "
+      WSHORT["env"] = "uCS";            WLONG["env"] = " unset chdir split-string "
+      WSHORT["exec"] = "a";             WLONG["exec"] = " "
+      WSHORT["time"] = "fo";            WLONG["time"] = " format output "
+      WSHORT["command"] = "";           WLONG["command"] = " "
+      WSHORT["nohup"] = "";             WLONG["nohup"] = " "
+    }
     function clean(v) { gsub(/[\t\n]/, " ", v); return v }
     function join(base, d) {
       if (d == "" || d == "~" || d ~ /^~\// || d ~ /^\//) return d
@@ -157,22 +173,28 @@ wm_merge_calls() {
     {
       # Prefixes and wrappers before the command: assignments (GH_REPO names
       # the repo gh merges in), keywords, and env/sudo/nice/nohup/timeout.
-      k = 1; envrepo = ""
+      k = 1; envrepo = ""; seen = 0
       while (k <= NF) {
-        if ($k ~ /^GH_REPO=/) { envrepo = substr($k, 9); k++; continue }
-        if ($k ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $k ~ /^(\{|\}|!|then|do|else|elif|if|while|until|time|command|exec|env|nohup|export)$/) { k++; continue }
-        if ($k == "sudo" || $k == "nice" || $k == "timeout") {
+        if ($k ~ /^GH_REPO=/) { envrepo = substr($k, 9); seen = 1; k++; continue }
+        if ($k ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $k ~ /^(\{|\}|!|then|do|else|elif|if|while|until|export)$/) { k++; continue }
+        if ($k in WSHORT) {
+          # A wrapper: step over its options as getopt reads them, then go on
+          # with the command it runs (for timeout, its duration first).
           wr = $k; k++
-          # The options of each that take a value.
-          vopt = (wr == "sudo") ? "^-[ugChpUrtDRT]$" : (wr == "nice") ? "^-n$" : "^-[ks]$"
-          while (k <= NF && $k ~ /^-/) { if ($k ~ vopt) k++; k++ }
-          if (wr == "timeout") k++          # its duration
+          while (k <= NF && $k ~ /^-./ && $k != "--") {
+            o = $k; k++
+            if (o ~ /^--/) { if (o !~ /=/ && index(WLONG[wr], " " substr(o, 3) " ")) k++; continue }
+            for (c = 2; c <= length(o); c++)
+              if (index(WSHORT[wr], substr(o, c, 1))) { if (c == length(o)) k++; break }
+          }
+          if ($k == "--") k++
+          if (wr == "timeout") k++
           continue
         }
         break
       }
       # Only assignments (export included): a GH_REPO set here holds for what follows.
-      if (k > NF) { if (envrepo != "") gh_repo = envrepo; next }
+      if (k > NF) { if (seen) gh_repo = envrepo; next }
       w = $k; base = w; sub(/.*\//, "", base)
       if (w == "cd" || w == "pushd") { dir = (k + 1 <= NF && $(k + 1) != "-") ? join(dir, $(k + 1)) : "~"; next }
       if (base == "gh" && $(k + 1) == "pr" && $(k + 2) == "merge") { tool = "gh"; vf = "^(-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$"; vs = "^-[RbFtA]." }

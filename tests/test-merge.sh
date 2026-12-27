@@ -80,6 +80,20 @@ sudo -n gh pr merge 6	gh||6|;
 export GH_REPO=o/x FOO=1; gh pr merge 5	gh||5|o/x;
 gh 'pr' merge 5	gh||5|;
 cat <<EOF\n\$(gh pr merge 10)\nEOF
+cat <<EOF\n$((cd /a && gh pr merge 3) | tail -1)\nEOF	gh|/a|3|;
+sudo --user me gh pr merge 6	gh||6|;
+sudo -iu me gh pr merge 6	gh||6|;
+sudo -uroot gh pr merge 6	gh||6|;
+timeout --signal KILL 60 gh pr merge 7	gh||7|;
+nice --adjustment 5 gh pr merge 8	gh||8|;
+env -i gh pr merge 1	gh||1|;
+env -u FOO X=1 gh pr merge 1	gh||1|;
+command -p gh pr merge 1	gh||1|;
+exec -a x gh pr merge 1	gh||1|;
+time -p gh pr merge 1	gh||1|;
+export GH_REPO=o/x; export GH_REPO=; gh pr merge 5	gh||5|;
+gh pr 'mer'ge 5	gh||5|;
+cat <<EOF\n$((1+2)) fine\nEOF
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
@@ -187,6 +201,8 @@ eq "a command with no merge passes" "" "$(hk PreToolUse 'git status')"
 eq "gh pr view passes" "" "$(hk PreToolUse 'gh pr view 12')"
 eq "a merge split by a line continuation still asks" "ask" "$(dec "$(hk PreToolUse $'gh pr \\\nmerge --squash')")"
 eq "and one with a quoted subcommand" "ask" "$(dec "$(hk PreToolUse "gh 'pr' merge")")"
+eq "and one with the word merge split by quotes" "ask" "$(dec "$(hk PreToolUse "gh pr 'mer'ge")")"
+eq "or pr split by a backslash" "ask" "$(dec "$(hk PreToolUse 'gh p\r merge')")"
 OUT="$(hk PreToolUse 'gh pr merge --squash')"
 eq "no review recorded: asks" "ask" "$(dec "$OUT")"
 has "and says so" "no review is recorded for this branch" "$(why "$OUT")"
