@@ -11,11 +11,14 @@
 #   wf-daily.sh show [--before <file>] <file> <text...>
 #                                      keep a screenshot or GIF of a visible change for the daily;
 #                                      --before adds the screen it replaces, shown next to it
-#   wf-daily.sh since [YYYY-MM-DD]     the last working day before that date (today by default)
+#   wf-daily.sh since [YYYY-MM-DD]     the last day the user worked before that date (today by default)
+#   wf-daily.sh active [YYYY-MM-DD]    exit 0 when the user worked that day (today by default)
 #   wf-daily.sh notes [YYYY-MM-DD]     every note from that date (default: since) up to today
 #   wf-daily.sh path [YYYY-MM-DD]      the file of that day (today by default)
 
 DIR="${WF_DAILY_DIR:-$HOME/.claude/workflow/daily}"
+SESSIONS="${WF_DAILY_SESSIONS:-$HOME/.claude/projects}"
+LOOKBACK="${WF_DAILY_LOOKBACK:-31}"   # days `since` looks back for work before giving up
 KINDS="done plan doubt blocker decision"
 
 # GNU date first, BSD date (macOS) as the fallback.
@@ -31,11 +34,43 @@ weekday() {    # <YYYY-MM-DD> → 1 (Monday) … 7 (Sunday)
 
 today() { echo "${WF_DAILY_TODAY:-$(date +%F)}"; }
 
+# The days from <from> on with work of the user's own: a note, or a message typed in
+# a Claude Code session. Headless runs (`claude -p`, entrypoint sdk-*) are not the
+# user's, so a timer's daily on a holiday does not make it a working day.
+active_days() {  # <from YYYY-MM-DD>
+  {
+    local d="$1" t
+    t="$(today)"
+    while [[ ! "$d" > "$t" ]]; do
+      [ -f "$DIR/$d.md" ] && echo "$d"
+      d="$(day_shift "$d" 1)"
+    done
+    if [ -d "$SESSIONS" ] && command -v jq >/dev/null; then
+      # grep before jq: tool results make the lines large, and only typed ones count.
+      find "$SESSIONS" -name '*.jsonl' -newermt "$1" -print0 2>/dev/null \
+        | xargs -0 grep -h '"type":"user"' 2>/dev/null \
+        | grep -v -e '"tool_result"' -e '"isMeta":true' -e '"entrypoint":"sdk' \
+        | grep -o '"timestamp":"[^"]*"' | cut -d'"' -f4 \
+        | jq -Rr '.[:19] + "Z" | fromdate | localtime | strftime("%Y-%m-%d")' 2>/dev/null
+    fi
+  } | sort -u | awk -v f="$1" '$0 >= f'
+}
+
+# The last day before <date> the user worked, so holidays, leave and days off are
+# skipped without a calendar. With no work in LOOKBACK days, the last weekday.
 since() {
-  local d
-  d="$(day_shift "${1:-$(today)}" -1)"
-  while [ "$(weekday "$d")" -gt 5 ]; do d="$(day_shift "$d" -1)"; done
+  local to="${1:-$(today)}" d
+  d="$(active_days "$(day_shift "$to" "-$LOOKBACK")" | awk -v t="$to" '$0 < t' | tail -1)"
+  if [ -z "$d" ]; then
+    d="$(day_shift "$to" -1)"
+    while [ "$(weekday "$d")" -gt 5 ]; do d="$(day_shift "$d" -1)"; done
+  fi
   echo "$d"
+}
+
+active() {
+  local d="${1:-$(today)}"
+  active_days "$d" | grep -qx "$d"
 }
 
 note() {
@@ -99,9 +134,10 @@ case "${1:-}" in
   note)  shift; note "$@" ;;
   show)  shift; show "$@" ;;
   since) since "${2:-}" ;;
+  active) active "${2:-}" ;;
   notes) notes "${2:-}" ;;
   path)  echo "$DIR/${2:-$(today)}.md" ;;
   *)
-    echo "usage: wf-daily.sh {note <$(echo $KINDS | tr ' ' '|')> <text>|show [--before <file>] <file> <text>|since [date]|notes [from]|path [date]}" >&2
+    echo "usage: wf-daily.sh {note <$(echo $KINDS | tr ' ' '|')> <text>|show [--before <file>] <file> <text>|since [date]|active [date]|notes [from]|path [date]}" >&2
     exit 2 ;;
 esac
