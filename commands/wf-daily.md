@@ -1,5 +1,5 @@
 ---
-description: "Stand-up summary. With an argument: records a note (done, plan, doubt, blocker or decision) or a capture of a visible change in today's daily log. Without one: builds what to say at the daily — yesterday, today, doubts and blockers, and, only when there are any, the technical decisions to share and the changes to show — from the notes, Jira, the merge requests and the commits since the last working day."
+description: "Stand-up summary. With an argument: records a note (done, plan, doubt, blocker or decision) or a capture of a visible change in today's daily log. Without one: builds what to say at the daily — yesterday, today, doubts and blockers, and, only when there are any, the technical decisions to share and the changes to show — from the notes, Jira, the merge requests and the commits since the last day the user worked."
 allowed-tools: Read, Write, Bash, Glob, Grep, Artifact, mcp__claude_ai_Atlassian_MCP__*
 ---
 
@@ -50,8 +50,10 @@ When `$ARGUMENTS` has text, record it and stop.
 
 ### Step 1 — The window
 
-`~/.claude/scripts/wf-daily.sh since` → the last working day (Friday on a Monday). The window
-runs from that day's start to now. The user can name another start (`/wf-daily since 2026-10-20`
+`~/.claude/scripts/wf-daily.sh since` → the last day the user worked: the last one with a note or
+a message typed in a Claude Code session (headless runs do not count), so a holiday, leave or a
+day off is skipped without a calendar; the last weekday when it finds nothing in a month. The
+window runs from that day's start to now. The user can name another start (`/wf-daily since 2026-10-20`
 is a summary, not a note).
 
 ### Step 2 — Gather, in parallel when the tools allow

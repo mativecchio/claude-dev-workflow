@@ -730,10 +730,30 @@ fi
 rm -f clip.md
 
 echo "═══ wf-daily ═══"
-export WF_DAILY_DIR="$SB/daily"
-eq  "since on a Monday is Friday"      "2026-10-23" "$(WF_DAILY_TODAY=2026-10-26 bash "$S/wf-daily.sh" since)"
+export WF_DAILY_DIR="$SB/daily" WF_DAILY_SESSIONS="$SB/daily-sessions"
+mkdir -p "$WF_DAILY_SESSIONS/p"
+eq  "since with no work found is the last weekday" "2026-10-23" "$(WF_DAILY_TODAY=2026-10-26 bash "$S/wf-daily.sh" since)"
 eq  "since on a Wednesday is Tuesday"  "2026-10-27" "$(WF_DAILY_TODAY=2026-10-28 bash "$S/wf-daily.sh" since)"
 eq  "since takes a date"               "2026-10-23" "$(bash "$S/wf-daily.sh" since 2026-10-25)"
+# The window starts on the last day with work: a typed message in an interactive
+# session counts; a headless run, a tool result or a meta message does not.
+T="$WF_DAILY_SESSIONS/p/s.jsonl"
+cat > "$T" <<'JSONL'
+{"type":"user","entrypoint":"cli","timestamp":"2026-12-23T10:00:00.000Z","message":{"role":"user","content":"BC-1: go on"}}
+{"type":"user","entrypoint":"sdk-cli","timestamp":"2026-12-24T08:05:00.000Z","message":{"role":"user","content":"/wf-daily"}}
+{"type":"user","entrypoint":"cli","timestamp":"2026-12-25T10:00:00.000Z","message":{"role":"user","content":[{"type":"tool_result","content":"x"}]}}
+{"type":"user","entrypoint":"cli","isMeta":true,"timestamp":"2026-12-25T10:01:00.000Z","message":{"role":"user","content":"caveat"}}
+{"type":"assistant","entrypoint":"cli","timestamp":"2026-12-25T10:02:00.000Z","message":{"role":"assistant","content":"hi"}}
+JSONL
+touch -d 2026-12-28 "$T" 2>/dev/null || touch -t 202612280000 "$T"
+eq  "since skips holidays and headless runs" "2026-12-23" "$(WF_DAILY_TODAY=2026-12-28 bash "$S/wf-daily.sh" since)"
+WF_DAILY_TODAY=2026-12-24 bash "$S/wf-daily.sh" note plan "BC-1: next" >/dev/null
+eq  "a note makes a day worked"        "2026-12-24" "$(WF_DAILY_TODAY=2026-12-28 bash "$S/wf-daily.sh" since)"
+WF_DAILY_TODAY=2026-12-28 bash "$S/wf-daily.sh" active 2026-12-23; eq "active on a day with work" "0" "$?"
+WF_DAILY_TODAY=2026-12-28 bash "$S/wf-daily.sh" active 2026-12-25; eq "not active on a day without" "1" "$?"
+eq  "work older than the lookback falls back to the weekday" "2026-12-25" \
+    "$(WF_DAILY_LOOKBACK=3 WF_DAILY_TODAY=2026-12-28 bash "$S/wf-daily.sh" since)"
+rm -f "$T" "$WF_DAILY_DIR/2026-12-24.md"
 WF_DAILY_TODAY=2026-10-27 bash "$S/wf-daily.sh" note done "MA-100: spec merged" >/dev/null
 WF_DAILY_TODAY=2026-10-28 bash "$S/wf-daily.sh" note blocker "MA-101: waiting on design" >/dev/null
 has "a note carries its kind and the repo" "\[done\] MA-100: spec merged (" "$(cat "$WF_DAILY_DIR/2026-10-27.md")"
