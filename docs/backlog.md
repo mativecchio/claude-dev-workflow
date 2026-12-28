@@ -458,6 +458,29 @@ and `/clear`. No hook output does it. A mod may: the API of 2.1.355 declares `$.
 stage counter of `hooks/wf-telemetry.sh` have the same fallback and still write. Refusing there too would stop
 `/wf-retro` run from the base branch after a merge, where the pointer is the only source.
 
+### WF-52 — The `project.json` warning offers a command that can write in another ticket
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** ticket resolution · **Opened:** 2026-12-28
+
+When this checkout's `project.json` differs from the default copy, `wf-lib.sh project-check` prints
+`WF_TICKET=<ticket> wf-lib.sh set-state project_config '"branch"'`, ready to run. That ticket can come from the
+`activeTicket` pointer alone, so it may belong to another session, and an explicit `WF_TICKET` skips the check that
+`set-state` does on the pointer (WF-40). Print the ticket only when the branch or `WF_TICKET` names it; otherwise ask
+for it. Found by reading the code in the review of PR #33, not reproduced; it came with PR #30.
+
+### WF-53 — `/wf` lets a ticket go on in another ticket's branch
+
+**Status:** ready · **Horizon:** later · **Lane:** foundation
+**Depends on:** — · **Needs you:** —
+**Area:** ticket resolution · **Opened:** 2026-12-28
+
+When the current branch is not the ticket's, `/wf` (Step 2) offers to stay on it with `WF_TICKET=<ticket>` on every
+`wf-lib.sh` call. On a branch that names another ticket, any later call without the variable (another stage, another
+session, after a compaction) resolves that other ticket and writes in its state. Offer to stay only on a branch that
+names no ticket. Found by reading the code in the review of PR #33, not reproduced; it came with PR #30.
+
 ### WF-47 — Take the ticket from the worktree's folder
 
 **Status:** ready · **Horizon:** later · **Lane:** foundation
