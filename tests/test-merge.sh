@@ -334,6 +334,12 @@ has "the current branch with nothing checked out asks" "no branch is checked out
 git checkout -q main
 git branch -q chore/no-key main
 has "a branch that names no ticket asks" "branch chore/no-key names no ticket" "$(why "$(GH_BRANCH=chore/no-key GH_SHA="$(sha main)" hk PreToolUse 'gh pr merge 5')")"
+OUT="$(GH_BRANCH=chore/no-key GH_SHA="$(sha main)" hk PreToolUse 'glab mr merge 5')"
+eq "glab: an MR missing something asks" "ask" "$(dec "$OUT")"
+has "naming it as an MR" "before merging MR 5" "$(why "$OUT")"
+OUT="$(hk PreToolUse 'gh pr merge feat/MA-1-x && gh pr merge chore/no-key')"
+has "two merges, one missing something: it is named" "chore/no-key names no ticket" "$(why "$OUT")"
+case "$(why "$OUT")" in *"feat/MA-1-x"*) bad "and the reviewed one is not" "no feat/MA-1-x" "$(why "$OUT")" ;; *) ok "and the reviewed one is not" ;; esac
 has "a head not in this clone asks" "its head 1234567 is not in this clone" "$(why "$(GH_SHA=1234567890abcdef1234567890abcdef12345678 hk PreToolUse 'gh pr merge 5')")"
 has "a branch not in this clone asks" "it cannot be told what was reviewed" "$(why "$(hk PreToolUse 'gh pr merge feat/MA-9-gone')")"
 has "a merge whose directory cannot be told asks" "it is not known in which directory it runs" "$(why "$(hk PreToolUse 'env -C /x -C y gh pr merge 3')")"
@@ -343,6 +349,11 @@ has "a target that is no PR asks" "is not a PR number, URL or branch" "$(why "$(
 
 echo "═══ the hook: when gh fails ═══"
 has "gh not authenticated asks" "gh is not authenticated" "$(why "$(GH_STUB=auth hk PreToolUse 'gh pr merge 12')")"
+has "glab not authenticated asks" "glab is not authenticated" "$(why "$(GH_STUB=auth hk PreToolUse 'glab mr merge 3')")"
+OUT="$(GH_STUB=auth hk PreToolUse 'gh pr merge 12' dontAsk)"
+eq "dontAsk with a PR it cannot resolve denies" "deny" "$(dec "$OUT")"
+has "saying a yes cannot be recorded" "a yes cannot be recorded: the user merges it themselves" "$(why "$OUT")"
+case "$(why "$OUT")" in *accept-merge*) bad "and offering no accept-merge" "no accept-merge" "$(why "$OUT")" ;; *) ok "and offering no accept-merge" ;; esac
 has "a PR gh cannot find asks" "Could not resolve to a PullRequest" "$(why "$(GH_STUB=notfound hk PreToolUse 'gh pr merge 99')")"
 has "an empty answer asks" "gh gave no head branch" "$(why "$(GH_STUB=empty hk PreToolUse 'gh pr merge 12')")"
 s=$SECONDS; OUT="$(GH_STUB=slow WF_MERGE_CHECK_TIMEOUT=1 hk PreToolUse 'gh pr merge 12')"
@@ -379,6 +390,10 @@ chmod 644 "$REC"
 mkdir -p "$HOME/.claude/workflow"; chmod 500 "$HOME/.claude/workflow"
 OUT="$(hk PreToolUse 'gh pr merge')"
 eq "an unwritable events.jsonl still asks" "ask" "$(dec "$OUT")"
+chmod 000 "$REC"
+OUT="$(hk PreToolUse 'gh pr merge'; echo "rc=$?")"
+eq "an unreadable record and an unwritable events.jsonl: it passes, silent" "rc=0" "$OUT"
+chmod 644 "$REC"
 chmod 700 "$HOME/.claude/workflow"
 # A copy of the installed layout whose wf-review.sh misbehaves.
 mkdir -p "$SB/inst"; cp -R "$REPO/hooks" "$REPO/scripts" "$SB/inst/"
