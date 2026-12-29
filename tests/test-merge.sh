@@ -152,7 +152,9 @@ git merge main
 echo "gh pr merge 1"
 echo 'a; gh pr merge 1'
 # gh pr merge 1
-echo gh pr merge 1	gh|?|1|?;
+echo gh pr merge 1
+printf '%s\\n' gh pr merge 3
+nice -n 5 caffeinate gh pr merge 2	gh|?|2|?;
 ROWS
 }
 
@@ -417,6 +419,8 @@ eq "a command that only mentions merge, in this worktree's path, passes" "" "$(h
 eq "without an event" "$n" "$(EV | wc -l)"
 OUT="$(hk PreToolUse 'gh pr merge' default x; echo "rc=$?")"
 has "always exit 0" "rc=0" "$OUT"
+( . "$REPO/scripts/wf-merge-rules.sh"; wm__words() { return 1; }; wm_merge_calls 'gh pr merge 1' >/dev/null ); r=$?
+[ "$r" -ne 0 ] && ok "a parser failure is not taken for no merge" || bad "a parser failure is not taken for no merge" "non-zero" "$r"
 eq "another tool passes" "" "$(printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"command":"gh pr merge"}}' | bash "$HOOK")"
 }
 

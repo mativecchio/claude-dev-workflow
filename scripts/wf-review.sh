@@ -96,10 +96,15 @@ wr_fold() {  # <repo> <branch>
            | .findings = ($l.findings // [] | items) | add_minors($l)
            | .anchor = ($l | point) | .reviewed = .anchor | add_races($l) end
        elif $l.kind == "close" and .cycle == "open" then
-         # An important finding still open is left too, named or not: a close
-         # cannot make it disappear from what the merge check reads.
+         # A close forced by a stop leaves what is still open, named or not: it
+         # cannot make it disappear from what the merge check reads. done and
+         # scope say what is left themselves (a false positive is not).
          .cycle = "closed" | .reason = $l.reason | .left = ($l.left // [] | items)
-         | .left += ([.findings[] | select(.severity == "important")] - .left)
+         | if (.reason | IN("round-limit", "same-race", "checks")) then
+             .left as $named
+             | .left += [.findings[] | select(.severity == "important")
+                         | select((.summary | norm) as $s | all($named[]; (.summary | norm) != $s))]
+           else . end
          | .closed_at = ($l | point)
        # A yes to merge holds for the exact state it was given in: state_id says which.
        elif $l.kind == "accept" and ($l.state | type) == "string" then .accepted += [$l.state]
@@ -218,12 +223,18 @@ wr_context() {  # [--branch B [--commit C]]
 }
 
 # A branch that names no ticket, whose cycle ran with WF_TICKET: the ticket
-# whose record has lines for this branch of this repo, when exactly one has.
+# whose record has lines for this branch of this repo at a commit in its
+# history (not an old branch of the same name), when exactly one has.
 record_of_branch() {
-  local f found=""
+  local f c ok found=""
   for f in "$(wf_tickets_root)"/*/reviews.jsonl; do
     [ -f "$f" ] || continue
-    jq -e --arg b "$1" --arg r "$REPO_NAME" 'select(.branch == $b and .repo == $r)' "$f" >/dev/null 2>&1 || continue
+    ok=""
+    while IFS= read -r c; do
+      git merge-base --is-ancestor "$c" "$TIP" 2>/dev/null && { ok=1; break; }
+    done < <(jq -rnR --arg b "$1" --arg r "$REPO_NAME" \
+               'inputs | fromjson? | objects | select(.branch == $b and .repo == $r) | .commit // empty' "$f" 2>/dev/null)
+    [ -n "$ok" ] || continue
     [ -z "$found" ] || return 1
     found="$(basename "$(dirname "$f")")"
   done

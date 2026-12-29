@@ -117,6 +117,12 @@ rv close round-limit >/dev/null
 OUT="$(rv status)"
 eq "a close with no --left keeps the open important finding" "1" "$(get important "$OUT")"
 has "and lists it as left" "left=important: still wrong" "$OUT"
+rv start user --important "a.txt:2 Race on write" >/dev/null; edit a.txt f5; round --important "a.txt:2 race  on write"
+rv close round-limit --left "important: a.txt:2 race on write" >/dev/null
+eq "named again in --left, in other case and spacing, it counts once" "1" "$(get important "$(rv status)")"
+rv start code-review --important "a.txt:9 not a bug after all" >/dev/null
+rv close done >/dev/null
+eq "close done drops a finding judged not to apply" "0" "$(get important "$(rv status)")"
 eq "no range to review at a stop" "" "$(get range "$(rv next)")"
 
 new_repo clean
@@ -336,6 +342,11 @@ eq "a cycle started again has no after_close" "0" "$(get after_close "$(rv statu
 git checkout -q -b chore/no-key-cycle main; edit a.txt nk
 WF_TICKET=MA-1 rv start user >/dev/null; git checkout -q main
 eq "a branch with no key, whose cycle ran with WF_TICKET, is found by its record" "open" "$(get cycle "$(rv status --branch chore/no-key-cycle)")"
+printf '{"ts":"torn\n' >> .claude/workflow/MA-1/reviews.jsonl
+eq "even with a torn line in that record" "open" "$(get cycle "$(rv status --branch chore/no-key-cycle)")"
+sed -i '' '$d' .claude/workflow/MA-1/reviews.jsonl
+git branch -q -D chore/no-key-cycle; git checkout -q -b chore/no-key-cycle main; edit a.txt reused; git checkout -q main
+rv status --branch chore/no-key-cycle >/dev/null; eq "a new branch reusing that name is not taken for it: exit 2" "2" "$?"
 }
 
 t_accept() {

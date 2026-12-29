@@ -255,7 +255,9 @@ wm_merge_calls() {
           # The words of a merge further on, after a wrapper this does not know
           # (caffeinate, doas…): where it runs is not told, and the hook asks.
           lost = 0
-          if (!((base == "gh" && $(k + 1) == "pr" || base == "glab" && $(k + 1) == "mr") && $(k + 2) == "merge"))
+          # Not after a command that only prints or searches its words.
+          if (!((base == "gh" && $(k + 1) == "pr" || base == "glab" && $(k + 1) == "mr") && $(k + 2) == "merge") &&
+              base !~ /^(echo|printf|print|grep|egrep|fgrep|rg|ag|man|which|type|whatis|apropos|cat|less|more|head|tail|sed|awk|jq|git|gh|glab|wc|sort|tr|cut)$/)
             for (j = k + 1; j + 2 <= NF; j++) {
               b = $j; sub(/.*\//, "", b)
               if ((b == "gh" && $(j + 1) == "pr" || b == "glab" && $(j + 1) == "mr") && $(j + 2) == "merge") {
@@ -282,6 +284,8 @@ wm_merge_calls() {
         }
       }
     }'
+  # A failure of either stage is the hook's to record, not "no merge".
+  local rc=("${PIPESTATUS[@]}"); [ "${rc[0]}" -eq 0 ] && [ "${rc[1]}" -eq 0 ]
 }
 
 wm_target_kind() {

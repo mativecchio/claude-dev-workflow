@@ -85,7 +85,9 @@ Show what is left and ask. The cycle stays open while the user decides.
 
 To go on after `same-race` or `round-limit`: `close <reason>`, then `start user` with what is still to
 fix. A redesigned mechanism gets a new `--race` name; a patch the user insists on is started without
-`--race`. When the user stops there instead, `close <reason> --left "important: ..."`.
+`--race`. When the user stops there instead, `close <reason> --left "important: ..."`. A close for
+`same-race`, `round-limit` or `checks` leaves every important finding still open even when `--left`
+does not name it, so the merge check sees it; `done` and `scope` leave only what `--left` names.
 
 ## The end
 
