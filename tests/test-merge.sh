@@ -340,6 +340,10 @@ has "the current branch with nothing checked out asks" "no branch is checked out
 git checkout -q main
 git branch -q chore/no-key main
 has "a branch that names no ticket asks" "branch chore/no-key names no ticket" "$(why "$(GH_BRANCH=chore/no-key GH_SHA="$(sha main)" hk PreToolUse 'gh pr merge 5')")"
+git branch -q "x';true;'" main
+OUT="$(why "$(GH_BRANCH="x';true;'" GH_SHA="$(sha main)" hk PreToolUse 'gh pr merge 6')")"
+has "it points to the guide that says how to record the branch" "guides/ticket-resolution.md" "$OUT"
+eq "and prints no command holding the branch's name" "0" "$(printf '%s' "$OUT" | grep -c 'set-state')"
 OUT="$(GH_BRANCH=chore/no-key GH_SHA="$(sha main)" hk PreToolUse 'glab mr merge 5')"
 eq "glab: an MR missing something asks" "ask" "$(dec "$OUT")"
 has "naming it as an MR" "before merging MR 5" "$(why "$OUT")"

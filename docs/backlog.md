@@ -55,8 +55,10 @@ not when it lands), and a merge by branch name or of the current branch, which r
 so commits pushed from another clone are not seen. A command that changes directory or sets
 `GH_REPO` and also has a substitution, subshell, pipe, heredoc, background `&` or compound command
 asks: where its merge runs is not read, and so does `gh pr merge` behind a word it does not know
-(`caffeinate`, `doas`, even `echo`). In dontAsk the gate is advisory: nothing tells the user's yes
-from the model running the printed `accept-merge` on its own.
+(`caffeinate`, `doas`), or printed into a shell (`echo … | bash`). In dontAsk the gate is advisory:
+nothing tells the user's yes from the model running the printed `accept-merge` on its own. A close's
+`--left` names a finding by its summary, or the summary followed by ` (`: when one important finding's
+summary is another's followed by ` (`, naming the longer one names both.
 Verified on 2026-12-26 with the hook installed, in auto mode: `gh pr merge` of a PR that does not
 exist opened the dialog with the hook's reason and recorded `merge_ask`; after the yes, gh failed
 and no `merge_accepted` was recorded (PostToolUse runs only on success). Then a throwaway draft PR
