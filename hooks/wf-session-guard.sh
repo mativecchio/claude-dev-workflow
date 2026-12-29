@@ -120,21 +120,24 @@ redirect_files() {  # redirect_files <command> <cwd>
     }
     function found(p) { if (p != "" && !seen[p]++) print p }
     # cmd is the command so far: cd, popd and eval count only where one starts, and
-    # `bash -c` after any wrapper that runs it here, not in a container or a host.
+    # `bash -c` alone or behind a wrapper known to run it here, in this folder.
     function word_end(  script, stays, now) {
       if (!has) return
       if (heredoc) { ends[++n] = w; tabs[n] = (heredoc == 2) }
       else if (redir) {   # the redirect of a whole { }, loop, if or case opens where it began
-        if (cmd ~ /^(}|fi|done|esac) /) { now = dir; dir = began[blocks + 1]; found(path(w)); dir = now }
-        else found(path(w))
+        now = dir
+        if (cmd ~ /^(}|fi|done|esac) /) dir = began[blocks + 1]
+        if (cmd ~ /^eval /) dir = evaled
+        found(path(w)); dir = now
       }
       else {
-        if (cmd == "" && w ~ /^({|if|for|while|until|case|select)$/) began[++blocks] = dir
-        else if (cmd == "" && w ~ /^(}|fi|done|esac)$/ && blocks) blocks--
+        if (cmd == "" && w ~ /^({|if|for|while|until|case|select)$/ && !pattern) began[++blocks] = dir
+        else if (cmd == "" && w ~ /^(}|fi|done|esac)$/ && blocks && (!pattern || w == "esac")) blocks--
+        if (cmd == "" && w == "eval") evaled = dir
         if (cmd == "pushd ") back = dir "\n" back
         if (cmd == "cd " || cmd == "pushd ") dir = path(w)
         else if (cmd == "" && w == "popd" && back != "") { dir = substr(back, 1, index(back, "\n") - 1); back = substr(back, length(dir) + 2) }
-        else if (cmd == "eval " || (cmd ~ /(^|[ \/])(ba|da|z)?sh -[a-z]*c $/ && cmd !~ /(^|[ \/])(docker|podman|kubectl|ssh|vagrant|adb)[ -]/)) { script = w; stays = (cmd == "eval ") }
+        else if (cmd == "eval " || (cmd ~ /^(([^ ]*\/)?(timeout|env|nice|sudo|xargs|find|nohup|exec|stdbuf|caffeinate) (.* )?)?([^ ]*\/)?(ba|da|z)?sh -[a-z]*c $/ && cmd !~ /[ \/](docker|podman|kubectl|ssh|-C|--chdir[^ ]*) /)) { script = w; stays = (cmd == "eval ") }
         if (w == "in" && cmd ~ /^case /) pattern = 1
         else if (w == "esac") pattern = 0
         if (cmd != "" || w !~ /^([{!]|then|do|else|elif|if|while|until|time|builtin|command|[A-Za-z_][A-Za-z0-9_]*=.*)$/) cmd = substr(cmd w " ", 1, 200)
@@ -143,12 +146,14 @@ redirect_files() {  # redirect_files <command> <cwd>
       if (script != "") run(script, stays)
     }
     # Reads a script given as an argument; a cd in an eval outlives it.
-    function run(script, stays,  line, lines, l, d, b, top) {
+    function run(script, stays,  line, lines, l, d, b, top, n0, done0) {
       open("run"); top = depth
+      n0 = n; done0 = done; done = n   # a heredoc still to come is not the script
       lines = split(script, line, "\n")
       for (l = 1; l <= lines; l++) scan(line[l])
       d = dir; b = back
       while (depth >= top) shut()
+      n = n0; done = done0
       if (stays) { dir = d; back = b }
     }
     # A subshell or a substitution: what is around it goes on when it closes.
@@ -158,7 +163,8 @@ redirect_files() {  # redirect_files <command> <cwd>
       w = cmd = q = ""; has = var = redir = pattern = 0
     }
     function shut() {
-      word_end(); cmd = ""; redir = 0
+      if (kind[depth] != "}" || !depth) word_end()
+      cmd = ""; redir = 0
       if (pattern) { pattern = 0; return }   # case x in a)
       if (!depth) return
       dir = o_dir[depth]; w = o_w[depth]; has = o_has[depth]; var = o_var[depth]
@@ -191,11 +197,14 @@ redirect_files() {  # redirect_files <command> <cwd>
             if (substr(t, i + 2, 1) == "(" && (e = arithmetic(t, i + 1))) i = e
             else { i++; open(")") }
           }
-          else if (d == "{") { i++; open("}") }
+          else if (d == "{") {   # in quotes, a \047 is text in a default and a quote in a pattern
+            e = (q != "" || (depth && kind[depth] == "}" && text[depth])) && substr(t, i + 2) ~ /^[A-Za-z0-9_@*#?!]+(\[[^]]*\])?:?[-=+?]/
+            i++; open("}"); text[depth] = e
+          }
         }
         else if (c == "\"") { q = (q == c ? "" : c); has = 1 }
         else if (q != "") w = w c
-        else if (depth && kind[depth] == "}" && (c != "\047" || o_q[depth] != "")) { if (c == "}") shut(); else { w = w c; has = 1 } }
+        else if (depth && kind[depth] == "}" && (c != "\047" || text[depth])) { if (c == "}") shut(); else { w = w c; has = 1 } }
         else if (c == "\047") { q = c; has = 1 }
         else if (c == "#" && !has) break
         else if (c == " " || c == "\t") word_end()
