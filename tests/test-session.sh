@@ -183,6 +183,41 @@ eq  "observe only records" "" "$(WF_SESSION_GUARD=observe edit g1 "$SB/app" "$SB
 eq  "off does nothing" "" "$(WF_SESSION_GUARD=off edit g1 "$SB/app" "$SB/.worktrees/plain/d.ts")"
 eq  "no session id: silent" "" "$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$SB/.worktrees/plain/d.ts" | hook)"
 eq  "garbage input: silent, exit 0" "0" "$(printf 'nope' | hook >/dev/null 2>&1; echo $?)"
+# A redirect counts by the file it writes, not by where the command runs.
+W40="$SB/.worktrees/MA-40/app"
+binds() {  # binds <cwd> <command> → the ticket a new session is tied to
+  rm -f "$WF_HOME/session-tickets/r1.json"; bashc r1 "$1" "$2" >/dev/null
+  jq -r '.ticket // "none"' "$WF_HOME/session-tickets/r1.json" 2>/dev/null || echo none
+}
+eq  "a read saved outside any checkout ties nothing" "none" "$(binds "$SB" "cd $W40 && git log -1 > $SB/log.txt")"
+eq  "nor appended, with stderr or quoted"       "none" "$(binds "$W40" "ls >> '$SB/a b.txt' 2>&1; ls &> \"$SB/c.txt\"; ls 2>/dev/null")"
+eq  "nor after a cd out of it"                  "none" "$(binds "$W40" "cd $SB && ls > log.txt")"
+eq  "a > inside quotes is no redirect"          "none" "$(binds "$W40" "jq '.[] | select(.n > 3)' d.json; echo \"a > b\"")"
+eq  "nor one in a heredoc or a comment"         "none" "$(binds "$W40" "$(printf 'python3 - <<-"EOF" # a > b\nif a > b: pass\n\tEOF\nls')")"
+eq  "a path in a variable is not judged"        "none" "$(binds "$W40" 'ls > "$OUT/log.txt"; cd "$D" && ls > log.txt')"
+eq  "a file in the checkout does tie"           "MA-40" "$(binds "$SB" "ls > $W40/log.txt")"
+eq  "also a relative one"                       "MA-40" "$(binds "$W40" "ls>log.txt")"
+eq  "also after a cd"                           "MA-40" "$(binds "$SB" "cd '$W40' && ls 2>> src/log.txt")"
+eq  "also after a heredoc"                      "MA-40" "$(binds "$SB" "$(printf 'cat <<EOF > /dev/null\nit'"'"'s\nEOF\nls >| %s/log.txt' "$W40")")"
+eq  "a change saved outside still ties"         "MA-40" "$(binds "$SB" "cd $W40 && git commit -m x > $SB/log.txt")"
+WF_SESSION_ID=r7 bash "$S" bind MA-40 >/dev/null
+has "a redirect into another ticket's checkout asks" "ask" "$(bashc r7 "$SB" "ls > $SB/.worktrees/ma-12/app/log.txt")"
+# A default branch is no ticket's, whatever an old state recorded.
+OLD="$SB/app/.claude/workflow/MA-90"; mkdir -p "$OLD"; echo '{"branch":"develop"}' > "$OLD/state.json"
+eq  "a clone on develop is not an old ticket's" "" "$(bash "$S" ticket "$SB/app")"
+eq  "and a change there ties nothing"           "none" "$(binds "$SB/app" "git pull")"
+git -C "$SB/app" checkout -q -b trunk; echo '{"branch":"trunk"}' > "$OLD/state.json"
+eq  "any other branch is its ticket's"          "MA-90" "$(bash "$S" ticket "$SB/app")"
+cp "$SB/app/.claude/workflow/config.json" "$SB/config.keep"
+jq '.base_branch = "trunk"' "$SB/config.keep" > "$SB/app/.claude/workflow/config.json"
+eq  "but not the configured base"               "" "$(bash "$S" ticket "$SB/app")"
+git -C "$SB/app" remote add up "$SB/none"; jq '.base_branch = "up/trunk"' "$SB/config.keep" > "$SB/app/.claude/workflow/config.json"
+eq  "nor when it names its remote"              "" "$(bash "$S" ticket "$SB/app")"
+jq '.base_branch = "release/trunk"' "$SB/config.keep" > "$SB/app/.claude/workflow/config.json"
+eq  "a base that only ends the same is another branch" "MA-90" "$(bash "$S" ticket "$SB/app")"
+mv "$SB/config.keep" "$SB/app/.claude/workflow/config.json"; git -C "$SB/app" remote remove up
+git -C "$SB/app" checkout -q develop; git -C "$SB/app" branch -q -D trunk; rm -r "$OLD"
+
 # The guard reads ticket_pattern from both config levels, as the status line does.
 echo '{"ticket_pattern":"ZZ-[0-9]+"}' > "$WF_HOME/config.json"
 mv "$SB/app/.claude/workflow/config.json" "$SB/app/.claude/workflow/config.json.off"

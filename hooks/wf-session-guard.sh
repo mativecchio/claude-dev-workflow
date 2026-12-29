@@ -7,7 +7,8 @@
 #     ticket. A later change in another ticket's checkout asks the user first:
 #     the session that owns that ticket should make it, or be asked to through
 #     a queued wait. Edits are judged by the file's checkout; Bash by the
-#     directory it runs in and the `cd <dir>` / `git -C <dir>` it names. Reading
+#     directory it runs in and the `cd <dir>` / `git -C <dir>` it names, and a
+#     redirect only by the file it writes. Reading
 #     another ticket's files is never stopped, and an edit inside a ticket's
 #     folder (the main checkout's .claude/workflow/<ticket>/) neither ties nor
 #     asks: every ticket's notes live there, whatever branch that checkout is on.
@@ -105,6 +106,62 @@ in_ticket_folder() {  # in_ticket_folder <absolute path>
   [ "$(ws_quick_key "$name" || ws_slice_of "$CWD" "$name" || ws_key "$name" "$(ws_pattern "$CWD")")" = "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" ]
 }
 
+# The files a command's redirects write, one per line. Quoted text, comments and
+# heredoc bodies are skipped: a > there writes nothing. A relative path starts at
+# the last cd; one that needs a variable or a substitution is left out.
+redirect_files() {  # redirect_files <command> <cwd>
+  printf '%s\n' "$1" | WS_CWD="$2" LC_ALL=C awk '
+    function path(p) {
+      if (var || p == "-") return ""
+      if (p ~ /^\//) return p
+      if (p ~ /^~\//) return ENVIRON["HOME"] substr(p, 2)
+      return dir == "" ? "" : dir "/" p
+    }
+    function word_end() {
+      if (!has) return
+      if (heredoc) { ends[++n] = w; tabs[n] = (heredoc == 2) }
+      else if (redir) { if (path(w) != "") print path(w) }
+      else { if (prev == "cd" || prev == "pushd") dir = path(w); prev = w }
+      w = ""; has = var = redir = heredoc = 0
+    }
+    BEGIN { dir = ENVIRON["WS_CWD"] }
+    n > done {   # inside a heredoc
+      line = $0; if (tabs[done + 1]) sub(/^\t+/, "", line)
+      if (line == ends[done + 1]) done++
+      next
+    }
+    {
+      len = length($0)
+      for (i = 1; i <= len; i++) {
+        c = substr($0, i, 1); d = substr($0, i + 1, 1)
+        if (q != "") {
+          if (c == q) q = ""
+          else if (c == "\\" && q == "\"") { w = w d; i++ }
+          else { if (q == "\"" && (c == "$" || c == "`")) var = 1; w = w c }
+        }
+        else if (c == "\"" || c == "\047") { q = c; has = 1 }
+        else if (c == "\\") { if (i < len) { w = w d; has = 1 }; i++ }
+        else if (c == "#" && !has) break
+        else if (c == " " || c == "\t") word_end()
+        else if (c ~ /[;&|()]/) { word_end(); prev = ""; redir = 0 }
+        else if (c == "<") {
+          word_end()
+          if (substr($0, i, 3) == "<<<") i += 2
+          else if (d == "<") { i++; heredoc = 1; if (substr($0, i + 1, 1) == "-") { heredoc = 2; i++ } }
+        }
+        else if (c == ">") {
+          if (w ~ /^[0-9]+$/) { w = ""; has = 0 } else word_end()
+          rest = substr($0, i + 1)
+          if (rest ~ /^&[0-9-]/) i += 2                    # 2>&1
+          else { redir = 1; if (rest ~ /^[>|&]/) i++ }     # >> >| >&file
+        }
+        else { if (c == "$" || c == "`") var = 1; w = w c; has = 1 }
+      }
+      if (q != "") w = w "\n"
+      else if (substr($0, len) != "\\") { word_end(); prev = "" }
+    }' 2>/dev/null
+}
+
 TOOL="$(jget '.tool_name')"
 TARGETS=()
 case "$TOOL" in
@@ -117,21 +174,24 @@ case "$TOOL" in
   Bash)
     cmd="$(jget '.tool_input.command')"
     # Only a command that changes something counts: git writes, in-place edits,
-    # file moves and redirections. `cd other && git log` is reading, and reading
-    # another ticket's checkout is fine.
-    probe="$(printf '%s' "$cmd" | sed -E 's#[0-9]?>>?[[:space:]]*/dev/null##g; s#[0-9]?>&[0-9]##g')"
-    printf '%s' "$probe" | grep -qE \
-      'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push|add|rm|mv|checkout|switch|reset|rebase|merge|cherry-pick|revert|restore|stash|pull|tag|am|apply)([[:space:]]|$)|sed[[:space:]][^;&|]*-i|(^|[;&|([:space:]])(rm|mv|cp|tee|touch|mkdir|ln|truncate|patch)[[:space:]]|>|slice\.sh' \
-      || exit 0
-    TARGETS+=("$CWD")
-    # Directories the command moves into or points git at.
-    while IFS= read -r d; do
-      [ -n "$d" ] || continue
-      d="${d%\"}"; d="${d#\"}"; d="${d%\'}"; d="${d#\'}"
-      case "$d" in "~"/*) d="$HOME/${d#"~/"}" ;; /*) ;; *) continue ;; esac
-      TARGETS+=("$d")
-    done < <(printf '%s' "$cmd" | grep -oE '(^|[;&|( ])(cd|pushd)[[:space:]]+[^;&| ]+|git[[:space:]]+-C[[:space:]]+[^;&| ]+' \
-               | sed -E 's/^[;&|( ]?(cd|pushd)[[:space:]]+//; s/^git[[:space:]]+-C[[:space:]]+//' | head -5) ;;
+    # file moves. `cd other && git log` is reading, and reading another ticket's
+    # checkout is fine, also when a redirect saves it elsewhere (below).
+    if printf '%s' "$cmd" | grep -qE \
+      'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push|add|rm|mv|checkout|switch|reset|rebase|merge|cherry-pick|revert|restore|stash|pull|tag|am|apply)([[:space:]]|$)|sed[[:space:]][^;&|]*-i|(^|[;&|([:space:]])(rm|mv|cp|tee|touch|mkdir|ln|truncate|patch)[[:space:]]|slice\.sh'
+    then
+      TARGETS+=("$CWD")
+      # Directories the command moves into or points git at.
+      while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        d="${d%\"}"; d="${d#\"}"; d="${d%\'}"; d="${d#\'}"
+        case "$d" in "~"/*) d="$HOME/${d#"~/"}" ;; /*) ;; *) continue ;; esac
+        TARGETS+=("$d")
+      done < <(printf '%s' "$cmd" | grep -oE '(^|[;&|( ])(cd|pushd)[[:space:]]+[^;&| ]+|git[[:space:]]+-C[[:space:]]+[^;&| ]+' \
+               | sed -E 's/^[;&|( ]?(cd|pushd)[[:space:]]+//; s/^git[[:space:]]+-C[[:space:]]+//' | head -5)
+    fi
+    case "$cmd" in *">"*)
+      while IFS= read -r f; do TARGETS+=("$f"); done < <(redirect_files "$cmd" "$CWD" | awk '!seen[$0]++' | head -5) ;;
+    esac ;;
   *) exit 0 ;;
 esac
 

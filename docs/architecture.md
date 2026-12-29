@@ -273,7 +273,8 @@ other than the base (whose default is then the base's committed blob), may hold 
 the ticket chooses it with `project_config: "branch"` in its `state.json`. The pure rule is
 `_wf_project_pick`. Resolving the ticket reads the config under a *bootstrap rule* (the working
 file at the project root, no blob, no choice) so the choice cannot decide which ticket it belongs
-to, and so the status line and the guard (`config-main`) bind the ticket `context` finds. Location
+to, and so the status line and the guard (`config-main`) bind the ticket `context` finds, except one
+recorded on a default branch, which only `context` takes from there. Location
 facts are cached per process by `$PWD`, the copy in use by `$PWD` and ticket; content is never
 cached except a blob's text, immutable by sha.
 
