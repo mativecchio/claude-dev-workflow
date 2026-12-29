@@ -545,4 +545,4 @@ Log entries and tech debt with no id, and why:
 | WF-40 — `set-state` never writes in another ticket through the pointer | 2026-12-23 | PR #30 |
 | WF-48 — The version notice can suggest a downgrade after `/wf-update` | 2026-12-27 | PR #34 |
 | WF-49 — `/wf-update` accepts a copy inside another repository | 2026-12-27 | PR #34 |
-| WF-51 — A read-only command bound a session to an old ticket of a main clone | 2026-12-29 | `fix/read-only-command-binds-session` |
+| WF-51 — A read-only command bound a session to an old ticket of a main clone | 2026-12-29 | PR #38 |
