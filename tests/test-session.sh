@@ -202,6 +202,19 @@ eq  "also after a heredoc"                      "MA-40" "$(binds "$SB" "$(printf
 eq  "a change saved outside still ties"         "MA-40" "$(binds "$SB" "cd $W40 && git commit -m x > $SB/log.txt")"
 WF_SESSION_ID=r7 bash "$S" bind MA-40 >/dev/null
 has "a redirect into another ticket's checkout asks" "ask" "$(bashc r7 "$SB" "ls > $SB/.worktrees/ma-12/app/log.txt")"
+# What the shell runs in another folder, or inside quotes, is read as it runs it.
+eq  "a cd in a subshell ends with it"           "none"  "$(binds "$SB" "(cd $W40 && git log -1) > log.txt")"
+eq  "and does not hide the write after it"      "MA-40" "$(binds "$W40" "(cd $SB && ls) > src.txt")"
+eq  "popd undoes pushd"                         "none"  "$(binds "$SB" "pushd $W40; popd; ls > log.txt")"
+eq  "a write inside a quoted substitution"      "MA-40" "$(binds "$SB" "x=\"\$(ls \"a\" > $W40/f)\"")"
+eq  "or inside backticks"                       "MA-40" "$(binds "$SB" "x=\"\`ls > $W40/f\`\"")"
+eq  "text after a quoted substitution is text"  "none"  "$(binds "$W40" "echo \"\$(ls \"a\") > b\"")"
+eq  "a commit message in a heredoc is text"     "none"  "$(binds "$W40" "$(printf 'echo "$(cat <<'"'EOF'"'\nit'"'"'s a > b\nEOF\n)"')")"
+eq  "a write in bash -c"                        "MA-40" "$(binds "$W40" "bash -c \"ls > f\"")"
+eq  "but not a > in another program's -c"       "none"  "$(binds "$W40" "python3 -c 'print(1 > 2)'")"
+eq  "a shift in arithmetic is no heredoc"       "MA-40" "$(binds "$SB" "$(printf 'echo $((1<<(2+1)))\nls > %s/f' "$W40")")"
+eq  "nor its comparison a redirect"             "none"  "$(binds "$W40" "(( a > b )) && echo \$((3 > 2))")"
+eq  "the sixth file counts as the first"        "MA-40" "$(binds "$W40" "for i in 1; do ls > $SB/1/a; ls > $SB/2/a; ls > $SB/3/a; ls > $SB/4/a; ls > $SB/5/a; done; ls > f")"
 # A default branch is no ticket's, whatever an old state recorded.
 OLD="$SB/app/.claude/workflow/MA-90"; mkdir -p "$OLD"; echo '{"branch":"develop"}' > "$OLD/state.json"
 eq  "a clone on develop is not an old ticket's" "" "$(bash "$S" ticket "$SB/app")"
@@ -267,6 +280,8 @@ jq '.specs_root = "." | .workspace.key = "fe"' "$SB/config.keep" > "$TR/config.j
 eq  "a slice's is, before its state.json"   "" "$(edit m2 "$SB/app" "$SB/app/002-fe/plan.md")"
 eq  "and any with a state.json"                 "" "$(edit m2 "$Q" "$SB/app/notes/plan.md")"
 rm -r "$SB/app/notes" "$SB/app/docs"; mv "$SB/config.keep" "$TR/config.json"
+eq  "a redirect into a ticket's folder is silent too" "" "$(mkdir -p "$TR/MA-50"; bashc m2 "$Q" "ls > $TR/MA-50/log.txt")"
+has "but not one beside it"                     "ask" "$(bashc m2 "$Q" "ls > $TR/MA-50/log.txt; ls > $TR/log.txt")"
 bashc m4 "$SB/app" "git checkout --no-track -b MA-60-y develop" >/dev/null
 eq  "a new branch created there ties to that branch's ticket" "MA-12" "$(jq -r .ticket "$WF_HOME/session-tickets/m4.json")"
 WF_SESSION_ID=m4 bash "$S" bind QUICK-20261207-copy-fix >/dev/null

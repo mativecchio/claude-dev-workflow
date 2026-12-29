@@ -106,8 +106,9 @@ in_ticket_folder() {  # in_ticket_folder <absolute path>
   [ "$(ws_quick_key "$name" || ws_slice_of "$CWD" "$name" || ws_key "$name" "$(ws_pattern "$CWD")")" = "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" ]
 }
 
-# The files a command's redirects write, one per line. Quoted text, comments and
-# heredoc bodies are skipped: a > there writes nothing. A relative path starts at
+# The files a command's redirects write, one per line and folder. Quoted text,
+# comments, arithmetic and heredoc bodies are skipped: a > there writes nothing.
+# What runs inside $( ), backticks or `bash -c` is read. A relative path starts at
 # the last cd; one that needs a variable or a substitution is left out.
 redirect_files() {  # redirect_files <command> <cwd>
   printf '%s\n' "$1" | WS_CWD="$2" LC_ALL=C awk '
@@ -117,48 +118,99 @@ redirect_files() {  # redirect_files <command> <cwd>
       if (p ~ /^~\//) return ENVIRON["HOME"] substr(p, 2)
       return dir == "" ? "" : dir "/" p
     }
+    function found(p,  folder) {
+      folder = p; sub(/[^\/]*$/, "", folder)
+      if (p != "" && !seen[folder]++) print p
+    }
     function word_end() {
       if (!has) return
       if (heredoc) { ends[++n] = w; tabs[n] = (heredoc == 2) }
-      else if (redir) { if (path(w) != "") print path(w) }
-      else { if (prev == "cd" || prev == "pushd") dir = path(w); prev = w }
+      else if (redir) found(path(w))
+      else {
+        if (prev == "pushd") back[++pushed] = dir
+        if (prev == "cd" || prev == "pushd") dir = path(w)
+        else if (w == "popd" && pushed) dir = back[pushed--]
+        else if (prev == "eval" || (prev ~ /^-[a-z]*c$/ && prev2 ~ /^(.*\/)?(ba|da|z)?sh$/)) { script[++scripts] = w; from[scripts] = dir }
+        prev2 = prev; prev = w
+      }
       w = ""; has = var = redir = heredoc = 0
     }
-    BEGIN { dir = ENVIRON["WS_CWD"] }
-    n > done {   # inside a heredoc
-      line = $0; if (tabs[done + 1]) sub(/^\t+/, "", line)
-      if (line == ends[done + 1]) done++
-      next
+    # A subshell or a substitution: what is around it goes on when it closes.
+    function open(k) {
+      kind[++depth] = k; o_dir[depth] = dir; o_w[depth] = w; o_has[depth] = has; o_var[depth] = var
+      o_redir[depth] = redir; o_prev[depth] = prev; o_q[depth] = q
+      w = prev = q = ""; has = var = redir = 0
     }
-    {
-      len = length($0)
+    function shut() {
+      word_end(); prev = ""; redir = 0
+      if (!depth) return
+      dir = o_dir[depth]; w = o_w[depth]; has = o_has[depth]; var = o_var[depth]
+      redir = o_redir[depth]; prev = o_prev[depth]; q = o_q[depth--]
+    }
+    # The position where (( ... )) ends; 0 when it does not end on its line.
+    function arithmetic(t, i,  level, c) {
+      for (; i <= length(t); i++) {
+        c = substr(t, i, 1)
+        if (c == "(") level++
+        else if (c == ")" && --level == 0) return substr(t, i - 1, 1) == ")" ? i : 0
+      }
+      return 0
+    }
+    function scan(t,  len, i, c, d, e, rest) {
+      if (n > done) {   # inside a heredoc
+        if (tabs[done + 1]) sub(/^\t+/, "", t)
+        if (t == ends[done + 1]) done++
+        return
+      }
+      len = length(t)
       for (i = 1; i <= len; i++) {
-        c = substr($0, i, 1); d = substr($0, i + 1, 1)
-        if (q != "") {
-          if (c == q) q = ""
-          else if (c == "\\" && q == "\"") { w = w d; i++ }
-          else { if (q == "\"" && (c == "$" || c == "`")) var = 1; w = w c }
-        }
-        else if (c == "\"" || c == "\047") { q = c; has = 1 }
+        c = substr(t, i, 1); d = substr(t, i + 1, 1)
+        if (q == "\047") { if (c == q) q = ""; else w = w c }
         else if (c == "\\") { if (i < len) { w = w d; has = 1 }; i++ }
+        else if (c == "`") { if (depth && kind[depth] == c) shut(); else { has = var = 1; open(c) } }
+        else if (c == "$") {
+          has = var = 1; w = w c
+          if (d == "(") {
+            if (substr(t, i + 2, 1) == "(" && (e = arithmetic(t, i + 1))) i = e
+            else { i++; open(")") }
+          }
+        }
+        else if (c == "\"") { q = (q == c ? "" : c); has = 1 }
+        else if (q != "") w = w c
+        else if (c == "\047") { q = c; has = 1 }
         else if (c == "#" && !has) break
         else if (c == " " || c == "\t") word_end()
-        else if (c ~ /[;&|()]/) { word_end(); prev = ""; redir = 0 }
+        else if (c == "(") {
+          word_end(); prev = ""; redir = 0
+          if (d == "(" && (e = arithmetic(t, i))) i = e
+          else open(")")
+        }
+        else if (c == ")") shut()
+        else if (c ~ /[;&|]/) { word_end(); prev = ""; redir = 0 }
         else if (c == "<") {
           word_end()
-          if (substr($0, i, 3) == "<<<") i += 2
-          else if (d == "<") { i++; heredoc = 1; if (substr($0, i + 1, 1) == "-") { heredoc = 2; i++ } }
+          if (substr(t, i, 3) == "<<<") i += 2
+          else if (d == "<") { i++; heredoc = 1; if (substr(t, i + 1, 1) == "-") { heredoc = 2; i++ } }
         }
         else if (c == ">") {
           if (w ~ /^[0-9]+$/) { w = ""; has = 0 } else word_end()
-          rest = substr($0, i + 1)
+          rest = substr(t, i + 1)
           if (rest ~ /^&[0-9-]/) i += 2                    # 2>&1
           else { redir = 1; if (rest ~ /^[>|&]/) i++ }     # >> >| >&file
         }
-        else { if (c == "$" || c == "`") var = 1; w = w c; has = 1 }
+        else { w = w c; has = 1 }
       }
       if (q != "") w = w "\n"
-      else if (substr($0, len) != "\\") { word_end(); prev = "" }
+      else if (substr(t, len) != "\\") { word_end(); prev = "" }
+    }
+    BEGIN { dir = ENVIRON["WS_CWD"] }
+    { scan($0) }
+    END {
+      for (s = 1; s <= scripts; s++) {
+        dir = from[s]; w = prev = q = ""; has = var = redir = heredoc = n = done = depth = pushed = 0
+        lines = split(script[s], line, "\n")
+        for (l = 1; l <= lines; l++) scan(line[l])
+      }
     }' 2>/dev/null
 }
 
@@ -190,7 +242,13 @@ case "$TOOL" in
                | sed -E 's/^[;&|( ]?(cd|pushd)[[:space:]]+//; s/^git[[:space:]]+-C[[:space:]]+//' | head -5)
     fi
     case "$cmd" in *">"*)
-      while IFS= read -r f; do TARGETS+=("$f"); done < <(redirect_files "$cmd" "$CWD" | awk '!seen[$0]++' | head -5) ;;
+      tops=$'\n'
+      while IFS= read -r f; do
+        top="$(git -C "$(ws_existing_dir "$f")" rev-parse --show-toplevel 2>/dev/null)" || continue
+        in_ticket_folder "$f" && continue
+        case "$tops" in *$'\n'"$top"$'\n'*) continue ;; esac   # one file per checkout is enough
+        tops+="$top"$'\n'; TARGETS+=("$f")
+      done < <(redirect_files "$cmd" "$CWD") ;;
     esac ;;
   *) exit 0 ;;
 esac
