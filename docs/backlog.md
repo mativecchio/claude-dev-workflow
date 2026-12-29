@@ -167,6 +167,24 @@ WF-9 needs the same decision, for a session opened in a project's workspace.
 Also: the status line suggests `(/rename <ticket>)` whenever the session's name is not the ticket
 in upper case, so a name the user chose ("repo-backlog") is flagged as wrong.
 
+### WF-54 — Commands whose redirects the session guard still misreads
+
+**Status:** ready · **Horizon:** later · **Lane:** product
+**Depends on:** — · **Needs you:** —
+**Area:** sessions · **Opened:** 2026-12-29
+
+Left by the fourth review round of WF-51, all in `redirect_files` (`hooks/wf-session-guard.sh`):
+
+- `docker-compose`, `adb` or `sail` behind a known wrapper (`timeout 60 docker-compose exec app sh -c '… > f'`)
+  is read as a write in this checkout.
+- `bash -c` behind `gtimeout`, `flock`, `setsid`, `doas`, `ionice` or `/usr/bin/time` is not read.
+- A script behind `env -C <dir>` is not read, not even its absolute paths.
+- An input redirect before the command (`< list xargs sh -c '…'`) hides its script.
+- An `eval` inside an `eval`, after a `cd`, puts the outer one's redirect in the wrong folder.
+
+The reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
+it with what `bash` writes on random commands, and weigh reading less instead.
+
 ### WF-11 — Calibrate the complexity rubric
 
 **Status:** parked · **Lane:** foundation
