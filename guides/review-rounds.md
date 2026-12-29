@@ -44,7 +44,7 @@ race among them. Compare with the `known_races` it prints: the same mechanism ke
      included, is a *scope* stop.
    - Minor findings never add a round. Fix the trivial ones in the same commit; the others go to
      `--left` at the end, as does a valid finding the user declines, with the reason.
-   - Nothing to fix after all → `close done --left "..."`.
+   - Nothing to fix after all → `close done --left "minor: <summary> (not a bug: <why>)"`, one per finding.
    - `fix` prints no range: there is nothing to review until a fix is committed.
 2. **Verify** — run the tests of what changed, and the full `wf-checks.sh` before the review of round
    2 and later, since it may be the last. Red → no commit and no review until they pass. If they
@@ -85,9 +85,10 @@ Show what is left and ask. The cycle stays open while the user decides.
 
 To go on after `same-race` or `round-limit`: `close <reason>`, then `start user` with what is still to
 fix. A redesigned mechanism gets a new `--race` name; a patch the user insists on is started without
-`--race`. When the user stops there instead, `close <reason> --left "important: ..."`. A close for
-`same-race`, `round-limit` or `checks` leaves every important finding still open even when `--left`
-does not name it, so the merge check sees it; `done` and `scope` leave only what `--left` names.
+`--race`. When the user stops there instead, `close <reason> --left "important: ..."`. Any close
+leaves every important finding still open that `--left` does not name, so the merge check sees it.
+A finding that turned out not to apply is named with its own summary and the reason:
+`--left "minor: <its summary> (not a bug: <why>)"`.
 
 ## The end
 

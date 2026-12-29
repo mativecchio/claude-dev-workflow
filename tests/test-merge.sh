@@ -138,6 +138,7 @@ cd /x \\\\&& gh pr merge 1	gh|/x|1|;
 caffeinate -i gh pr merge 12 --squash	gh|?|12|?;
 doas /usr/bin/gh pr merge 3	gh|?|3|?;
 stdbuf -oL glab mr merge 4	glab|?|4|;
+echo gh pr merge 1 | bash	gh|?|1|?;
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
@@ -419,6 +420,10 @@ eq "a command that only mentions merge, in this worktree's path, passes" "" "$(h
 eq "without an event" "$n" "$(EV | wc -l)"
 OUT="$(hk PreToolUse 'gh pr merge' default x; echo "rc=$?")"
 has "always exit 0" "rc=0" "$OUT"
+printf '#!/bin/bash\n. "%s/scripts/wf-merge-rules.sh"\nwm_merge_calls() { printf "gh\\t\\t1\\t\\n"; return 1; }\n' "$REPO" > "$SB/inst/scripts/wf-merge-rules.sh.part"
+cp "$SB/inst/scripts/wf-merge-rules.sh" "$SB/inst/rules.full"; mv "$SB/inst/scripts/wf-merge-rules.sh.part" "$SB/inst/scripts/wf-merge-rules.sh"
+has "a command read in part still asks about the merges found" "it is not known what the rest of the command does" "$(why "$(hs 'gh pr merge 1')")"
+mv "$SB/inst/rules.full" "$SB/inst/scripts/wf-merge-rules.sh"
 ( . "$REPO/scripts/wf-merge-rules.sh"; wm__words() { return 1; }; wm_merge_calls 'gh pr merge 1' >/dev/null ); r=$?
 [ "$r" -ne 0 ] && ok "a parser failure is not taken for no merge" || bad "a parser failure is not taken for no merge" "non-zero" "$r"
 eq "another tool passes" "" "$(printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"command":"gh pr merge"}}' | bash "$HOOK")"

@@ -96,15 +96,14 @@ wr_fold() {  # <repo> <branch>
            | .findings = ($l.findings // [] | items) | add_minors($l)
            | .anchor = ($l | point) | .reviewed = .anchor | add_races($l) end
        elif $l.kind == "close" and .cycle == "open" then
-         # A close forced by a stop leaves what is still open, named or not: it
-         # cannot make it disappear from what the merge check reads. done and
-         # scope say what is left themselves (a false positive is not).
+         # A close leaves every important finding still open unless --left names
+         # it, with any severity: naming it is the decision (a false positive
+         # goes as "minor: <its summary> (not a bug: why)"). A close cannot make
+         # one vanish.
          .cycle = "closed" | .reason = $l.reason | .left = ($l.left // [] | items)
-         | if (.reason | IN("round-limit", "same-race", "checks")) then
-             .left as $named
-             | .left += [.findings[] | select(.severity == "important")
-                         | select((.summary | norm) as $s | all($named[]; (.summary | norm) != $s))]
-           else . end
+         | .left as $named
+         | .left += [.findings[] | select(.severity == "important")
+                     | select((.summary | norm) as $s | all($named[]; (.summary | norm | startswith($s)) | not))]
          | .closed_at = ($l | point)
        # A yes to merge holds for the exact state it was given in: state_id says which.
        elif $l.kind == "accept" and ($l.state | type) == "string" then .accepted += [$l.state]
@@ -207,8 +206,7 @@ wr_context() {  # [--branch B [--commit C]]
         die 5 "branch '$want' is not in this clone"
     fi
     REPO_NAME="$(basename "$(wf_main_root)")"
-    r="$(wf_ticket_of_branch "$want")" || r="$(record_of_branch "$want")" ||
-      die 2 "branch '$want' names no ticket: there is no record to use"
+    r="$(wf_ticket_of_branch "$want")" || die 2 "branch '$want' names no ticket: there is no record to use"
     TICKET="${r%% *}"; TICKET_SOURCE="${r##* }"; BRANCH="$want"
   else
     TIP="$(git rev-parse HEAD)"
@@ -220,25 +218,6 @@ wr_context() {  # [--branch B [--commit C]]
   BASE_REF="$(bash "$WR_DIR/wf-diff.sh" --base --branch "$TIP" 2>/dev/null | sed -n 's/^base_ref=//p')"
   # Not wf_dir: reading a record must not create the ticket's folder.
   RECORD="$(wf_tickets_root)/$TICKET/reviews.jsonl"
-}
-
-# A branch that names no ticket, whose cycle ran with WF_TICKET: the ticket
-# whose record has lines for this branch of this repo at a commit in its
-# history (not an old branch of the same name), when exactly one has.
-record_of_branch() {
-  local f c ok found=""
-  for f in "$(wf_tickets_root)"/*/reviews.jsonl; do
-    [ -f "$f" ] || continue
-    ok=""
-    while IFS= read -r c; do
-      git merge-base --is-ancestor "$c" "$TIP" 2>/dev/null && { ok=1; break; }
-    done < <(jq -rnR --arg b "$1" --arg r "$REPO_NAME" \
-               'inputs | fromjson? | objects | select(.branch == $b and .repo == $r) | .commit // empty' "$f" 2>/dev/null)
-    [ -n "$ok" ] || continue
-    [ -z "$found" ] || return 1
-    found="$(basename "$(dirname "$f")")"
-  done
-  [ -n "$found" ] && printf '%s record' "$found"
 }
 
 wr_load() {
@@ -358,6 +337,13 @@ cmd_start() {
   [ -n "$BRANCH" ] || die 4 "HEAD is detached: check out the ticket's branch first"
   [ "$BRANCH" != "$(wf_base)" ] || die 4 "'$BRANCH' is the base branch: a cycle runs on the ticket's branch"
   no_pointer
+  # A branch that names no ticket, started with WF_TICKET: the ticket records
+  # it, so status --branch and the merge check find it from anywhere.
+  if [ "$TICKET_SOURCE" = "arg" ] && ! wf_ticket_of_branch "$BRANCH" >/dev/null 2>&1 &&
+     [ -z "$(jq -r '.branch // empty' "$(wf_tickets_root)/$TICKET/state.json" 2>/dev/null)" ]; then
+    wf_set_state branch "$(jq -cn --arg b "$BRANCH" '$b')" 2>/dev/null ||
+      echo "note: could not record $BRANCH in $TICKET's state: the merge check will not find this record" >&2
+  fi
   COMMIT="${COMMIT:-HEAD}"
   in_history "$COMMIT" || die 1 "'$COMMIT' is not in the history of HEAD"
   wr_append start "$COMMIT" "$(jq -cn --arg s "$source" --argjson f "$FINDINGS" --argjson r "$RACES" \

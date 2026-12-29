@@ -79,7 +79,8 @@ SCRIPTS="$(cd "$(dirname "$0")/../scripts" 2>/dev/null && pwd)" || bail "no scri
 [ -f "$SCRIPTS/wf-merge-rules.sh" ] && [ -f "$SCRIPTS/wf-session.sh" ] || bail "wf-merge-rules.sh or wf-session.sh is missing"
 # shellcheck source=../scripts/wf-merge-rules.sh
 . "$SCRIPTS/wf-merge-rules.sh" || bail "wf-merge-rules.sh could not be loaded"
-RAW="$(wm_merge_calls "$CMD" 2>/dev/null)" || bail "the command could not be read"
+# Read only in part: the merges it found are still checked, and asked about.
+RAW="$(wm_merge_calls "$CMD" 2>/dev/null)" || { [ -n "$RAW" ] || bail "the command could not be read"; PARTIAL=1; }
 # A tab is whitespace to read, which would merge empty fields: \037 is not.
 CALLS="$(printf '%s' "$RAW" | tr '\t' '\037')"
 [ -n "$CALLS" ] || exit 0
@@ -134,7 +135,7 @@ ERRF="$(mktemp 2>/dev/null)" || bail "no temporary file"
 trap 'rm -f "$ERRF"' EXIT
 ASKS=""; ACCEPT=""; NOTES=()
 while IFS=$'\037' read -r -u 3 tool dir target repo; do
-  unsure=""
+  unsure=""; [ -n "${PARTIAL:-}" ] && unsure="what the rest of the command does"
   [ "$repo" = "?" ] && { unsure="which repository it merges in"; repo=""; }
   [ "$dir" = "?" ] && { unsure="in which directory it runs"; dir=""; }
   case "$dir" in "") dir="$CWD" ;; "~") dir="$HOME" ;; "~/"*) dir="$HOME/${dir#"~/"}" ;; /*) ;; *) dir="$CWD/$dir" ;; esac
