@@ -113,6 +113,10 @@ rv start code-review >/dev/null
 for i in 1 2 3 4; do edit a.txt "fix$i"; [ "$(state)" = review ] || bad "round $i starts" review "$(state)"; round --important "still wrong"; done
 eq "four rounds, still important: stop" "stop round-limit" "$(get state "$(rv next)") $(get reason "$(rv next)")"
 has "and shows what is left" "finding=important: still wrong" "$(rv next)"
+rv close round-limit >/dev/null
+OUT="$(rv status)"
+eq "a close with no --left keeps the open important finding" "1" "$(get important "$OUT")"
+has "and lists it as left" "left=important: still wrong" "$OUT"
 eq "no range to review at a stop" "" "$(get range "$(rv next)")"
 
 new_repo clean
@@ -327,6 +331,11 @@ edit a.txt later
 OUT="$(rv status)"
 eq "a commit after the close is counted in after_close" "1" "$(get after_close "$OUT")"
 [ "$(get state_id "$OUT")" != "$ID1" ] && ok "and changes state_id" || bad "and changes state_id" "a new id" "$ID1"
+rv start user >/dev/null
+eq "a cycle started again has no after_close" "0" "$(get after_close "$(rv status)")"
+git checkout -q -b chore/no-key-cycle main; edit a.txt nk
+WF_TICKET=MA-1 rv start user >/dev/null; git checkout -q main
+eq "a branch with no key, whose cycle ran with WF_TICKET, is found by its record" "open" "$(get cycle "$(rv status --branch chore/no-key-cycle)")"
 }
 
 t_accept() {

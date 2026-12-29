@@ -135,6 +135,9 @@ cd /a && gh pr merge 1 2>&1	gh|/a|1|;
 cd /x \&& gh pr merge 1	gh|?|1|;
 cd /x\|& gh pr merge 1	gh|?|1|;
 cd /x \\\\&& gh pr merge 1	gh|/x|1|;
+caffeinate -i gh pr merge 12 --squash	gh|?|12|?;
+doas /usr/bin/gh pr merge 3	gh|?|3|?;
+stdbuf -oL glab mr merge 4	glab|?|4|;
 echo '$(gh pr merge 1)'
 cat <<'EOF'\n$(gh pr merge 1)\nEOF
 cat <<EOF\ngh pr merge 1\nEOF
@@ -149,7 +152,7 @@ git merge main
 echo "gh pr merge 1"
 echo 'a; gh pr merge 1'
 # gh pr merge 1
-echo gh pr merge 1
+echo gh pr merge 1	gh|?|1|?;
 ROWS
 }
 
@@ -397,13 +400,18 @@ chmod 644 "$REC"
 chmod 700 "$HOME/.claude/workflow"
 # A copy of the installed layout whose wf-review.sh misbehaves.
 mkdir -p "$SB/inst"; cp -R "$REPO/hooks" "$REPO/scripts" "$SB/inst/"
-printf '#!/bin/bash\ncase "$STUB_REVIEW" in slow) sleep 6 ;; *) echo "branch=$3"; echo "something=else" ;; esac\n' > "$SB/inst/scripts/wf-review.sh"
+printf '#!/bin/bash\ncase "$STUB_REVIEW" in slow) sleep 6 ;; other) echo "branch=feat/MA-7-other" ;; *) echo "branch=$3"; echo "something=else" ;; esac\n' > "$SB/inst/scripts/wf-review.sh"
 SHOOK="$SB/inst/hooks/wf-merge-check.sh"
 hs() { jq -cn --arg c "$1" --arg cwd "$PWD" '{hook_event_name:"PreToolUse", tool_name:"Bash", tool_input:{command:$c}, cwd:$cwd, tool_use_id:"tu-s", permission_mode:"default"}' | bash "$SHOOK"; }
 eq "an unexpected status output passes" "" "$(STUB_REVIEW=garbage hs 'gh pr merge')"
 eq "recording why" "unexpected status output" "$(events merge_check_skipped .data.cause | tail -n 1)"
+has "a record of another branch (an older wf-review.sh) asks" "wf-review.sh may be older than this hook" "$(why "$(STUB_REVIEW=other hs 'gh pr merge')")"
 eq "a status that does not answer passes" "" "$(STUB_REVIEW=slow WF_MERGE_CHECK_STATUS_TIMEOUT=1 hs 'gh pr merge')"
 eq "recording why" "wf-review.sh status did not answer in 1 s" "$(events merge_check_skipped .data.cause | tail -n 1)"
+mv "$SB/inst/scripts/wf-merge-rules.sh" "$SB/inst/rules.bak"
+eq "without its rules it passes" "" "$(hs 'gh pr merge')"
+eq "recording why" "wf-merge-rules.sh or wf-session.sh is missing" "$(events merge_check_skipped .data.cause | tail -n 1)"
+mv "$SB/inst/rules.bak" "$SB/inst/scripts/wf-merge-rules.sh"
 n="$(EV | wc -l)"
 eq "a command that only mentions merge, in this worktree's path, passes" "" "$(hk PreToolUse "git log --grep=merge -- $D")"
 eq "without an event" "$n" "$(EV | wc -l)"

@@ -86,6 +86,7 @@ wr_fold() {  # <repo> <branch>
        if $l.kind == "start" and .cycle == "open" then add_findings($l) | add_minors($l) | add_races($l)
        elif $l.kind == "start" then
          .cycle = "open" | .source = $l.source | .rounds = 0 | .inline = 0 | .repeated = false
+         | .closed_at = null
          | .findings = ($l.findings // [] | items) | .minors = [] | .left = [] | .reason = ""
          | .anchor = ($l | point) | .first = (.first // .anchor) | add_minors($l) | add_races($l)
        elif $l.kind == "round" and .cycle == "open" then
@@ -95,7 +96,10 @@ wr_fold() {  # <repo> <branch>
            | .findings = ($l.findings // [] | items) | add_minors($l)
            | .anchor = ($l | point) | .reviewed = .anchor | add_races($l) end
        elif $l.kind == "close" and .cycle == "open" then
+         # An important finding still open is left too, named or not: a close
+         # cannot make it disappear from what the merge check reads.
          .cycle = "closed" | .reason = $l.reason | .left = ($l.left // [] | items)
+         | .left += ([.findings[] | select(.severity == "important")] - .left)
          | .closed_at = ($l | point)
        # A yes to merge holds for the exact state it was given in: state_id says which.
        elif $l.kind == "accept" and ($l.state | type) == "string" then .accepted += [$l.state]
@@ -197,7 +201,9 @@ wr_context() {  # [--branch B [--commit C]]
         TIP="$(git rev-parse --verify --quiet "refs/remotes/$(git remote | head -1)/$want^{commit}")" ||
         die 5 "branch '$want' is not in this clone"
     fi
-    r="$(wf_ticket_of_branch "$want")" || die 2 "branch '$want' names no ticket: there is no record to use"
+    REPO_NAME="$(basename "$(wf_main_root)")"
+    r="$(wf_ticket_of_branch "$want")" || r="$(record_of_branch "$want")" ||
+      die 2 "branch '$want' names no ticket: there is no record to use"
     TICKET="${r%% *}"; TICKET_SOURCE="${r##* }"; BRANCH="$want"
   else
     TIP="$(git rev-parse HEAD)"
@@ -209,6 +215,19 @@ wr_context() {  # [--branch B [--commit C]]
   BASE_REF="$(bash "$WR_DIR/wf-diff.sh" --base --branch "$TIP" 2>/dev/null | sed -n 's/^base_ref=//p')"
   # Not wf_dir: reading a record must not create the ticket's folder.
   RECORD="$(wf_tickets_root)/$TICKET/reviews.jsonl"
+}
+
+# A branch that names no ticket, whose cycle ran with WF_TICKET: the ticket
+# whose record has lines for this branch of this repo, when exactly one has.
+record_of_branch() {
+  local f found=""
+  for f in "$(wf_tickets_root)"/*/reviews.jsonl; do
+    [ -f "$f" ] || continue
+    jq -e --arg b "$1" --arg r "$REPO_NAME" 'select(.branch == $b and .repo == $r)' "$f" >/dev/null 2>&1 || continue
+    [ -z "$found" ] || return 1
+    found="$(basename "$(dirname "$f")")"
+  done
+  [ -n "$found" ] && printf '%s record' "$found"
 }
 
 wr_load() {

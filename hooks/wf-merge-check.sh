@@ -70,16 +70,22 @@ if [ "$EVENT" = "PostToolUse" ]; then
 fi
 [ "$EVENT" = "PreToolUse" ] || exit 0
 
-SCRIPTS="$(cd "$(dirname "$0")/../scripts" 2>/dev/null && pwd)" || exit 0
-[ -f "$SCRIPTS/wf-merge-rules.sh" ] && [ -f "$SCRIPTS/wf-session.sh" ] || exit 0
+# The command may merge: from here every way out unchecked is recorded.
+bail() {  # bail <cause>: the hook cannot do its check, so the merge passes
+  record merge_check_skipped "" "$(jq -cn --arg c "$1" --arg id "$USE_ID" '{cause:$c, tool_use_id:$id}')"
+  exit 0
+}
+SCRIPTS="$(cd "$(dirname "$0")/../scripts" 2>/dev/null && pwd)" || bail "no scripts folder beside the hook"
+[ -f "$SCRIPTS/wf-merge-rules.sh" ] && [ -f "$SCRIPTS/wf-session.sh" ] || bail "wf-merge-rules.sh or wf-session.sh is missing"
 # shellcheck source=../scripts/wf-merge-rules.sh
-. "$SCRIPTS/wf-merge-rules.sh" || exit 0
+. "$SCRIPTS/wf-merge-rules.sh" || bail "wf-merge-rules.sh could not be loaded"
+RAW="$(wm_merge_calls "$CMD" 2>/dev/null)" || bail "the command could not be read"
 # A tab is whitespace to read, which would merge empty fields: \037 is not.
-CALLS="$(wm_merge_calls "$CMD" 2>/dev/null | tr '\t' '\037')" || exit 0
+CALLS="$(printf '%s' "$RAW" | tr '\t' '\037')"
 [ -n "$CALLS" ] || exit 0
 WS_LIB="$SCRIPTS/wf-lib.sh"
 # Only the functions (ws_with_timeout): wf-session.sh's main part runs on its argument.
-eval "$(sed -n '/^# ── main/q;p' "$SCRIPTS/wf-session.sh")" 2>/dev/null || exit 0
+eval "$(sed -n '/^# ── main/q;p' "$SCRIPTS/wf-session.sh")" 2>/dev/null || bail "wf-session.sh could not be loaded"
 TIMEOUT="${WF_MERGE_CHECK_TIMEOUT:-5}"
 STATUS_TIMEOUT="${WF_MERGE_CHECK_STATUS_TIMEOUT:-20}"   # tests shorten it
 
@@ -124,7 +130,7 @@ pr_head() {  # pr_head <tool> <dir> <target> <repo>
   printf '%s' "$out"
 }
 
-ERRF="$(mktemp 2>/dev/null)" || exit 0
+ERRF="$(mktemp 2>/dev/null)" || bail "no temporary file"
 trap 'rm -f "$ERRF"' EXIT
 ASKS=""; ACCEPT=""; NOTES=()
 while IFS=$'\037' read -r -u 3 tool dir target repo; do

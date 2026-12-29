@@ -19,6 +19,10 @@ from facts about the checkout, not from a memory written earlier.
 
 No source → `context` fails and asks for the ticket. Never guess one.
 
+`wf-lib.sh ticket-of-branch <branch>` resolves another branch than the checked-out one with `state`,
+`slice` and `branch` only: neither `arg` nor `pointer`, which belong to the session, not to that branch.
+`wf-review.sh status --branch` adds one more: the ticket whose review record has lines for that branch.
+
 Until a new ticket has its branch, pass it explicitly: `wf-lib.sh context <ticket>`, and prefix
 the later `wf-lib.sh` calls with `WF_TICKET=<ticket>`. Once the branch exists, record it with
 `WF_TICKET=<ticket> wf-lib.sh set-state branch '"<branch>"'`; from then on any checkout of that branch

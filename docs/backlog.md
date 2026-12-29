@@ -29,7 +29,7 @@ document does after WF-2.
 
 ### WF-5 — Ask before a merge or a close that is missing something
 
-**Status:** ready · **Horizon:** next · **Lane:** product
+**Status:** in progress · **Horizon:** next · **Lane:** product
 **Depends on:** — (WF-4 done, PR #17: read the review record with `wf-review.sh status`) · **Needs you:** —
 **Ticket:** QUICK-20261217-merge-check · **Area:** gates · **Opened:** 2026-12-16
 
@@ -54,7 +54,9 @@ UI, `gh api …/merge`, a local `git merge` into the base plus push, a merge ins
 not when it lands), and a merge by branch name or of the current branch, which reads the local tip,
 so commits pushed from another clone are not seen. A command that changes directory or sets
 `GH_REPO` and also has a substitution, subshell, pipe, heredoc, background `&` or compound command
-asks: where its merge runs is not read.
+asks: where its merge runs is not read, and so does `gh pr merge` behind a word it does not know
+(`caffeinate`, `doas`, even `echo`). In dontAsk the gate is advisory: nothing tells the user's yes
+from the model running the printed `accept-merge` on its own.
 Verified on 2026-12-26 with the hook installed, in auto mode: `gh pr merge` of a PR that does not
 exist opened the dialog with the hook's reason and recorded `merge_ask`; after the yes, gh failed
 and no `merge_accepted` was recorded (PostToolUse runs only on success). Then a throwaway draft PR

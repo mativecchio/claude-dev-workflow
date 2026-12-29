@@ -82,7 +82,7 @@ Multi-ticket: the root state only tracks which ticket is active, everything else
 | Active-ticket pointer | `.claude/workflow/state.json` → `{ "activeTicket": "BC-XXXX" }` | Persists across commands within a project |
 | Per-ticket state | `.claude/workflow/{ticketId}/state.json` | Stage, progress, saved branch, optional `notes` (retroactive tickets) |
 | Cross-session artifacts | `.claude/workflow/{ticketId}/plan.md`, `refinement-summary.md`, `review-findings.md` | Handoff between stages, scoped to one ticket |
-| Review rounds | `.claude/workflow/{ticketId}/reviews.jsonl` | Append-only, one ticket: what `wf-review.sh` recorded as reviewed, per repo and branch. Not in `state.json`, which loses concurrent writes |
+| Review rounds | `.claude/workflow/{ticketId}/reviews.jsonl` | Append-only, one ticket: what `wf-review.sh` recorded as reviewed, per repo and branch, and the merges the user accepted in the chat (`accept` lines). Not in `state.json`, which loses concurrent writes |
 | Historical log | `~/.claude/workflow/flow-history.json` | Cross-project, used by retrospective and by contract-risk checks in `wf-analyze` |
 | Telemetry | `~/.claude/workflow/events.jsonl` | Append-only, cross-project, never pruned |
 | Workflow changelog | `~/.claude/workflow/improvements.md` | Every change applied to the workflow, with its evidence (brainstorm §0) |

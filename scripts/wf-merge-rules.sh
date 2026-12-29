@@ -252,11 +252,21 @@ wm_merge_calls() {
             continue
           }
           if (pass == 1) continue
+          # The words of a merge further on, after a wrapper this does not know
+          # (caffeinate, doas…): where it runs is not told, and the hook asks.
+          lost = 0
+          if (!((base == "gh" && $(k + 1) == "pr" || base == "glab" && $(k + 1) == "mr") && $(k + 2) == "merge"))
+            for (j = k + 1; j + 2 <= NF; j++) {
+              b = $j; sub(/.*\//, "", b)
+              if ((b == "gh" && $(j + 1) == "pr" || b == "glab" && $(j + 1) == "mr") && $(j + 2) == "merge") {
+                k = j; base = b; lost = 1; break
+              }
+            }
           if (base == "gh" && $(k + 1) == "pr" && $(k + 2) == "merge") { tool = "gh"; vf = "^(-R|--repo|-b|--body|-F|--body-file|-t|--subject|-A|--author-email|--match-head-commit)$"; vs = "^-[RbFtA]." }
           else if (base == "glab" && $(k + 1) == "mr" && $(k + 2) == "merge") { tool = "glab"; vf = "^(-R|--repo|-m|--message|--squash-message|--sha)$"; vs = "^-[Rm]." }
           else continue
           target = ""; repo = ""; skip = 0
-          if (tool == "gh") repo = (st && anyrepo) ? "?" : seen ? envrepo : gh_repo
+          if (tool == "gh") repo = (lost || st && anyrepo) ? "?" : seen ? envrepo : gh_repo
           for (j = k + 3; j <= NF; j++) {
             a = $j
             if (a == "--help" || a == "-h" || a == "--disable-auto") { skip = 1; break }
@@ -267,7 +277,7 @@ wm_merge_calls() {
             if (a ~ /^-/) continue
             if (target == "") target = a
           }
-          d = (st && anydir) ? "?" : (cdir == "" ? dir : join(dir, cdir))
+          d = (lost || st && anydir) ? "?" : (cdir == "" ? dir : join(dir, cdir))
           if (!skip) printf "%s\t%s\t%s\t%s\n", tool, clean(d), clean(target), clean(repo)
         }
       }
