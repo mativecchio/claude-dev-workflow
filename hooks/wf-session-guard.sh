@@ -106,7 +106,7 @@ in_ticket_folder() {  # in_ticket_folder <absolute path>
   [ "$(ws_quick_key "$name" || ws_slice_of "$CWD" "$name" || ws_key "$name" "$(ws_pattern "$CWD")")" = "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" ]
 }
 
-# The files a command's redirects write, one per line and folder. Quoted text,
+# The files a command's redirects write, one per line. Quoted text,
 # comments, arithmetic and heredoc bodies are skipped: a > there writes nothing.
 # What runs inside $( ), backticks or `bash -c` is read. A relative path starts at
 # the last cd; one that needs a variable or a substitution is left out.
@@ -118,41 +118,42 @@ redirect_files() {  # redirect_files <command> <cwd>
       if (p ~ /^~\//) return ENVIRON["HOME"] substr(p, 2)
       return dir == "" ? "" : dir "/" p
     }
-    function found(p,  folder) {
-      folder = p; sub(/[^\/]*$/, "", folder)
-      if (p != "" && !seen[folder]++) print p
-    }
+    function found(p) { if (p != "" && !seen[p]++) print p }
+    # cmd is the command so far: cd, popd or `bash -c` count only where one starts.
     function word_end() {
       if (!has) return
       if (heredoc) { ends[++n] = w; tabs[n] = (heredoc == 2) }
       else if (redir) found(path(w))
       else {
-        if (prev == "pushd") back[++pushed] = dir
-        if (prev == "cd" || prev == "pushd") dir = path(w)
-        else if (w == "popd" && pushed) dir = back[pushed--]
-        else if (prev == "eval" || (prev ~ /^-[a-z]*c$/ && prev2 ~ /^(.*\/)?(ba|da|z)?sh$/)) { script[++scripts] = w; from[scripts] = dir }
-        prev2 = prev; prev = w
+        if (cmd == "pushd ") back = dir "\n" back
+        if (cmd == "cd " || cmd == "pushd ") dir = path(w)
+        else if (cmd == "" && w == "popd" && back != "") { dir = substr(back, 1, index(back, "\n") - 1); back = substr(back, length(dir) + 2) }
+        else if (cmd ~ /^([^ ]*\/)?(ba|da|z)?sh -[a-z]*c $/) { script[++scripts] = w; from[scripts] = dir }
+        if (w == "in" && cmd ~ /^case /) pattern = 1
+        else if (w == "esac") pattern = 0
+        if (cmd != "" || w !~ /^([{!]|then|do|else|elif|if|while|until|time|[A-Za-z_][A-Za-z0-9_]*=.*)$/) cmd = substr(cmd w " ", 1, 200)
       }
       w = ""; has = var = redir = heredoc = 0
     }
     # A subshell or a substitution: what is around it goes on when it closes.
     function open(k) {
       kind[++depth] = k; o_dir[depth] = dir; o_w[depth] = w; o_has[depth] = has; o_var[depth] = var
-      o_redir[depth] = redir; o_prev[depth] = prev; o_q[depth] = q
-      w = prev = q = ""; has = var = redir = 0
+      o_redir[depth] = redir; o_cmd[depth] = cmd; o_q[depth] = q; o_back[depth] = back; o_pattern[depth] = pattern
+      w = cmd = q = ""; has = var = redir = pattern = 0
     }
     function shut() {
-      word_end(); prev = ""; redir = 0
+      word_end(); cmd = ""; redir = 0
+      if (pattern) { pattern = 0; return }   # case x in a)
       if (!depth) return
       dir = o_dir[depth]; w = o_w[depth]; has = o_has[depth]; var = o_var[depth]
-      redir = o_redir[depth]; prev = o_prev[depth]; q = o_q[depth--]
+      redir = o_redir[depth]; cmd = o_cmd[depth]; back = o_back[depth]; pattern = o_pattern[depth]; q = o_q[depth--]
     }
     # The position where (( ... )) ends; 0 when it does not end on its line.
     function arithmetic(t, i,  level, c) {
       for (; i <= length(t); i++) {
         c = substr(t, i, 1)
         if (c == "(") level++
-        else if (c == ")" && --level == 0) return substr(t, i - 1, 1) == ")" ? i : 0
+        else if (c == ")" && --level == 1) return substr(t, i + 1, 1) == ")" ? i + 1 : 0
       }
       return 0
     }
@@ -166,7 +167,7 @@ redirect_files() {  # redirect_files <command> <cwd>
       for (i = 1; i <= len; i++) {
         c = substr(t, i, 1); d = substr(t, i + 1, 1)
         if (q == "\047") { if (c == q) q = ""; else w = w c }
-        else if (c == "\\") { if (i < len) { w = w d; has = 1 }; i++ }
+        else if (c == "\\") { if (i < len) { w = w (q != "" && d !~ /[$`"\\]/ ? c : "") d; has = 1 }; i++ }
         else if (c == "`") { if (depth && kind[depth] == c) shut(); else { has = var = 1; open(c) } }
         else if (c == "$") {
           has = var = 1; w = w c
@@ -174,6 +175,7 @@ redirect_files() {  # redirect_files <command> <cwd>
             if (substr(t, i + 2, 1) == "(" && (e = arithmetic(t, i + 1))) i = e
             else { i++; open(")") }
           }
+          else if (d == "{" && (e = index(substr(t, i), "}"))) i += e - 1
         }
         else if (c == "\"") { q = (q == c ? "" : c); has = 1 }
         else if (q != "") w = w c
@@ -181,12 +183,14 @@ redirect_files() {  # redirect_files <command> <cwd>
         else if (c == "#" && !has) break
         else if (c == " " || c == "\t") word_end()
         else if (c == "(") {
-          word_end(); prev = ""; redir = 0
+          word_end(); redir = 0
+          if (pattern) continue
+          cmd = ""
           if (d == "(" && (e = arithmetic(t, i))) i = e
           else open(")")
         }
         else if (c == ")") shut()
-        else if (c ~ /[;&|]/) { word_end(); prev = ""; redir = 0 }
+        else if (c ~ /[;&|]/) { word_end(); cmd = ""; redir = 0; if (c d == ";;") { pattern = 1; i++ } }
         else if (c == "<") {
           word_end()
           if (substr(t, i, 3) == "<<<") i += 2
@@ -201,13 +205,13 @@ redirect_files() {  # redirect_files <command> <cwd>
         else { w = w c; has = 1 }
       }
       if (q != "") w = w "\n"
-      else if (substr(t, len) != "\\") { word_end(); prev = "" }
+      else if (substr(t, len) != "\\") { word_end(); cmd = "" }
     }
     BEGIN { dir = ENVIRON["WS_CWD"] }
     { scan($0) }
     END {
       for (s = 1; s <= scripts; s++) {
-        dir = from[s]; w = prev = q = ""; has = var = redir = heredoc = n = done = depth = pushed = 0
+        dir = from[s]; w = cmd = q = back = ""; has = var = redir = heredoc = pattern = n = done = depth = 0
         lines = split(script[s], line, "\n")
         for (l = 1; l <= lines; l++) scan(line[l])
       }
