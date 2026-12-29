@@ -29,8 +29,8 @@ document does after WF-2.
 
 ### WF-5 — Ask before a merge or a close that is missing something
 
-**Status:** blocked · **Horizon:** next · **Lane:** product
-**Depends on:** — (WF-4 done) · **Needs you:** —
+**Status:** in progress · **Horizon:** next · **Lane:** product
+**Depends on:** — (WF-4 done, PR #17: read the review record with `wf-review.sh status`) · **Needs you:** —
 **Ticket:** QUICK-20261217-merge-check · **Area:** gates · **Opened:** 2026-12-16
 
 Merge: ask (not block) when the review rounds are not done or left important findings, and get the
@@ -42,6 +42,28 @@ validate and test always would have stopped 7 of the 10 merged PRs; `wf-gate.sh`
 not `gh pr merge`, and recorded no gate event in 216. Untried here: hooks receive `agent_type`, and
 a hook's "ask" still prompts in auto mode. What was reviewed is read with `wf-review.sh status`
 (`cycle`, `rounds`, `unreviewed`, `important`, `left`). Full track.
+
+Two MRs: the merge check first (`hooks/wf-merge-check.sh`), the close check after it is merged.
+Probed on 2026-12-23 with a PreToolUse hook answering "ask", one session per permission mode: the
+dialog appears in `default`, `auto` and `bypassPermissions` (in bypassPermissions too, and a "no"
+stops the command); in `dontAsk` no dialog appears and the command runs, so there the hook denies
+and the user's yes is given in the chat and recorded with `wf-review.sh accept-merge`. Every mode
+passes `permission_mode` and `tool_use_id`. Known limits of the merge check: a merge from the web
+UI, `gh api …/merge`, a local `git merge` into the base plus push, a merge inside `bash -c "…"` or
+`eval`, ANSI-C quoting (`$'…'`) holding an escaped quote, a merge run through `xargs` or `find -exec`, `gh pr merge --auto` (asked when it is enabled,
+not when it lands), and a merge by branch name or of the current branch, which reads the local tip,
+so commits pushed from another clone are not seen. A command that changes directory or sets
+`GH_REPO` and also has a substitution, subshell, pipe, heredoc, background `&` or compound command
+asks: where its merge runs is not read, and so does `gh pr merge` behind a word it does not know
+(`caffeinate`, `doas`), or printed into a shell (`echo … | bash`). In dontAsk the gate is advisory:
+nothing tells the user's yes from the model running the printed `accept-merge` on its own. A close's
+`--left` names a finding by its summary, or the summary followed by ` (`: when one important finding's
+summary is another's followed by ` (`, naming the longer one names both.
+Verified on 2026-12-26 with the hook installed, in auto mode: `gh pr merge` of a PR that does not
+exist opened the dialog with the hook's reason and recorded `merge_ask`; after the yes, gh failed
+and no `merge_accepted` was recorded (PostToolUse runs only on success). Then a throwaway draft PR
+with an open review cycle (closed unmerged): the hook resolved it through gh, read its branch's
+record and asked "its review cycle is still open".
 
 ### WF-6 — Record code written with no spec or an unapproved plan
 

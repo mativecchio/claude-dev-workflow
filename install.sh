@@ -321,8 +321,8 @@ fi
 # --- Telemetry (docs/brainstorm-metrics-and-complexity.md §3.2) --------------
 echo "→ Installing hooks..."
 mkdir -p "$HOOKS_DIR"
-cp "$REPO_DIR/hooks/wf-telemetry.sh" "$REPO_DIR/hooks/wf-gate.sh" "$REPO_DIR/hooks/wf-shape.sh" "$REPO_DIR/hooks/wf-daily-hook.sh" "$REPO_DIR/hooks/wf-prod-guard.sh" "$REPO_DIR/hooks/wf-session-guard.sh" "$REPO_DIR/hooks/wf-ready.sh" "$HOOKS_DIR/"
-chmod +x "$HOOKS_DIR/wf-telemetry.sh" "$HOOKS_DIR/wf-gate.sh" "$HOOKS_DIR/wf-shape.sh" "$HOOKS_DIR/wf-daily-hook.sh" "$HOOKS_DIR/wf-prod-guard.sh" "$HOOKS_DIR/wf-session-guard.sh" "$HOOKS_DIR/wf-ready.sh"
+cp "$REPO_DIR/hooks/wf-telemetry.sh" "$REPO_DIR/hooks/wf-gate.sh" "$REPO_DIR/hooks/wf-shape.sh" "$REPO_DIR/hooks/wf-daily-hook.sh" "$REPO_DIR/hooks/wf-prod-guard.sh" "$REPO_DIR/hooks/wf-session-guard.sh" "$REPO_DIR/hooks/wf-ready.sh" "$REPO_DIR/hooks/wf-merge-check.sh" "$HOOKS_DIR/"
+chmod +x "$HOOKS_DIR/wf-telemetry.sh" "$HOOKS_DIR/wf-gate.sh" "$HOOKS_DIR/wf-shape.sh" "$HOOKS_DIR/wf-daily-hook.sh" "$HOOKS_DIR/wf-prod-guard.sh" "$HOOKS_DIR/wf-session-guard.sh" "$HOOKS_DIR/wf-ready.sh" "$HOOKS_DIR/wf-merge-check.sh"
 # 0.5.1 shipped a SessionStart hook for the update notice. It fired, but its
 # stdout never reached the terminal, so the notice moved into wf-lib.sh
 # `context`. Remove the leftover from any machine that installed that version.
@@ -345,18 +345,22 @@ else
          echo "  ✓ The previous status line keeps running after the ticket one ($WORKFLOW_DIR/statusline-chain)" ;;
     esac
     TMP="$(mktemp)"
-    jq --arg h "$HOOKS_DIR/wf-telemetry.sh" --arg g "$HOOKS_DIR/wf-gate.sh" --arg s "$HOOKS_DIR/wf-shape.sh" --arg d "$HOOKS_DIR/wf-daily-hook.sh" --arg p "$HOOKS_DIR/wf-prod-guard.sh" --arg sg "$HOOKS_DIR/wf-session-guard.sh" --arg r "$HOOKS_DIR/wf-ready.sh" --arg sl "$SCRIPTS_DIR/wf-session.sh statusline" '
+    jq --arg h "$HOOKS_DIR/wf-telemetry.sh" --arg g "$HOOKS_DIR/wf-gate.sh" --arg s "$HOOKS_DIR/wf-shape.sh" --arg d "$HOOKS_DIR/wf-daily-hook.sh" --arg p "$HOOKS_DIR/wf-prod-guard.sh" --arg sg "$HOOKS_DIR/wf-session-guard.sh" --arg r "$HOOKS_DIR/wf-ready.sh" --arg mc "$HOOKS_DIR/wf-merge-check.sh" --arg sl "$SCRIPTS_DIR/wf-session.sh statusline" '
       def strip($needle):
         map(.hooks |= map(select((.command // "") | contains($needle) | not)))
         | map(select((.hooks | length) > 0));
       def add($cmd):
         . + [{hooks: [{type: "command", command: $cmd}]}];
+      # Only for Bash calls: Claude Code does not even start the hook for the rest.
+      def add_bash($cmd):
+        . + [{matcher: "Bash", hooks: [{type: "command", command: $cmd}]}];
 
       .hooks                    //= {}
       | .hooks.UserPromptSubmit //= [] | .hooks.UserPromptSubmit |= (strip("wf-telemetry.sh") | add($h + " prompt")
                                                                  | strip("wf-session-guard.sh") | add($sg))
       | .hooks.PostToolUse      //= [] | .hooks.PostToolUse      |= (strip("wf-telemetry.sh") | add($h + " tool")
-                                                                 | strip("wf-shape.sh")     | add($s))
+                                                                 | strip("wf-shape.sh")     | add($s)
+                                                                 | strip("wf-merge-check.sh") | add_bash($mc))
       | .hooks.Stop             //= [] | .hooks.Stop             |= (strip("wf-telemetry.sh") | add($h + " stop")
                                                                  | strip("wf-daily-hook.sh") | add($d + " stop")
                                                                  | strip("wf-ready.sh")     | add($r + " stop"))
@@ -366,7 +370,8 @@ else
       | .hooks.PreCompact       //= [] | .hooks.PreCompact       |= (strip("wf-daily-hook.sh") | add($d + " pre-compact"))
       | .hooks.PreToolUse       //= [] | .hooks.PreToolUse       |= (strip("wf-gate.sh")      | add($g)
                                                                  | strip("wf-prod-guard.sh") | add($p)
-                                                                 | strip("wf-session-guard.sh") | add($sg))
+                                                                 | strip("wf-session-guard.sh") | add($sg)
+                                                                 | strip("wf-merge-check.sh") | add_bash($mc))
       # The ticket status line. One that was there before is kept running
       # behind it (statusline-chain, saved below).
       | .statusLine = {type: "command", command: $sl}
@@ -511,7 +516,9 @@ hand, `--before` adds it, never one taken only for this:
 After fixing findings of `/code-review`, `/wf-mr-review` or `/wf-validate` on the user's own ticket,
 review the fixes without being asked: follow `~/.claude/workflow/guides/review-rounds.md` from
 before the first fix. It commits each round by itself and asks once, at the end, before any push or
-merge. `~/.claude/scripts/wf-review.sh next` says where an open cycle was left.
+merge. `~/.claude/scripts/wf-review.sh next` says where an open cycle was left. Before a merge,
+`wf-merge-check.sh` asks when the record lacks something; when it stops the merge instead (no dialog
+in that mode), run the `wf-review.sh accept-merge` it names only after the user's yes in the chat.
 
 ### After merging a ticket's PR
 Whenever you merge one, asked in chat or by a command, offer to clean up its worktree and branches:

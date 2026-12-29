@@ -456,7 +456,7 @@ You are a senior engineer doing a code review of an MR. Your goal is to find rea
   - Agreeing with a comment adds nothing: do not echo it ("+1").
 
 **Locks and races already fixed on this branch** (`known_races`; the user's own ticket only): [`races=` of
-`~/.claude/scripts/wf-review.sh status` with the ticket's branch checked out, or "none on record"]
+`~/.claude/scripts/wf-review.sh status --branch <the ticket's branch>`, or "none on record"]
 
 **Design reference** (from Step 2.2; omit this block if the diff does not change the UI):
 - Source: Design Study / Figma URL(s) with `node-id` / `None` / `[NEEDS DESIGN]` / `Agent-proposed` / Figma not reachable

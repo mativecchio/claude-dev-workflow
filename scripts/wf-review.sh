@@ -18,13 +18,21 @@
 #                        record a review of the range that ended at <commit>
 #   wf-review.sh close <reason> [--left "important|minor: summary"]...
 #                        reason: done | same-race | scope | round-limit | checks
-#   wf-review.sh status  the record, for a person or another script
+#   wf-review.sh status [--branch B [--commit C]]
+#                        the record, for a person or another script; with --branch,
+#                        the record of branch B (checked out or not) up to C, by
+#                        default B's tip. Always prints branch=, tip= and state_id=.
+#   wf-review.sh accept-merge --branch B --state ID [--pr N] [--commit C]
+#                        record the user's yes to merge B in the state ID that status
+#                        printed (the merge check's chat path); refused when the
+#                        record or the tip changed since.
 #
 #   findings: --important "file:line summary"  --minor "file:line summary"
 #   --race: the short name of a lock or race found and about to be fixed
 #
 # Exit: 1 usage or write error, 2 no ticket or no git repo, 3 no open cycle,
-#       4 not here: base branch, detached HEAD, or a guessed ticket (pass WF_TICKET).
+#       4 not here: base branch, detached HEAD, or a guessed ticket (pass WF_TICKET),
+#       5 --branch or --commit not in this clone, 6 accept-merge on a changed state.
 #
 # The record is {ticket dir}/reviews.jsonl, append-only: several sessions may
 # write it, and state.json loses concurrent writes. A duplicate line is harmless
@@ -57,7 +65,8 @@ wr_fold() {  # <repo> <branch>
     def items: map(select(type == "object" and (.severity | type) == "string"
                           and (.summary | type) == "string"));
     # A line of the wrong shape (written by hand, or by another version) is skipped.
-    def valid: (.kind == "start" or .kind == "round" or .kind == "close") and (.commit | type) == "string"
+    def valid: (.kind == "start" or .kind == "round" or .kind == "close" or .kind == "accept")
+      and (.commit | type) == "string"
       and (.content | type) == "string"
       and all(.findings, .races, .left; . == null or type == "array");
     def add_races($l): reduce ([($l.races // [])[] | strings | norm | select(. != "")] | unique[]) as $r (.;
@@ -72,10 +81,12 @@ wr_fold() {  # <repo> <branch>
     reduce (inputs | fromjson? | objects | select(valid)
             | select(.repo == $repo and .branch == $branch)) as $l
       ({cycle: "none", source: "", rounds: 0, inline: 0, repeated: false, findings: [], minors: [],
-        left: [], reason: "", races: [], anchor: null, first: null, reviewed: null};
+        left: [], reason: "", races: [], anchor: null, first: null, reviewed: null, closed_at: null,
+        accepted: []};
        if $l.kind == "start" and .cycle == "open" then add_findings($l) | add_minors($l) | add_races($l)
        elif $l.kind == "start" then
          .cycle = "open" | .source = $l.source | .rounds = 0 | .inline = 0 | .repeated = false
+         | .closed_at = null
          | .findings = ($l.findings // [] | items) | .minors = [] | .left = [] | .reason = ""
          | .anchor = ($l | point) | .first = (.first // .anchor) | add_minors($l) | add_races($l)
        elif $l.kind == "round" and .cycle == "open" then
@@ -85,7 +96,17 @@ wr_fold() {  # <repo> <branch>
            | .findings = ($l.findings // [] | items) | add_minors($l)
            | .anchor = ($l | point) | .reviewed = .anchor | add_races($l) end
        elif $l.kind == "close" and .cycle == "open" then
+         # A close leaves every important finding still open unless --left names
+         # it, with any severity: its exact summary, or the summary followed by
+         # " (" (a false positive goes as "minor: <its summary> (not a bug: why)").
+         # A close cannot make one vanish.
          .cycle = "closed" | .reason = $l.reason | .left = ($l.left // [] | items)
+         | .left as $named
+         | .left += [.findings[] | select(.severity == "important")
+                     | select((.summary | norm) as $s | all($named[]; (.summary | norm) as $n | ($n == $s or ($n | startswith($s + " ("))) | not))]
+         | .closed_at = ($l | point)
+       # A yes to merge holds for the exact state it was given in: state_id says which.
+       elif $l.kind == "accept" and ($l.state | type) == "string" then .accepted += [$l.state]
        else . end)'
 }
 
@@ -129,7 +150,7 @@ wr_point() {  # <commit>: {commit, base, tree, content, adate}
 
 WR_EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 
-# Where a recorded point is in HEAD's history, as "<commit> <basis>".
+# Where a recorded point is in TIP's history, as "<commit> <basis>".
 # A rebase keeps the author date, so commits with the recorded one are tried
 # first; then at most WR_SCAN others, newest first (a squash changes the date),
 # so a long branch does not pay one diff per commit on every call.
@@ -137,10 +158,10 @@ WR_SCAN=100
 wr_resolve() {  # <point>
   local sha content adate mb c cmb cid cands
   sha="$(jq -r '.commit' <<< "$1")"; content="$(jq -r '.content' <<< "$1")"; adate="$(jq -r '.adate // ""' <<< "$1")"
-  if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then echo "$sha commit"; return; fi
-  mb="$(git merge-base "$BASE_REF" HEAD 2>/dev/null)"
+  if git merge-base --is-ancestor "$sha" "$TIP" 2>/dev/null; then echo "$sha commit"; return; fi
+  mb="$(git merge-base "$BASE_REF" "$TIP" 2>/dev/null)"
   if [ -n "$mb" ]; then
-    cands="$(git log --format='%at %H' "$BASE_REF..HEAD" 2>/dev/null |
+    cands="$(git log --format='%at %H' "$BASE_REF..$TIP" 2>/dev/null |
       awk -v d="$adate" -v n="$WR_SCAN" '$1 == d { print $2; next } { o[++k] = $2 }
         END { for (i = 1; i <= k && i <= n; i++) print o[i] }')"
     for c in $cands; do
@@ -157,15 +178,44 @@ wr_resolve() {  # <point>
 # Record
 # ---------------------------------------------------------------------------
 
-wr_context() {
+# TIP is the commit the record is read against: HEAD, or with --branch the tip
+# of another branch (a PR's head), so the merge check can read a branch that is
+# not checked out. TICKET then comes from that branch alone.
+wr_context() {  # [--branch B [--commit C]]
+  local want="" at="" r
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --branch|--commit)
+        { [ $# -ge 2 ] && [ -n "$2" ]; } || die 1 "$1 needs a value"
+        if [ "$1" = "--branch" ]; then want="$2"; else at="$2"; fi
+        shift 2 ;;
+      *) die 1 "unknown option '$1'" ;;
+    esac
+  done
+  [ -z "$at" ] || [ -n "$want" ] || die 1 "--commit needs --branch"
   command -v jq >/dev/null 2>&1 || die 1 "jq not available: the review record cannot be read"
   git rev-parse --verify --quiet HEAD >/dev/null 2>&1 || die 2 "not a git repo, or it has no commits"
   wf_config_prime
-  TICKET="$(wf_ticket)" || die 2 "no ticket for this checkout: there is no record to use"
-  TICKET_SOURCE="$(wf_ticket_source)"
+  if [ -n "$want" ]; then
+    git check-ref-format --branch "$want" >/dev/null 2>&1 || die 1 "'$want' is not a branch name"
+    if [ -n "$at" ]; then
+      TIP="$(git rev-parse --verify --quiet "$at^{commit}")" || die 5 "commit '$at' is not in this clone"
+    else
+      TIP="$(git rev-parse --verify --quiet "refs/heads/$want^{commit}")" ||
+        TIP="$(git rev-parse --verify --quiet "refs/remotes/$(git remote | head -1)/$want^{commit}")" ||
+        die 5 "branch '$want' is not in this clone"
+    fi
+    REPO_NAME="$(basename "$(wf_main_root)")"
+    r="$(wf_ticket_of_branch "$want")" || die 2 "branch '$want' names no ticket: there is no record to use"
+    TICKET="${r%% *}"; TICKET_SOURCE="${r##* }"; BRANCH="$want"
+  else
+    TIP="$(git rev-parse HEAD)"
+    TICKET="$(wf_ticket)" || die 2 "no ticket for this checkout: there is no record to use"
+    TICKET_SOURCE="$(wf_ticket_source)"
+    BRANCH="$(git branch --show-current)"
+  fi
   REPO_NAME="$(basename "$(wf_main_root)")"
-  BRANCH="$(git branch --show-current)"
-  BASE_REF="$(bash "$WR_DIR/wf-diff.sh" --base 2>/dev/null | sed -n 's/^base_ref=//p')"
+  BASE_REF="$(bash "$WR_DIR/wf-diff.sh" --base --branch "$TIP" 2>/dev/null | sed -n 's/^base_ref=//p')"
   # Not wf_dir: reading a record must not create the ticket's folder.
   RECORD="$(wf_tickets_root)/$TICKET/reviews.jsonl"
 }
@@ -189,7 +239,8 @@ wr_append() {  # <kind> <commit> <own fields>
     --arg branch "$BRANCH" --argjson point "$point" --argjson own "$3" \
     '{ts: $ts, kind: $kind, repo: $repo, branch: $branch} + $point + $own')"
   [ -n "$line" ] || die 1 "could not build the line; nothing was recorded"
-  wf_dir >/dev/null || die 1 "cannot create the ticket's folder; nothing was recorded"
+  # The folder of the record's ticket, not wf_dir's: with --branch it is another one.
+  mkdir -p "$(dirname "$RECORD")" 2>/dev/null || die 1 "cannot create the ticket's folder; nothing was recorded"
   { printf '%s\n' "$line" >> "$RECORD"; } 2>/dev/null || die 1 "cannot write $RECORD; nothing was recorded"
 }
 
@@ -199,7 +250,7 @@ add_item() {  # <list> <severity> <summary>
     '. + [{severity: $s, summary: ($t | gsub("\\s+"; " ") | gsub("^ | $"; "") | .[0:300])}]' <<< "$1"
 }
 
-in_history() { git merge-base --is-ancestor "$1" HEAD 2>/dev/null; }
+in_history() { git merge-base --is-ancestor "$1" "$TIP" 2>/dev/null; }
 
 # ---------------------------------------------------------------------------
 # Subcommands
@@ -214,14 +265,14 @@ load_from() {
   FROM=""; BASIS=""; COMMITS=0
   [ -n "$p" ] || return 0
   r="$(wr_resolve "$p")"; FROM="${r%% *}"; BASIS="${r##* }"
-  if [ "$FROM" = "$WR_EMPTY_TREE" ]; then COMMITS="$(git rev-list --count HEAD)"
-  else COMMITS="$(git rev-list --count "$FROM..HEAD")"; fi
+  if [ "$FROM" = "$WR_EMPTY_TREE" ]; then COMMITS="$(git rev-list --count "$TIP")"
+  else COMMITS="$(git rev-list --count "$FROM..$TIP")"; fi
 }
 
 print_next() {
   local new=0 head to cycle reason rounds rep imp min races same d state
   wr_load
-  head="$(wr_point HEAD)"; to="$(git rev-parse HEAD)"
+  head="$(wr_point "$TIP")"; to="$TIP"
   # One read of the state: each jq is a process, and next runs all the time.
   { read -r cycle; read -r reason; read -r rounds; read -r rep; read -r imp; read -r min; read -r races; read -r same; } < <(
     jq -r --argjson head "$head" "$WR_JQ_SAME"'
@@ -322,24 +373,65 @@ cmd_close() {
   no_pointer
   wr_load
   [ "$(st .cycle)" = "open" ] || die 3 "no open cycle"
-  wr_append close HEAD "$(jq -cn --arg r "$reason" --argjson l "$left" '{reason: $r, left: $l}')"
+  wr_append close "$TIP" "$(jq -cn --arg r "$reason" --argjson l "$left" '{reason: $r, left: $l}')"
   cmd_status
 }
 
-cmd_status() {
+# Commits after the close of the cycle: the ones the user was not shown at its end.
+after_close() {
+  local p r
+  p="$(st '.closed_at // empty | tojson')"
+  [ -n "$p" ] || { echo 0; return; }
+  r="$(wr_resolve "$p")"; r="${r%% *}"
+  if [ "$r" = "$WR_EMPTY_TREE" ]; then git rev-list --count "$TIP"
+  else git rev-list --count "$r..$TIP"; fi
+}
+
+# The record's lines; state_id fingerprints them (accepted= aside), so a yes
+# given for one state is not taken for another: a new commit changes tip=, a
+# new review line changes the rest.
+status_lines() {
   wr_load; load_from
   # reviewed: only what a round covered, never the commit of a start.
   # important: what is still open, or what was left once closed.
   # On basis=branch nothing reviewed was found: FROM is the merge base, not a review.
   [ "$BASIS" = "branch" ] && FROM=""
-  jq -r --arg from "$FROM" --arg basis "$BASIS" --arg n "$COMMITS" '
+  printf 'branch=%s\ntip=%s\n' "$BRANCH" "$TIP"
+  jq -r --arg from "$FROM" --arg basis "$BASIS" --arg n "$COMMITS" --arg ac "$(after_close)" '
     "cycle=\(.cycle)", "source=\(.source)", "rounds=\(.rounds)", "inline=\(.inline)",
     "reviewed=\(if .reviewed then $from else "" end)", "basis=\($basis)", "unreviewed=\($n)",
+    "after_close=\($ac)",
     "important=\([(if .cycle == "closed" then .left else .findings end)[]
                    | select(.severity == "important")] | length)",
     "reason=\(.reason)", "races=\([.races[].name] | unique | join(", "))",
     (.left[] | "left=\(.severity): \(.summary)"),
     (if .cycle == "open" then .minors[] | "minor=\(.summary)" else empty end)' <<< "$STATE"
+}
+
+cmd_status() {
+  local lines
+  lines="$(status_lines)" || exit $?
+  printf '%s\n' "$lines"
+  printf 'state_id=%s\n' "$(printf '%s' "$lines" | cksum | cut -d' ' -f1)"
+  wr_load   # status_lines ran in a subshell: its STATE is not this one
+  st '.accepted[] | "accepted=\(.)"'
+}
+
+cmd_accept_merge() {
+  local state="" pr="" lines id
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --state|--pr) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 1 "$1 needs a value"
+                    if [ "$1" = "--state" ]; then state="$2"; else pr="$2"; fi; shift 2 ;;
+      *) die 1 "unknown option '$1'" ;;
+    esac
+  done
+  [ -n "$state" ] || die 1 "accept-merge needs --state <state_id> (from status)"
+  lines="$(status_lines)" || exit $?
+  id="$(printf '%s' "$lines" | cksum | cut -d' ' -f1)"
+  [ "$id" = "$state" ] || die 6 "the record or the tip changed since the user was asked: ask again"
+  wr_append accept "$TIP" "$(jq -cn --arg s "$state" --arg p "$pr" '{state: $s, pr: $p}')"
+  echo "accepted=$state"
 }
 
 # Sourced by its tests for the rules above.
@@ -349,6 +441,15 @@ CMD="${1:-}"; [ $# -gt 0 ] && shift
 case "$CMD" in
   start|round|close) wr_context; "cmd_$CMD" "$@" ;;
   next)              wr_context; print_next ;;
-  status)            wr_context; cmd_status ;;
-  *) echo "usage: wf-review.sh start|next|round|close|status (see the header of this file)" >&2; exit 1 ;;
+  status)            wr_context "$@"; cmd_status ;;
+  accept-merge)
+    # --branch and --commit are the context's; the rest are accept-merge's.
+    CTX=(); REST=()
+    while [ $# -gt 0 ]; do
+      case "$1" in --branch|--commit) CTX+=("$1" "${2:-}"); shift; [ $# -gt 0 ] && shift ;;
+                   *) REST+=("$1"); shift ;; esac
+    done
+    [ ${#CTX[@]} -gt 0 ] || die 1 "accept-merge needs --branch <branch>"
+    wr_context "${CTX[@]}"; cmd_accept_merge "${REST[@]}" ;;
+  *) echo "usage: wf-review.sh start|next|round|close|status|accept-merge (see the header of this file)" >&2; exit 1 ;;
 esac

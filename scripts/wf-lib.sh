@@ -92,32 +92,45 @@ wf_ticket_pattern() {
 # worktree. It used to be the only source, so two tickets in parallel overwrote
 # each other's pointer and a command could write into the wrong ticket silently.
 wf_ticket_resolve() {
-  local t branch f key wskey
+  local t branch f
   if [ -n "${WF_TICKET:-}" ]; then printf '%s arg' "$WF_TICKET"; return 0; fi
   command -v jq >/dev/null 2>&1 || return 1
-  # The ticket is always found under the bootstrap rule (the working project.json
-  # at the project root, never a copy a ticket chose, nor the base's blob): its
-  # own choice of copy cannot decide which ticket it is.
   local _WF_CFG_BOOT=1
   branch="$(git branch --show-current 2>/dev/null)"
-  if [ -n "$branch" ]; then
-    if t="$(wf_branch_owner "$branch")"; then printf '%s state' "$t"; return 0; fi
-    # slice    a repo of a workspace on the feature branch NNN-name: its slice
-    #          ticket is NNN-<key>. The branch is the same in every repo of the
-    #          feature, so the key — which repo this is — comes from config.
-    wskey="$(wf_config '.workspace.key')"
-    if [ -n "$wskey" ]; then
-      key="$(printf '%s' "$branch" | grep -oE '^[0-9]{3,}-' | head -1)"
-      if [ -n "$key" ]; then printf '%s%s slice' "$key" "$wskey"; return 0; fi
-    fi
-    key="$(printf '%s' "$branch" | grep -oE "$(wf_ticket_pattern)" | head -1)"
-    if [ -n "$key" ]; then printf '%s branch' "$key"; return 0; fi
-  fi
+  if [ -n "$branch" ] && wf_ticket_of_branch "$branch"; then return 0; fi
   f="$(wf_workflow_root)/state.json"
   [ -f "$f" ] || return 1
   t="$(jq -r '.activeTicket // empty' "$f" 2>/dev/null)"
   [ -n "$t" ] || return 1
   printf '%s pointer' "$t"
+}
+
+# The ticket a branch belongs to, as "<ticket> <source>", from the branch alone:
+# never WF_TICKET nor the pointer, so it answers for a branch that is not the
+# one checked out (the merge check asks it about a PR's head branch).
+#   state    a ticket whose state.json records the branch
+#   slice    a workspace repo on the feature branch NNN-name: NNN-<key>
+#   branch   the ticket key in the branch name (fix/MA-801 → MA-801)
+# Exit 1 when the branch names no ticket.
+wf_ticket_of_branch() {
+  local branch="$1" t key wskey
+  [ -n "$branch" ] || return 1
+  command -v jq >/dev/null 2>&1 || return 1
+  # The ticket is always found under the bootstrap rule (the working project.json
+  # at the project root, never a copy a ticket chose, nor the base's blob): its
+  # own choice of copy cannot decide which ticket it is.
+  local _WF_CFG_BOOT=1
+  if t="$(wf_branch_owner "$branch")"; then printf '%s state' "$t"; return 0; fi
+  # The branch is the same in every repo of the feature, so the key (which repo
+  # this is) comes from config.
+  wskey="$(wf_config '.workspace.key')"
+  if [ -n "$wskey" ]; then
+    key="$(printf '%s' "$branch" | grep -oE '^[0-9]{3,}-' | head -1)"
+    if [ -n "$key" ]; then printf '%s%s slice' "$key" "$wskey"; return 0; fi
+  fi
+  key="$(printf '%s' "$branch" | grep -oE "$(wf_ticket_pattern)" | head -1)"
+  if [ -n "$key" ]; then printf '%s branch' "$key"; return 0; fi
+  return 1
 }
 
 # The ticket alone. Empty + exit 1 if there is none: the caller decides whether
@@ -2089,7 +2102,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   # they read without the choice).
   case "${1:-}" in
     ''|config-main|project-files|project-root|version-notice|resolve-path|branch-name|\
-    ticket|ticket-source|tickets-root|main-root|\
+    ticket|ticket-source|ticket-of-branch|tickets-root|main-root|\
     remote-of|install-running) ;;   # hooks call these on every tool use; the last two read no config
     context) _wf_project_sources 2>/dev/null || true ;;   # the choice waits for the ticket
     *) wf_config_prime ;;
@@ -2097,6 +2110,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   case "${1:-}" in
     ticket)      wf_ticket ;;
     ticket-source) wf_ticket_source ;;
+    ticket-of-branch) wf_ticket_of_branch "${2:-}" ;;
     tickets-root) wf_tickets_root ;;
     main-root)   wf_main_root ;;
     resolve-path) shift; wf_resolve_path "${1:-}" ;;
@@ -2202,7 +2216,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
       fi
       ;;
     *)
-      echo "usage: wf-lib.sh {ticket|ticket-source|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|base-start|base-refs|remote-of [branch]|install-running [worktree]|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
+      echo "usage: wf-lib.sh {ticket|ticket-source|ticket-of-branch <branch>|tickets-root|main-root|resolve-path <p>|backlog-files|registry-repos [workspace]|worktree [ticket]|worktree-new <ticket> [branch] [--install]|branch-name <ticket> <description> [type]|checkout-busy <ticket>|scope-check <files>|dir|base|base-start|base-refs|remote-of [branch]|install-running [worktree]|language|model <stage>|implement-advice|config <path>|config-main <path>|project-root|project-check|project-files|commits [ticket]|related-check|workspace|workspace-check|spec-dir [ticket]|slice [ticket]|slice-deps [ticket]|repo-check|relocate [ticket]|state <path>|set-state <k> <v>|enter-stage <s>|tracker-notice <event>|tracker-done <event>|context [ticket]}" >&2
       exit 1 ;;
   esac
 fi

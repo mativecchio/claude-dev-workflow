@@ -129,7 +129,7 @@ It's for what a diff can't show: an ordering between effects, state left inconsi
 
 ### Review rounds
 
-What gets fixed after a review is reviewed too, without asking: each round fixes, commits and runs `/code-review` on only what changed since the last reviewed commit. Two rounds by default, up to four while something important keeps turning up. It stops to ask when the same lock or race needs a second fix, when a fix would change what was agreed, or at the fourth round, and asks once at the end for the push and the merge. `wf-review.sh status` shows the record; the rule is in `guides/review-rounds.md`.
+What gets fixed after a review is reviewed too, without asking: each round fixes, commits and runs `/code-review` on only what changed since the last reviewed commit. Two rounds by default, up to four while something important keeps turning up. It stops to ask when the same lock or race needs a second fix, when a fix would change what was agreed, or at the fourth round, and asks once at the end for the push and the merge. `wf-review.sh status` shows the record; the rule is in `guides/review-rounds.md`. Before `gh pr merge` or `glab mr merge` runs, `hooks/wf-merge-check.sh` reads that record for the PR's branch and asks when the cycle is open, a commit or an important finding is left, no review is recorded, or the PR cannot be resolved (`WF_MERGE_CHECK=ask|observe|off`).
 
 ### Debug mode
 
@@ -446,7 +446,8 @@ claude-workflow/
 ├── hooks/
 │   ├── wf-telemetry.sh ← mechanical capture of the cycle → events.jsonl
 │   ├── wf-gate.sh      ← the review-plan checkpoint, as a mechanism
-│   └── wf-prod-guard.sh ← asks before a request that writes, from page JavaScript or to a production host
+│   ├── wf-prod-guard.sh ← asks before a request that writes, from page JavaScript or to a production host
+│   └── wf-merge-check.sh ← asks before merging a PR whose review record is incomplete
 ├── agents/
 │   ├── react-native/   ← rn-architect, rn-debugger, rn-performance, rn-testing, rn-uiux, rn-bridge
 │   ├── react/          ← react-architect

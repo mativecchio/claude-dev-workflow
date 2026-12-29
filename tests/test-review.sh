@@ -113,6 +113,22 @@ rv start code-review >/dev/null
 for i in 1 2 3 4; do edit a.txt "fix$i"; [ "$(state)" = review ] || bad "round $i starts" review "$(state)"; round --important "still wrong"; done
 eq "four rounds, still important: stop" "stop round-limit" "$(get state "$(rv next)") $(get reason "$(rv next)")"
 has "and shows what is left" "finding=important: still wrong" "$(rv next)"
+rv close round-limit >/dev/null
+OUT="$(rv status)"
+eq "a close with no --left keeps the open important finding" "1" "$(get important "$OUT")"
+has "and lists it as left" "left=important: still wrong" "$OUT"
+rv start user --important "a.txt:2 Race on write" >/dev/null; edit a.txt f5; round --important "a.txt:2 race  on write"
+rv close round-limit --left "important: a.txt:2 race on write" >/dev/null
+eq "named again in --left, in other case and spacing, it counts once" "1" "$(get important "$(rv status)")"
+rv start code-review --important "a.txt:9 not a bug after all" >/dev/null
+rv close done >/dev/null
+eq "close done keeps an important finding it does not name" "1" "$(get important "$(rv status)")"
+rv start code-review --important "a.txt:9 not a bug after all" >/dev/null
+rv close done --left "minor: a.txt:9 not a bug after all (not a bug: the value is checked above)" >/dev/null
+eq "and drops one it names as minor, with the reason" "0" "$(get important "$(rv status)")"
+rv start code-review --important "a.txt:9 off by one" >/dev/null
+rv close done --left "minor: a.txt:9 off by one in the other loop too" >/dev/null
+eq "a --left that only starts with its summary does not name it" "1" "$(get important "$(rv status)")"
 eq "no range to review at a stop" "" "$(get range "$(rv next)")"
 
 new_repo clean
@@ -254,7 +270,8 @@ WF_TICKET=MA-1 rv start user >/dev/null; eq "refused on a detached HEAD: exit 4"
 git checkout -q -b feat/no-key; echo '{"activeTicket":"MA-1"}' > .claude/workflow/state.json
 rv start user >/dev/null; eq "refused for a guessed ticket: exit 4" "4" "$?"
 WF_TICKET=MA-1 rv start user >/dev/null; edit a.txt nokey
-rv round "$(sha)" >/dev/null; eq "and so are its rounds, without WF_TICKET: exit 4" "4" "$?"
+eq "a start does not record the branch in the ticket's state" "" "$(jq -r '.branch // empty' .claude/workflow/MA-1/state.json)"
+rv round "$(sha)" >/dev/null; eq "so its rounds need WF_TICKET: exit 4" "4" "$?"
 rv close done >/dev/null;     eq "and its close: exit 4" "4" "$?"
 eq "with WF_TICKET the cycle is found" "review" "$(get state "$(WF_TICKET=MA-1 rv next)")"
 rm .claude/workflow/state.json; rv status >/dev/null; eq "no ticket: exit 2" "2" "$?"
@@ -297,7 +314,66 @@ eq "another repo of the same ticket has its own cycle" "none" "$(state)"
 cd "$ONE" || exit 1; eq "while the first keeps its own" "review" "$(state)"
 }
 
-SECTIONS="rules cycle ends nothing_new second_start same_race rewritten failures place"
+t_branch() {
+echo "═══ status of another branch ═══"
+new_repo branch
+rv start code-review --important "a.txt:1 x" >/dev/null; edit a.txt fix; round
+HERE="$(rv status)"
+git checkout -q main
+THERE="$(rv status --branch feat/MA-1-x)"
+eq "status --branch from another checkout reads the same record" "$HERE" "$THERE"
+eq "it names the branch it read" "feat/MA-1-x" "$(get branch "$THERE")"
+eq "and its tip" "$(sha feat/MA-1-x)" "$(get tip "$THERE")"
+OLD="$(sha feat/MA-1-x~1)"
+eq "--commit reads the record up to that commit" "$OLD" "$(get tip "$(rv status --branch feat/MA-1-x --commit "$OLD")")"
+rv status --branch feat/MA-9-none; eq "a branch not in this clone exits 5" "5" "$?"
+rv status --branch feat/MA-1-x --commit 0123456789abcdef0123456789abcdef01234567; eq "a commit not in this clone exits 5" "5" "$?"
+git branch -q chore/nothing main
+rv status --branch chore/nothing; eq "a branch that names no ticket exits 2" "2" "$?"
+rv status --commit HEAD; eq "--commit without --branch is refused" "1" "$?"
+rv status --branch 'bad..name'; eq "a bad branch name is refused" "1" "$?"
+git remote add origin "$SB/nowhere.git"; git update-ref refs/remotes/origin/feat/MA-2-y "$(sha feat/MA-1-x)"
+eq "a branch only on the remote is read from its tracking ref" "feat/MA-2-y" "$(get branch "$(rv status --branch feat/MA-2-y)")"
+eq "and its ticket comes from that branch" "none" "$(get cycle "$(rv status --branch feat/MA-2-y)")"
+git checkout -q feat/MA-1-x
+eq "after_close is 0 on an open cycle" "0" "$(get after_close "$(rv status)")"
+rv close done >/dev/null
+eq "nothing after a close: after_close=0" "0" "$(get after_close "$(rv status)")"
+ID1="$(get state_id "$(rv status)")"
+edit a.txt later
+OUT="$(rv status)"
+eq "a commit after the close is counted in after_close" "1" "$(get after_close "$OUT")"
+[ "$(get state_id "$OUT")" != "$ID1" ] && ok "and changes state_id" || bad "and changes state_id" "a new id" "$ID1"
+rv start user >/dev/null
+eq "a cycle started again has no after_close" "0" "$(get after_close "$(rv status)")"
+git checkout -q -b chore/no-key-cycle main; edit a.txt nk
+WF_TICKET=MA-1 rv start user >/dev/null; git checkout -q main
+rv status --branch chore/no-key-cycle >/dev/null; eq "a branch with no key that its ticket does not record names no ticket: exit 2" "2" "$?"
+WF_TICKET=MA-1 bash "$REPO/scripts/wf-lib.sh" set-state branch '"chore/no-key-cycle"' >/dev/null
+eq "once recorded with set-state branch, it is found" "open" "$(get cycle "$(rv status --branch chore/no-key-cycle)")"
+git checkout -q chore/no-key-cycle; git commit -q --amend -m rebased; git checkout -q main
+eq "a rewritten branch keeps its ticket" "open" "$(get cycle "$(rv status --branch chore/no-key-cycle)")"
+}
+
+t_accept() {
+echo "═══ accept-merge ═══"
+new_repo accept
+rv start code-review >/dev/null
+git checkout -q main
+OUT="$(rv status --branch feat/MA-1-x)"; ID="$(get state_id "$OUT")"
+eq "accept-merge records the yes for that state" "accepted=$ID" "$(rv accept-merge --branch feat/MA-1-x --state "$ID" --pr 12)"
+eq "status lists it" "$ID" "$(get accepted "$(rv status --branch feat/MA-1-x)")"
+eq "the accepted line does not change the state" "$ID" "$(get state_id "$(rv status --branch feat/MA-1-x)")"
+[ -s "$D/.claude/workflow/MA-1/reviews.jsonl" ] && ok "written to the branch's ticket, from a checkout with none" || bad "written to the branch's ticket" "MA-1/reviews.jsonl" "missing"
+rv accept-merge --branch feat/MA-1-x --state 123; eq "a stale state is refused with 6" "6" "$?"
+rv accept-merge --state "$ID"; eq "accept-merge needs --branch" "1" "$?"
+rv accept-merge --branch feat/MA-1-x; eq "and --state" "1" "$?"
+git checkout -q feat/MA-1-x; edit a.txt more
+OUT="$(rv status)"
+[ "$(get state_id "$OUT")" != "$ID" ] && ok "a new commit leaves the yes behind" || bad "a new commit leaves the yes behind" "another id" "$ID"
+}
+
+SECTIONS="rules cycle ends nothing_new second_start same_race rewritten failures place branch accept"
 
 # One section, in a directory of its own.
 if [ "${1:-}" = "--one" ]; then

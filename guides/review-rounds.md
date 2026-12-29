@@ -44,7 +44,7 @@ race among them. Compare with the `known_races` it prints: the same mechanism ke
      included, is a *scope* stop.
    - Minor findings never add a round. Fix the trivial ones in the same commit; the others go to
      `--left` at the end, as does a valid finding the user declines, with the reason.
-   - Nothing to fix after all → `close done --left "..."`.
+   - Nothing to fix after all → `close done --left "minor: <summary> (not a bug: <why>)"`, one per finding.
    - `fix` prints no range: there is nothing to review until a fix is committed.
 2. **Verify** — run the tests of what changed, and the full `wf-checks.sh` before the review of round
    2 and later, since it may be the last. Red → no commit and no review until they pass. If they
@@ -85,7 +85,10 @@ Show what is left and ask. The cycle stays open while the user decides.
 
 To go on after `same-race` or `round-limit`: `close <reason>`, then `start user` with what is still to
 fix. A redesigned mechanism gets a new `--race` name; a patch the user insists on is started without
-`--race`. When the user stops there instead, `close <reason> --left "important: ..."`.
+`--race`. When the user stops there instead, `close <reason> --left "important: ..."`. Any close
+leaves every important finding still open that `--left` does not name, so the merge check sees it.
+A finding that turned out not to apply is named with its own summary and the reason:
+`--left "minor: <its summary> (not a bug: <why>)"`.
 
 ## The end
 
@@ -98,3 +101,10 @@ fixes of the last round, or commits the user made during it; they add no round).
 Then ask **once** for the push and, when there is a PR, the merge. Once merged, offer to clean up the
 ticket's worktree and branches: *After a merge* in `~/.claude/commands/wf-clean.md`. When the cycle came from
 `/wf-validate`, its next iteration runs first and the question comes after it.
+
+The merge itself is checked too: `hooks/wf-merge-check.sh` reads the PR's branch record before
+`gh pr merge` or `glab mr merge` runs, and asks the user through the permission dialog when the cycle
+is still open, a commit is not reviewed (after the close, once closed), an important finding is open
+or was left, no review is recorded, or the PR cannot be resolved. In `dontAsk` mode, where no dialog
+appears, it stops the merge with what is missing: tell the user, and only after their yes in the chat
+run the `wf-review.sh accept-merge` command its message gives, then merge again.
