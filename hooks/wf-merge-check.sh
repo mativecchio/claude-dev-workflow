@@ -194,7 +194,7 @@ while IFS=$'\037' read -r -u 3 tool dir target repo; do
             continue
           fi
         fi ;;
-      2) gaps="branch $branch names no ticket: no review is recorded for it" ;;
+      2) gaps="branch $branch names no ticket: no review is recorded for it (record it with WF_TICKET=<ticket> ~/.claude/scripts/wf-lib.sh set-state branch '\"$branch\"')" ;;
       5) gaps="branch $branch or its head is not in this clone: it cannot be told what was reviewed" ;;
       124|143) skipped "wf-review.sh status did not answer in $STATUS_TIMEOUT s"; continue ;;
       *) skipped "wf-review.sh status exited $rc"; continue ;;

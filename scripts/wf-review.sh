@@ -97,13 +97,13 @@ wr_fold() {  # <repo> <branch>
            | .anchor = ($l | point) | .reviewed = .anchor | add_races($l) end
        elif $l.kind == "close" and .cycle == "open" then
          # A close leaves every important finding still open unless --left names
-         # it, with any severity: naming it is the decision (a false positive
-         # goes as "minor: <its summary> (not a bug: why)"). A close cannot make
-         # one vanish.
+         # it, with any severity: its exact summary, or the summary followed by
+         # " (" (a false positive goes as "minor: <its summary> (not a bug: why)").
+         # A close cannot make one vanish.
          .cycle = "closed" | .reason = $l.reason | .left = ($l.left // [] | items)
          | .left as $named
          | .left += [.findings[] | select(.severity == "important")
-                     | select((.summary | norm) as $s | all($named[]; (.summary | norm | startswith($s)) | not))]
+                     | select((.summary | norm) as $s | all($named[]; (.summary | norm) as $n | ($n == $s or ($n | startswith($s + " ("))) | not))]
          | .closed_at = ($l | point)
        # A yes to merge holds for the exact state it was given in: state_id says which.
        elif $l.kind == "accept" and ($l.state | type) == "string" then .accepted += [$l.state]
@@ -337,13 +337,6 @@ cmd_start() {
   [ -n "$BRANCH" ] || die 4 "HEAD is detached: check out the ticket's branch first"
   [ "$BRANCH" != "$(wf_base)" ] || die 4 "'$BRANCH' is the base branch: a cycle runs on the ticket's branch"
   no_pointer
-  # A branch that names no ticket, started with WF_TICKET: the ticket records
-  # it, so status --branch and the merge check find it from anywhere.
-  if [ "$TICKET_SOURCE" = "arg" ] && ! wf_ticket_of_branch "$BRANCH" >/dev/null 2>&1 &&
-     [ -z "$(jq -r '.branch // empty' "$(wf_tickets_root)/$TICKET/state.json" 2>/dev/null)" ]; then
-    wf_set_state branch "$(jq -cn --arg b "$BRANCH" '$b')" 2>/dev/null ||
-      echo "note: could not record $BRANCH in $TICKET's state: the merge check will not find this record" >&2
-  fi
   COMMIT="${COMMIT:-HEAD}"
   in_history "$COMMIT" || die 1 "'$COMMIT' is not in the history of HEAD"
   wr_append start "$COMMIT" "$(jq -cn --arg s "$source" --argjson f "$FINDINGS" --argjson r "$RACES" \

@@ -126,6 +126,9 @@ eq "close done keeps an important finding it does not name" "1" "$(get important
 rv start code-review --important "a.txt:9 not a bug after all" >/dev/null
 rv close done --left "minor: a.txt:9 not a bug after all (not a bug: the value is checked above)" >/dev/null
 eq "and drops one it names as minor, with the reason" "0" "$(get important "$(rv status)")"
+rv start code-review --important "a.txt:9 off by one" >/dev/null
+rv close done --left "minor: a.txt:9 off by one in the other loop too" >/dev/null
+eq "a --left that only starts with its summary does not name it" "1" "$(get important "$(rv status)")"
 eq "no range to review at a stop" "" "$(get range "$(rv next)")"
 
 new_repo clean
@@ -267,11 +270,11 @@ WF_TICKET=MA-1 rv start user >/dev/null; eq "refused on a detached HEAD: exit 4"
 git checkout -q -b feat/no-key; echo '{"activeTicket":"MA-1"}' > .claude/workflow/state.json
 rv start user >/dev/null; eq "refused for a guessed ticket: exit 4" "4" "$?"
 WF_TICKET=MA-1 rv start user >/dev/null; edit a.txt nokey
-eq "a start with WF_TICKET records the branch in the ticket's state" "feat/no-key" "$(jq -r .branch .claude/workflow/MA-1/state.json)"
-rm .claude/workflow/state.json
-eq "so its cycle is found without WF_TICKET or the pointer" "review" "$(get state "$(rv next)")"
-git checkout -q -b feat/other-no-key; rv status >/dev/null; eq "no ticket: exit 2" "2" "$?"
-git checkout -q feat/no-key
+eq "a start does not record the branch in the ticket's state" "" "$(jq -r '.branch // empty' .claude/workflow/MA-1/state.json)"
+rv round "$(sha)" >/dev/null; eq "so its rounds need WF_TICKET: exit 4" "4" "$?"
+rv close done >/dev/null;     eq "and its close: exit 4" "4" "$?"
+eq "with WF_TICKET the cycle is found" "review" "$(get state "$(WF_TICKET=MA-1 rv next)")"
+rm .claude/workflow/state.json; rv status >/dev/null; eq "no ticket: exit 2" "2" "$?"
 git worktree add -q -b feat/MA-2-y "$SB/wt" main; cd "$SB/wt" || exit 1
 edit a.txt wt; rv start user >/dev/null
 eq "from a worktree, the main checkout holds the record" "yes" "$([ -s "$SB/place/.claude/workflow/MA-2/reviews.jsonl" ] && echo yes || echo no)"
@@ -345,13 +348,11 @@ rv start user >/dev/null
 eq "a cycle started again has no after_close" "0" "$(get after_close "$(rv status)")"
 git checkout -q -b chore/no-key-cycle main; edit a.txt nk
 WF_TICKET=MA-1 rv start user >/dev/null; git checkout -q main
-eq "a branch with no key, whose cycle ran with WF_TICKET, is found by its record" "open" "$(get cycle "$(rv status --branch chore/no-key-cycle)")"
-eq "because the start recorded the branch in the ticket's state" "chore/no-key-cycle" "$(jq -r .branch .claude/workflow/MA-1/state.json)"
+rv status --branch chore/no-key-cycle >/dev/null; eq "a branch with no key that its ticket does not record names no ticket: exit 2" "2" "$?"
+WF_TICKET=MA-1 bash "$REPO/scripts/wf-lib.sh" set-state branch '"chore/no-key-cycle"' >/dev/null
+eq "once recorded with set-state branch, it is found" "open" "$(get cycle "$(rv status --branch chore/no-key-cycle)")"
 git checkout -q chore/no-key-cycle; git commit -q --amend -m rebased; git checkout -q main
 eq "a rewritten branch keeps its ticket" "open" "$(get cycle "$(rv status --branch chore/no-key-cycle)")"
-git checkout -q -b chore/second-no-key main; edit a.txt nk2
-WF_TICKET=MA-1 rv start user >/dev/null; git checkout -q main
-eq "a second branch does not take the recorded one's place" "chore/no-key-cycle" "$(jq -r .branch .claude/workflow/MA-1/state.json)"
 }
 
 t_accept() {
