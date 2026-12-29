@@ -102,17 +102,23 @@ ws_quick_key() {  # ws_quick_key <text>
 # The ticket whose state records a branch, from the main checkout's ticket
 # dirs (specs_root when set). Branches named <type>/<slug> — QUICK tickets,
 # projects without a tracker — carry no key, and without this the guard and
-# the status line lost their ticket.
+# the status line lost their ticket. A default branch is no ticket's, though an
+# old state may record it: every main clone would belong to that ticket.
 ws_owner_of_branch() {  # ws_owner_of_branch <toplevel> <branch>
-  local root f
+  local root f base
   have_jq || return 1
-  [ -n "$2" ] || return 1
+  case "$2" in ''|main|master|develop) return 1 ;; esac
   root="$(ws_tickets_root "$1")" || return 1
   # grep narrows the files to those naming the branch (this runs on every
   # status line); jq then checks the field, one file at a time, so a corrupt
   # state cannot hide the others.
   while IFS= read -r f; do
     [ "$(jq -r '.branch // empty' "$f" 2>/dev/null)" = "$2" ] || continue
+    # Only on a match: reading the config is slow for a status line.
+    base="$(cd "$1" 2>/dev/null && bash "$WS_LIB" config-main .base_branch 2>/dev/null)"
+    [ "$base" = "$2" ] && return 1
+    # base_branch may name its remote: upstream/trunk.
+    case "$base" in */"$2") git -C "$1" remote 2>/dev/null | grep -qxF -- "${base%/"$2"}" && return 1 ;; esac
     basename "$(dirname "$f")" | tr '[:lower:]' '[:upper:]'
     return 0
   done < <(grep -lF -- "\"$2\"" "$root"/*/state.json 2>/dev/null)

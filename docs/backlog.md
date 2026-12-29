@@ -167,29 +167,23 @@ WF-9 needs the same decision, for a session opened in a project's workspace.
 Also: the status line suggests `(/rename <ticket>)` whenever the session's name is not the ticket
 in upper case, so a name the user chose ("repo-backlog") is flagged as wrong.
 
-### WF-51 — A read-only command bound a session to an old ticket of a main clone
+### WF-54 — Commands whose redirects the session guard still misreads
 
-**Status:** ready · **Horizon:** next · **Lane:** product
+**Status:** ready · **Horizon:** later · **Lane:** product
 **Depends on:** — · **Needs you:** —
-**Area:** sessions · **Opened:** 2026-12-23
+**Area:** sessions · **Opened:** 2026-12-29
 
-A session opened on one ticket, which only read code and called an API, was bound to an unrelated,
-long-finished ticket and renamed to it at the next prompt. Two faults together:
+Left by the fourth review round of WF-51, all in `redirect_files` (`hooks/wf-session-guard.sh`):
 
-- **A redirect counts as a change in the cwd.** The guard's Bash branch treats any `>` as a write
-  and takes the cwd and every `cd` target as changed, so `cd <main clone> && <read-only call> >
-  <scratchpad file>` bound the session to that clone's ticket although nothing in the clone
-  changed. A redirect should count only by its own target, and only when that target is inside a
-  checkout.
-- **A default branch resolves to a ticket.** `ws_ticket_of` → `ws_owner_of_branch` gave a main
-  clone on `develop` the ticket whose `state.json` records `branch: "develop"`. Three old tickets
-  of that repo recorded it (worked on directly, or recorded before their branch existed), so the
-  default branch belonged to whichever one matched first. A default branch (the repo's
-  `base_branch`, or `main`/`master`/`develop`) should never resolve through owner-of-branch.
+- `docker-compose`, `adb` or `sail` behind a known wrapper (`timeout 60 docker-compose exec app sh -c '… > f'`)
+  is read as a write in this checkout.
+- `bash -c` behind `gtimeout`, `flock`, `setsid`, `doas`, `ionice` or `/usr/bin/time` is not read.
+- A script behind `env -C <dir>` is not read, not even its absolute paths.
+- An input redirect before the command (`< list xargs sh -c '…'`) hides its script.
+- An `eval` inside an `eval`, after a `cd`, puts the outer one's redirect in the wrong folder.
 
-Effect: the tab showed the wrong ticket, and the guard would have asked before every change in the
-real ticket's checkouts. Each fault needs a test in `tests/`. Related to WF-10 (what a session is
-bound to), but a bug on its own: here nothing should have bound at all.
+The reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
+it with what `bash` writes on random commands, and weigh reading less instead.
 
 ### WF-11 — Calibrate the complexity rubric
 
@@ -569,3 +563,4 @@ Log entries and tech debt with no id, and why:
 | WF-40 — `set-state` never writes in another ticket through the pointer | 2026-12-23 | PR #30 |
 | WF-48 — The version notice can suggest a downgrade after `/wf-update` | 2026-12-27 | PR #34 |
 | WF-49 — `/wf-update` accepts a copy inside another repository | 2026-12-27 | PR #34 |
+| WF-51 — A read-only command bound a session to an old ticket of a main clone | 2026-12-29 | PR #38 |

@@ -7,7 +7,8 @@
 #     ticket. A later change in another ticket's checkout asks the user first:
 #     the session that owns that ticket should make it, or be asked to through
 #     a queued wait. Edits are judged by the file's checkout; Bash by the
-#     directory it runs in and the `cd <dir>` / `git -C <dir>` it names. Reading
+#     directory it runs in and the `cd <dir>` / `git -C <dir>` it names, and a
+#     redirect only by the file it writes. Reading
 #     another ticket's files is never stopped, and an edit inside a ticket's
 #     folder (the main checkout's .claude/workflow/<ticket>/) neither ties nor
 #     asks: every ticket's notes live there, whatever branch that checkout is on.
@@ -105,6 +106,137 @@ in_ticket_folder() {  # in_ticket_folder <absolute path>
   [ "$(ws_quick_key "$name" || ws_slice_of "$CWD" "$name" || ws_key "$name" "$(ws_pattern "$CWD")")" = "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')" ]
 }
 
+# The files a command's redirects write, one per line. Quoted text,
+# comments, arithmetic and heredoc bodies are skipped: a > there writes nothing.
+# What runs inside $( ), backticks or `bash -c` is read. A relative path starts at
+# the last cd; one that needs a variable or a substitution is left out.
+redirect_files() {  # redirect_files <command> <cwd>
+  printf '%s\n' "$1" | WS_CWD="$2" LC_ALL=C awk '
+    function path(p) {
+      if (var || p == "-") return ""
+      if (p ~ /^\//) return p
+      if (p ~ /^~\//) return ENVIRON["HOME"] substr(p, 2)
+      return dir == "" ? "" : dir "/" p
+    }
+    function found(p) { if (p != "" && !seen[p]++) print p }
+    # cmd is the command so far: cd, popd and eval count only where one starts, and
+    # `bash -c` alone or behind a wrapper known to run it here, in this folder.
+    function word_end(  script, stays, now) {
+      if (!has) return
+      if (heredoc) { ends[++n] = w; tabs[n] = (heredoc == 2) }
+      else if (redir) {   # the redirect of a whole { }, loop, if or case opens where it began
+        now = dir
+        if (cmd ~ /^(}|fi|done|esac) /) dir = began[blocks + 1]
+        if (cmd ~ /^eval /) dir = evaled
+        found(path(w)); dir = now
+      }
+      else {
+        if (cmd == "" && w ~ /^({|if|for|while|until|case|select)$/ && !pattern) began[++blocks] = dir
+        else if (cmd == "" && w ~ /^(}|fi|done|esac)$/ && blocks && (!pattern || w == "esac")) blocks--
+        if (cmd == "" && w == "eval") evaled = dir
+        if (cmd == "pushd ") back = dir "\n" back
+        if (cmd == "cd " || cmd == "pushd ") dir = path(w)
+        else if (cmd == "" && w == "popd" && back != "") { dir = substr(back, 1, index(back, "\n") - 1); back = substr(back, length(dir) + 2) }
+        else if (cmd == "eval " || (cmd ~ /^(([^ ]*\/)?(timeout|env|nice|sudo|xargs|find|nohup|exec|stdbuf|caffeinate) (.* )?)?([^ ]*\/)?(ba|da|z)?sh -[a-z]*c $/ && cmd !~ /[ \/](docker|podman|kubectl|ssh|-C|--chdir[^ ]*) /)) { script = w; stays = (cmd == "eval ") }
+        if (w == "in" && cmd ~ /^case /) pattern = 1
+        else if (w == "esac") pattern = 0
+        if (cmd != "" || w !~ /^([{!]|then|do|else|elif|if|while|until|time|builtin|command|[A-Za-z_][A-Za-z0-9_]*=.*)$/) cmd = substr(cmd w " ", 1, 200)
+      }
+      w = ""; has = var = redir = heredoc = 0
+      if (script != "") run(script, stays)
+    }
+    # Reads a script given as an argument; a cd in an eval outlives it.
+    function run(script, stays,  line, lines, l, d, b, top, n0, done0) {
+      open("run"); top = depth
+      n0 = n; done0 = done; done = n   # a heredoc still to come is not the script
+      lines = split(script, line, "\n")
+      for (l = 1; l <= lines; l++) scan(line[l])
+      d = dir; b = back
+      while (depth >= top) shut()
+      n = n0; done = done0
+      if (stays) { dir = d; back = b }
+    }
+    # A subshell or a substitution: what is around it goes on when it closes.
+    function open(k) {
+      kind[++depth] = k; o_dir[depth] = dir; o_w[depth] = w; o_has[depth] = has; o_var[depth] = var
+      o_redir[depth] = redir; o_cmd[depth] = cmd; o_q[depth] = q; o_back[depth] = back; o_pattern[depth] = pattern
+      w = cmd = q = ""; has = var = redir = pattern = 0
+    }
+    function shut() {
+      if (kind[depth] != "}" || !depth) word_end()
+      cmd = ""; redir = 0
+      if (pattern) { pattern = 0; return }   # case x in a)
+      if (!depth) return
+      dir = o_dir[depth]; w = o_w[depth]; has = o_has[depth]; var = o_var[depth]
+      redir = o_redir[depth]; cmd = o_cmd[depth]; back = o_back[depth]; pattern = o_pattern[depth]; q = o_q[depth--]
+    }
+    # The position where (( ... )) ends; 0 when it does not end on its line.
+    function arithmetic(t, i,  level, c) {
+      for (; i <= length(t); i++) {
+        c = substr(t, i, 1)
+        if (c == "(") level++
+        else if (c == ")" && --level == 1) return substr(t, i + 1, 1) == ")" ? i + 1 : 0
+      }
+      return 0
+    }
+    function scan(t,  len, i, c, d, e, rest) {
+      if (n > done) {   # inside a heredoc
+        if (tabs[done + 1]) sub(/^\t+/, "", t)
+        if (t == ends[done + 1]) done++
+        return
+      }
+      len = length(t)
+      for (i = 1; i <= len; i++) {
+        c = substr(t, i, 1); d = substr(t, i + 1, 1)
+        if (q == "\047") { if (c == q) q = ""; else w = w c }
+        else if (c == "\\") { if (i < len) { w = w (q != "" && d !~ /[$`"\\]/ ? c : "") d; has = 1 }; i++ }
+        else if (c == "`") { if (depth && kind[depth] == c) shut(); else { has = var = 1; open(c) } }
+        else if (c == "$") {
+          has = var = 1; w = w c
+          if (d == "(") {
+            if (substr(t, i + 2, 1) == "(" && (e = arithmetic(t, i + 1))) i = e
+            else { i++; open(")") }
+          }
+          else if (d == "{") {   # in quotes, a \047 is text in a default and a quote in a pattern
+            e = (q != "" || (depth && kind[depth] == "}" && text[depth])) && substr(t, i + 2) ~ /^[A-Za-z0-9_@*#?!]+(\[[^]]*\])?:?[-=+?]/
+            i++; open("}"); text[depth] = e
+          }
+        }
+        else if (c == "\"") { q = (q == c ? "" : c); has = 1 }
+        else if (q != "") w = w c
+        else if (depth && kind[depth] == "}" && (c != "\047" || text[depth])) { if (c == "}") shut(); else { w = w c; has = 1 } }
+        else if (c == "\047") { q = c; has = 1 }
+        else if (c == "#" && !has) break
+        else if (c == " " || c == "\t") word_end()
+        else if (c == "(") {
+          word_end(); redir = 0
+          if (pattern) continue
+          cmd = ""
+          if (d == "(" && (e = arithmetic(t, i))) i = e
+          else open(")")
+        }
+        else if (c == ")") shut()
+        else if (c ~ /[;&|]/) { word_end(); cmd = ""; redir = 0; if (c d == ";;") { pattern = 1; i++ } }
+        else if (c == "<") {
+          word_end()
+          if (substr(t, i, 3) == "<<<") i += 2
+          else if (d == "<") { i++; heredoc = 1; if (substr(t, i + 1, 1) == "-") { heredoc = 2; i++ } }
+        }
+        else if (c == ">") {
+          if (w ~ /^[0-9]+$/) { w = ""; has = 0 } else word_end()
+          rest = substr(t, i + 1)
+          if (rest ~ /^&[0-9-]/) i += 2                    # 2>&1
+          else { redir = 1; if (rest ~ /^[>|&]/) i++ }     # >> >| >&file
+        }
+        else { w = w c; has = 1 }
+      }
+      if (q != "") w = w "\n"
+      else if (substr(t, len) != "\\") { word_end(); cmd = "" }
+    }
+    BEGIN { dir = ENVIRON["WS_CWD"] }
+    { scan($0) }' 2>/dev/null
+}
+
 TOOL="$(jget '.tool_name')"
 TARGETS=()
 case "$TOOL" in
@@ -117,21 +249,30 @@ case "$TOOL" in
   Bash)
     cmd="$(jget '.tool_input.command')"
     # Only a command that changes something counts: git writes, in-place edits,
-    # file moves and redirections. `cd other && git log` is reading, and reading
-    # another ticket's checkout is fine.
-    probe="$(printf '%s' "$cmd" | sed -E 's#[0-9]?>>?[[:space:]]*/dev/null##g; s#[0-9]?>&[0-9]##g')"
-    printf '%s' "$probe" | grep -qE \
-      'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push|add|rm|mv|checkout|switch|reset|rebase|merge|cherry-pick|revert|restore|stash|pull|tag|am|apply)([[:space:]]|$)|sed[[:space:]][^;&|]*-i|(^|[;&|([:space:]])(rm|mv|cp|tee|touch|mkdir|ln|truncate|patch)[[:space:]]|>|slice\.sh' \
-      || exit 0
-    TARGETS+=("$CWD")
-    # Directories the command moves into or points git at.
-    while IFS= read -r d; do
-      [ -n "$d" ] || continue
-      d="${d%\"}"; d="${d#\"}"; d="${d%\'}"; d="${d#\'}"
-      case "$d" in "~"/*) d="$HOME/${d#"~/"}" ;; /*) ;; *) continue ;; esac
-      TARGETS+=("$d")
-    done < <(printf '%s' "$cmd" | grep -oE '(^|[;&|( ])(cd|pushd)[[:space:]]+[^;&| ]+|git[[:space:]]+-C[[:space:]]+[^;&| ]+' \
-               | sed -E 's/^[;&|( ]?(cd|pushd)[[:space:]]+//; s/^git[[:space:]]+-C[[:space:]]+//' | head -5) ;;
+    # file moves. `cd other && git log` is reading, and reading another ticket's
+    # checkout is fine, also when a redirect saves it elsewhere (below).
+    if printf '%s' "$cmd" | grep -qE \
+      'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push|add|rm|mv|checkout|switch|reset|rebase|merge|cherry-pick|revert|restore|stash|pull|tag|am|apply)([[:space:]]|$)|sed[[:space:]][^;&|]*-i|(^|[;&|([:space:]])(rm|mv|cp|tee|touch|mkdir|ln|truncate|patch)[[:space:]]|slice\.sh'
+    then
+      TARGETS+=("$CWD")
+      # Directories the command moves into or points git at.
+      while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        d="${d%\"}"; d="${d#\"}"; d="${d%\'}"; d="${d#\'}"
+        case "$d" in "~"/*) d="$HOME/${d#"~/"}" ;; /*) ;; *) continue ;; esac
+        TARGETS+=("$d")
+      done < <(printf '%s' "$cmd" | grep -oE '(^|[;&|( ])(cd|pushd)[[:space:]]+[^;&| ]+|git[[:space:]]+-C[[:space:]]+[^;&| ]+' \
+               | sed -E 's/^[;&|( ]?(cd|pushd)[[:space:]]+//; s/^git[[:space:]]+-C[[:space:]]+//' | head -5)
+    fi
+    case "$cmd" in *">"*)
+      tops=$'\n'
+      while IFS= read -r f; do
+        top="$(git -C "$(ws_existing_dir "$f")" rev-parse --show-toplevel 2>/dev/null)" || continue
+        in_ticket_folder "$f" && continue
+        case "$tops" in *$'\n'"$top"$'\n'*) continue ;; esac   # one file per checkout is enough
+        tops+="$top"$'\n'; TARGETS+=("$f")
+      done < <(redirect_files "$cmd" "$CWD") ;;
+    esac ;;
   *) exit 0 ;;
 esac
 
