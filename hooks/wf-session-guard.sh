@@ -119,21 +119,37 @@ redirect_files() {  # redirect_files <command> <cwd>
       return dir == "" ? "" : dir "/" p
     }
     function found(p) { if (p != "" && !seen[p]++) print p }
-    # cmd is the command so far: cd, popd or `bash -c` count only where one starts.
-    function word_end() {
+    # cmd is the command so far: cd, popd and eval count only where one starts, and
+    # `bash -c` after any wrapper that runs it here, not in a container or a host.
+    function word_end(  script, stays, now) {
       if (!has) return
       if (heredoc) { ends[++n] = w; tabs[n] = (heredoc == 2) }
-      else if (redir) found(path(w))
+      else if (redir) {   # the redirect of a whole { }, loop, if or case opens where it began
+        if (cmd ~ /^(}|fi|done|esac) /) { now = dir; dir = began[blocks + 1]; found(path(w)); dir = now }
+        else found(path(w))
+      }
       else {
+        if (cmd == "" && w ~ /^({|if|for|while|until|case|select)$/) began[++blocks] = dir
+        else if (cmd == "" && w ~ /^(}|fi|done|esac)$/ && blocks) blocks--
         if (cmd == "pushd ") back = dir "\n" back
         if (cmd == "cd " || cmd == "pushd ") dir = path(w)
         else if (cmd == "" && w == "popd" && back != "") { dir = substr(back, 1, index(back, "\n") - 1); back = substr(back, length(dir) + 2) }
-        else if (cmd ~ /^([^ ]*\/)?(ba|da|z)?sh -[a-z]*c $/) { script[++scripts] = w; from[scripts] = dir }
+        else if (cmd == "eval " || (cmd ~ /(^|[ \/])(ba|da|z)?sh -[a-z]*c $/ && cmd !~ /(^|[ \/])(docker|podman|kubectl|ssh|vagrant|adb)[ -]/)) { script = w; stays = (cmd == "eval ") }
         if (w == "in" && cmd ~ /^case /) pattern = 1
         else if (w == "esac") pattern = 0
-        if (cmd != "" || w !~ /^([{!]|then|do|else|elif|if|while|until|time|[A-Za-z_][A-Za-z0-9_]*=.*)$/) cmd = substr(cmd w " ", 1, 200)
+        if (cmd != "" || w !~ /^([{!]|then|do|else|elif|if|while|until|time|builtin|command|[A-Za-z_][A-Za-z0-9_]*=.*)$/) cmd = substr(cmd w " ", 1, 200)
       }
       w = ""; has = var = redir = heredoc = 0
+      if (script != "") run(script, stays)
+    }
+    # Reads a script given as an argument; a cd in an eval outlives it.
+    function run(script, stays,  line, lines, l, d, b, top) {
+      open("run"); top = depth
+      lines = split(script, line, "\n")
+      for (l = 1; l <= lines; l++) scan(line[l])
+      d = dir; b = back
+      while (depth >= top) shut()
+      if (stays) { dir = d; back = b }
     }
     # A subshell or a substitution: what is around it goes on when it closes.
     function open(k) {
@@ -175,10 +191,11 @@ redirect_files() {  # redirect_files <command> <cwd>
             if (substr(t, i + 2, 1) == "(" && (e = arithmetic(t, i + 1))) i = e
             else { i++; open(")") }
           }
-          else if (d == "{" && (e = index(substr(t, i), "}"))) i += e - 1
+          else if (d == "{") { i++; open("}") }
         }
         else if (c == "\"") { q = (q == c ? "" : c); has = 1 }
         else if (q != "") w = w c
+        else if (depth && kind[depth] == "}" && (c != "\047" || o_q[depth] != "")) { if (c == "}") shut(); else { w = w c; has = 1 } }
         else if (c == "\047") { q = c; has = 1 }
         else if (c == "#" && !has) break
         else if (c == " " || c == "\t") word_end()
@@ -208,14 +225,7 @@ redirect_files() {  # redirect_files <command> <cwd>
       else if (substr(t, len) != "\\") { word_end(); cmd = "" }
     }
     BEGIN { dir = ENVIRON["WS_CWD"] }
-    { scan($0) }
-    END {
-      for (s = 1; s <= scripts; s++) {
-        dir = from[s]; w = cmd = q = back = ""; has = var = redir = heredoc = pattern = n = done = depth = 0
-        lines = split(script[s], line, "\n")
-        for (l = 1; l <= lines; l++) scan(line[l])
-      }
-    }' 2>/dev/null
+    { scan($0) }' 2>/dev/null
 }
 
 TOOL="$(jget '.tool_name')"
