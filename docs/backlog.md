@@ -75,23 +75,10 @@ Observe only: record each time code is written with no validated spec or with a 
 so that blocking (WF-12) is decided on evidence. From the log entry asking that `/wf-implement`
 not start until the spec passed a double review, configurable in config.json.
 
-### WF-7 — After creating a worktree, offer to continue in this session
-
-**Status:** in progress · **Horizon:** next · **Lane:** product
-**Depends on:** — · **Needs you:** —
-**Ticket:** QUICK-20261217-worktree-exits · **Area:** worktrees · **Opened:** 2026-12-14
-
-When a ticket's code is in a worktree, the commands offer two exits: continue here, moving with `/cd <path>`, which
-the user types, or open a session there. A session tied to another ticket is not moved. The rule is in
-`guides/ticket-resolution.md` (PR #33). Left: try both exits for real once the PR is merged and installed with
-`/wf-update`, with the list in the ticket's `plan.md`; it is done when that passes.
-
-The status line for a session that works a ticket from another folder is WF-44.
-
 ### WF-44 — Status line: show the ticket's worktree when the session is in another folder
 
 **Status:** ready · **Horizon:** next · **Lane:** product
-**Depends on:** WF-7 (soft) · **Needs you:** —
+**Depends on:** — · **Needs you:** —
 **Area:** sessions · **Opened:** 2026-12-23
 
 Split from WF-7. On 2026-12-17 the repo-backlog session created its worktree and kept working from the
@@ -114,7 +101,7 @@ Extended on 2026-12-23 from the QUICK-20261223-update-command session; to be don
 ### WF-35 — Keep the main checkout on its base branch
 
 **Status:** ready · **Horizon:** next · **Lane:** product
-**Depends on:** WF-7 (soft) · **Needs you:** —
+**Depends on:** — · **Needs you:** —
 **Area:** worktrees · **Opened:** 2026-12-22
 
 `guides/ticket-resolution.md` creates a ticket's branch in the main checkout when `checkout-busy` says
@@ -184,12 +171,16 @@ the session. The design also needs:
   covers several) and what keeps it from becoming a way around the guard.
 - A way to undo a wrong binding (`wf-session.sh unbind`): today there is only `bind` to another ticket.
 
+Seen on 2026-12-30, trying WF-7: a session that moves to another ticket with `/cd` keeps the previous ticket's name,
+also after a `/clear`, and the status line only suggests `/rename`. Other sessions use that name to reach it, and
+`wf-sessions.sh on` then says a ticket is open in a session named after a different one.
+
 WF-9 needs the same decision, for a session opened in a project's workspace.
 
 Also: the status line suggests `(/rename <ticket>)` whenever the session's name is not the ticket
 in upper case, so a name the user chose ("repo-backlog") is flagged as wrong.
 
-### WF-54 — Commands whose redirects the session guard still misreads
+### WF-54 — Commands the session guard still misreads
 
 **Status:** ready · **Horizon:** later · **Lane:** product
 **Depends on:** — · **Needs you:** —
@@ -204,7 +195,16 @@ Left by the fourth review round of WF-51, all in `redirect_files` (`hooks/wf-ses
 - An input redirect before the command (`< list xargs sh -c '…'`) hides its script.
 - An `eval` inside an `eval`, after a `cd`, puts the outer one's redirect in the wrong folder.
 
-The reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
+The same hook's check for git writes, tried on 2026-12-30 after WF-7, matches the text and not the command. Four review
+rounds showed that each change to the pattern fixes one case and breaks another, so read the command instead:
+
+- `git push; echo done`, `git stash&&ls`, `(git pull)` and `git push|cat` are not seen as changes. Accepting the separator
+  after the verb made reads count: `grep -E '(git push|git pull)' .`, `git tag; ls`, `$(git tag)`.
+- A git write named in quotes can count as a change: `git stash list; grep 'git push|git pull' .`.
+- One change makes the guard judge every folder the command names, not only the one it changes:
+  `git commit -m x && git -C <other ticket's checkout> log` asks.
+
+The redirect reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
 it with what `bash` writes on random commands, and weigh reading less instead.
 
 ### WF-11 — Calibrate the complexity rubric
@@ -586,3 +586,4 @@ Log entries and tech debt with no id, and why:
 | WF-48 — The version notice can suggest a downgrade after `/wf-update` | 2026-12-27 | PR #34 |
 | WF-49 — `/wf-update` accepts a copy inside another repository | 2026-12-27 | PR #34 |
 | WF-51 — A read-only command bound a session to an old ticket of a main clone | 2026-12-29 | PR #38 |
+| WF-7 — After creating a worktree, offer to continue in this session | 2026-12-30 | PR #33 |
