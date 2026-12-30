@@ -94,16 +94,21 @@ sp_state() {  # <id compared, empty when never> <id now>
 # Git and files
 # ---------------------------------------------------------------------------
 
-sp_base() { git merge-base "$BASE_REF" "$1" 2>/dev/null || echo "$WR_EMPTY_TREE"; }
+# CODE_PATHS, and SP_BASE: the base the PR goes to, so the remote's copy when
+# there is one. A local base that already took the branch, to try it, would hide
+# what the branch changes.
+sp_prepare() {
+  wr_code_paths
+  SP_BASE="$(wf_base_refs | grep -m1 '^refs/remotes/')" || SP_BASE="$BASE_REF"
+}
+
+sp_base() { git merge-base "$SP_BASE" "$1" 2>/dev/null || echo "$WR_EMPTY_TREE"; }
 sp_code_id() { wr_content_id "$(sp_base "$1")" "$1" "${CODE_PATHS[@]}"; }
 
 sp_ticket_kind() {  # <commit>
-  local base changed code=0 full=0 quick=0 d="${RECORD%/*}"
-  base="$(sp_base "$1")"
-  changed="$(git diff --name-only --no-renames --no-relative "$base" "$1" -- "${CODE_PATHS[@]}")" || return 1
-  # No change at all is not "only documentation": a branch merged into the local
-  # base, to try it, has none left against it.
-  [ -z "$changed" ] && [ -n "$(git diff --name-only --no-relative "$base" "$1" 2>/dev/null)" ] || code=1
+  local changed code=0 full=0 quick=0 d="${RECORD%/*}"
+  changed="$(git diff --name-only --no-renames --no-relative "$(sp_base "$1")" "$1" -- "${CODE_PATHS[@]}")" || return 1
+  [ -z "$changed" ] || code=1
   if [ -f "$d/refinement-summary.md" ] || [ -f "$d/plan.md" ] || wf_spec_dir "$TICKET" >/dev/null 2>&1; then full=1; fi
   [ ! -f "$d/quick.md" ] || quick=1
   sp_kind "$code" "$full" "$quick"
@@ -116,7 +121,7 @@ sp_ticket_kind() {  # <commit>
 SP_SCAN=20
 sp_behind() {  # <commit compared> <id compared>
   local c n=0 not=()
-  ! git rev-parse --verify --quiet "$BASE_REF^{commit}" >/dev/null || not=("^$BASE_REF")
+  ! git rev-parse --verify --quiet "$SP_BASE^{commit}" >/dev/null || not=("^$SP_BASE")
   if in_history "$1"; then
     n="$(git rev-list --count --no-merges --full-history "$1..$TIP" "${not[@]}" -- "${CODE_PATHS[@]}")" || return 1
     echo "$1 $n"; return
@@ -138,14 +143,13 @@ sp_load() {
 # cannot be read.
 sp_lines() {
   local kind compared commit now state behind=""
-  wr_code_paths
+  sp_prepare
   kind="$(sp_ticket_kind "$TIP")" || return 1
   echo "spec=$kind"
   case "$kind" in docs|none) return 0 ;; esac
   sp_load || return 1
   compared="$(jq -r '.at.code // ""' <<< "$SPEC")" && commit="$(jq -r '.at.commit // ""' <<< "$SPEC")" || return 1
-  # The very commit compared needs no id: it changes when the base takes the branch.
-  if [ "$commit" = "$TIP" ]; then now="$compared"; else now="$(sp_code_id "$TIP")" || return 1; fi
+  now="$(sp_code_id "$TIP")" || return 1
   state="$(sp_state "$compared" "$now")"
   echo "spec_state=$state"
   if [ "$state" = expired ]; then
@@ -182,7 +186,7 @@ cmd_record() {
   [ "$BRANCH" != "$(wf_base)" ] || die 4 "'$BRANCH' is the base branch: compare on the ticket's branch"
   no_pointer
   in_history "$commit" || die 1 "'$commit' is not in the history of HEAD"
-  wr_code_paths
+  sp_prepare
   case "$(sp_ticket_kind "$commit")" in
     docs) die 3 "the branch changes only documentation: there is nothing to compare" ;;
     none) die 3 "$TICKET has no refinement, plan or quick.md to compare with" ;;

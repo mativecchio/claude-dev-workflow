@@ -99,11 +99,14 @@ git checkout -q -b feat/MA-3-w main; git add -f .claude/workflow/MA-3/plan.md; c
 eq "only a ticket's folder, tracked: docs" "docs" "$(st spec)"
 echo '{"checks":{"test":"true"}}' > .claude/workflow/project.json; git add -f .claude/workflow/project.json; commit "config"
 eq "the project's config is not documentation" "full" "$(st spec)"
-git checkout -q -b feat/MA-1-tried feat/MA-1-x; cp_ record HEAD >/dev/null; A="$(st spec_state)"
-git checkout -q main; git merge -q --no-edit feat/MA-1-tried; git checkout -q feat/MA-1-tried
-eq "merged into the local base to try it: still compared" "current full current" "$A $(st spec) $(st spec_state)"
-git checkout -q -b feat/MA-1-other
-eq "and never compared, it is not taken for documentation" "full missing" "$(st spec) $(st spec_state)"
+# The local base takes the branch, to try it, while the remote's does not have it yet.
+git remote add origin "$SB/nowhere.git"; git update-ref refs/remotes/origin/main "$(sha main)"
+try() { git checkout -q main; git merge -q --no-edit "$1"; git checkout -q "$1"; }
+git checkout -q -b feat/MA-1-tried feat/MA-1-x; try feat/MA-1-tried
+eq "merged into the local base and never compared: it says so" "full missing" "$(st spec) $(st spec_state)"
+edit README.md later; eq "also with a documentation commit after it" "full missing" "$(st spec) $(st spec_state)"
+cp_ record HEAD >/dev/null; try feat/MA-1-tried; eq "compared: it holds" "full current" "$(st spec) $(st spec_state)"
+edit a.txt more; try feat/MA-1-tried; eq "and new code expires it, merged there or not" "full expired 1" "$(st spec) $(st spec_state) $(st spec_commits)"
 git checkout -q feat/MA-3-z
 WS="$SB/ws"; mkdir -p "$WS/specs/004-up/" "$WS/.claude/workflow"; git init -q "$WS"
 echo '{"registry":"projects.json"}' > "$WS/.claude/workflow/config.json"
