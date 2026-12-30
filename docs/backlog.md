@@ -180,7 +180,7 @@ WF-9 needs the same decision, for a session opened in a project's workspace.
 Also: the status line suggests `(/rename <ticket>)` whenever the session's name is not the ticket
 in upper case, so a name the user chose ("repo-backlog") is flagged as wrong.
 
-### WF-54 — Commands whose redirects the session guard still misreads
+### WF-54 — Commands the session guard still misreads
 
 **Status:** ready · **Horizon:** later · **Lane:** product
 **Depends on:** — · **Needs you:** —
@@ -195,11 +195,16 @@ Left by the fourth review round of WF-51, all in `redirect_files` (`hooks/wf-ses
 - An input redirect before the command (`< list xargs sh -c '…'`) hides its script.
 - An `eval` inside an `eval`, after a `cd`, puts the outer one's redirect in the wrong folder.
 
-Also in the check for git writes of the same hook, which reads the text and not the command: a git write named in
-quotes next to a listing (`git stash list; grep 'git push|git pull' .`) counts as a change, and `git push|cat` alone
-does not.
+The same hook's check for git writes, tried on 2026-12-30 after WF-7, matches the text and not the command. Four review
+rounds showed that each change to the pattern fixes one case and breaks another, so read the command instead:
 
-The reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
+- `git push; echo done`, `git stash&&ls`, `(git pull)` and `git push|cat` are not seen as changes. Accepting the separator
+  after the verb made reads count: `grep -E '(git push|git pull)' .`, `git tag; ls`, `$(git tag)`.
+- A git write named in quotes can count as a change: `git stash list; grep 'git push|git pull' .`.
+- One change makes the guard judge every folder the command names, not only the one it changes:
+  `git commit -m x && git -C <other ticket's checkout> log` asks.
+
+The redirect reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
 it with what `bash` writes on random commands, and weigh reading less instead.
 
 ### WF-11 — Calibrate the complexity rubric
