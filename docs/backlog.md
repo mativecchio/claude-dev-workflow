@@ -223,6 +223,25 @@ rounds showed that each change to the pattern fixes one case and breaks another,
 The redirect reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
 it with what `bash` writes on random commands, and weigh reading less instead.
 
+### WF-55 — A fix can pass as reviewed when the branch is already in the local base
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** WF-5 · **Needs you:** —
+**Area:** gates · **Opened:** 2026-12-30
+
+`wf-review.sh` measures a branch against the local base when that is the later fork point. Once the branch is merged into
+the local base, to try it, nothing is left against it, so every commit gets the same content id. Reproduced validating
+WF-5, with the remote's base behind:
+
+- The branch is merged into the local `main`, a cycle starts with a minor finding, and the fix is committed and merged
+  there too. `next` says `fix` instead of `review`, `round` refuses with "nothing changed", and after `close done` the
+  merge does not ask, with `unreviewed=1`.
+- A commit amended after the close stops counting once the branch is merged there.
+
+`wf-compare.sh` had the same defect. What it does now, to try here: measure against the remote's copy of the base
+(`sp_prepare`), and give an empty diff the commit's SHA as its id (`sp_code_id`). `wf-diff.sh` shows nothing for such a
+branch, for the same reason. Take with it the third file for the functions the two scripts share (WF-5, *Debt*).
+
 ### WF-11 — Calibrate the complexity rubric
 
 **Status:** parked · **Lane:** foundation
@@ -569,6 +588,8 @@ The case "two at once: nothing is left" of `tests/test-clean-remove.sh` failed o
 other suites running: the local and the remote branch were still there (`lr`) after a third call that should have finished
 the job. Either `wf-clean.sh remove` can leave a half-done row that the next call does not pick up, or the test reads too
 soon. Find out which before touching the lock (`R7`).
+
+Seen again on 2026-12-30, with the same `lr`: once in eight runs of the suite, with three other suites running.
 
 ## Dropped
 

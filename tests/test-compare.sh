@@ -256,9 +256,12 @@ cp_ decide "missing: x" accepted y; eq "nor can it be decided on" "1" "$?"
 chmod u+r "$L"; cp_ record HEAD --missing x >/dev/null; chmod a-w "$L"
 cp_ decide "missing: x" accepted y; eq "a decision that cannot be written: 1" "1" "$?"
 eq "and the difference stays open" "missing: x" "$(st spec_open)"; chmod u+w "$L"
-mkdir -p "$SB/bin"; printf '#!/bin/bash\ncase " $* " in *" diff --name-only "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$SB/bin/git"; chmod +x "$SB/bin/git"
-OUT="$(PATH="$SB/bin:$PATH" cp_ status)"; eq "git failing is an error, never documentation" "1 " "$? $OUT"
-PATH="$SB/bin:$PATH" cp_ record HEAD; eq "and nothing is recorded with it" "1 2" "$? $(grep -c compare "$L")"
+edit a.txt later; mkdir -p "$SB/bin"
+for d in --name-only --no-ext-diff; do   # what the branch changes, and the id of its content
+  printf '#!/bin/bash\ncase " $* " in *" diff %s "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$d" "$(command -v git)" > "$SB/bin/git"; chmod +x "$SB/bin/git"
+  OUT="$(PATH="$SB/bin:$PATH" cp_ status)"; eq "git diff $d failing is an error, never documentation nor a state" "1 " "$? $OUT"
+  PATH="$SB/bin:$PATH" cp_ record HEAD; eq "and nothing is recorded with it" "1 2" "$? $(grep -c compare "$L")"
+done
 echo '{broken' > "$L"; eq "only broken lines: never compared" "missing" "$(st spec_state)"
 cp_ nothing; eq "an unknown subcommand" "1" "$?"
 }

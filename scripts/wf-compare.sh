@@ -107,7 +107,8 @@ sp_base() { git merge-base "$SP_BASE" "$1" 2>/dev/null || echo "$WR_EMPTY_TREE";
 sp_code_id() {  # <commit>
   local id
   id="$(wr_content_id "$(sp_base "$1")" "$1" "${CODE_PATHS[@]}")" || return 1
-  # Nothing left against the base: as in wr_point, the SHA, which matches only itself.
+  # Nothing left against the base: the SHA, which matches only itself. An empty
+  # diff has the same id for every commit.
   [ "$id" != "$(git hash-object --stdin < /dev/null)" ] || id="$(git rev-parse "$1")"
   printf '%s' "$id"
 }
