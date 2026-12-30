@@ -122,8 +122,14 @@ cp_ record HEAD >/dev/null; git update-ref refs/remotes/origin/main "$(sha HEAD~
 eq "the base took the first part of the branch: the commit compared still holds" "quick current " "$(state)"
 git update-ref -d refs/remotes/origin/main; git checkout -q -b fix/MA-1-other
 eq "no copy of the remote's base, and the local one has it all: not documentation" "quick missing " "$(state)"
-# A fork: origin's base is far behind, and the local one follows upstream's.
+cp_ record HEAD >/dev/null; edit a.txt again; git checkout -q main; git merge -q --no-edit fix/MA-1-other; git checkout -q fix/MA-1-other
+eq "compared there, code it takes later is not taken as compared" "quick expired 0" "$(state)"
+# Another remote took the branch, to try it: the PR does not go there.
 git update-ref refs/remotes/origin/main "$B"; git remote add upstream "$SB/nowhere2.git"
+git update-ref refs/remotes/upstream/main "$(sha)"; edit README.md text
+eq "another remote's base has the branch: origin's counts" "quick expired 1" "$(state)"
+# A fork: origin's base is far behind, and the config names the one that counts.
+echo '{"base_branch":"upstream/main"}' > .claude/workflow/config.json
 git checkout -q main; edit new.txt theirs; git update-ref refs/remotes/upstream/main "$(sha)"
 git checkout -q -b docs/MA-1-text; edit README.md text; eq "a fork: only the ticket's own commits say what it is" "docs  " "$(state)"
 git checkout -q -b fix/MA-1-fork "$B"; edit b.txt mine; cp_ record HEAD >/dev/null; git merge -q --no-edit main

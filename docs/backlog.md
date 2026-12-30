@@ -50,7 +50,8 @@ state, and only 2 of 25 reached `retro`. Claude compares the spec with the branc
 (`guides/spec-comparison.md`), `wf-compare.sh` records it and the merge hook asks in the same dialog.
 Its known limits: Claude may take something missing for a mere rewrite (it says each one in a line);
 an edit of the spec does not expire the comparison; after a rewrite, the compared state is looked for in
-the last 20 commits only. It also changed a rule of the merge check: after the close of a cycle, a
+the last 20 commits only; in a fork whose `origin` is behind, the merge may ask without need until
+`base_branch` names the remote (`upstream/main`). It also changed a rule of the merge check: after the close of a cycle, a
 commit that touches only documentation no longer asks. Debt: `wm_gaps` ignores `unreviewed` on a closed
 cycle, so a cycle started after its own commit and closed at once passes; `wf-review.sh` and
 `wf-compare.sh` source each other, and each has its own copy of the rule that keeps a summary in one short

@@ -94,22 +94,23 @@ sp_state() {  # <id compared, empty when never> <id now>
 # Git and files
 # ---------------------------------------------------------------------------
 
-# CODE_PATHS, and SP_BASE: the base the PR goes to, so a remote's copy when there
-# is one. A local base that already took the branch, to try it, would hide what
-# the branch changes. Of several copies, the one with the latest fork point: in a
-# fork, origin's may be far behind.
-sp_prepare() {  # <commit>
-  local r mb last=""
+# CODE_PATHS, and SP_BASE: the base the PR goes to, so the remote's copy when
+# there is one. A local base that already took the branch, to try it, would hide
+# what the branch changes. Which remote is never guessed from the commits: any of
+# them may have taken the branch too. A fork names it: base_branch upstream/main.
+sp_prepare() {
   wr_code_paths
-  SP_BASE="$BASE_REF"
-  for r in $(git for-each-ref --format='%(refname)' "refs/remotes/*/$(wf_base)"); do
-    mb="$(git merge-base "$r" "$1" 2>/dev/null)" || continue
-    if [ -z "$last" ] || git merge-base --is-ancestor "$last" "$mb"; then last="$mb"; SP_BASE="$r"; fi
-  done
+  SP_BASE="$(wf_base_refs | grep -m1 '^refs/remotes/')" || SP_BASE="$BASE_REF"
 }
 
 sp_base() { git merge-base "$SP_BASE" "$1" 2>/dev/null || echo "$WR_EMPTY_TREE"; }
-sp_code_id() { wr_content_id "$(sp_base "$1")" "$1" "${CODE_PATHS[@]}"; }
+sp_code_id() {  # <commit>
+  local id
+  id="$(wr_content_id "$(sp_base "$1")" "$1" "${CODE_PATHS[@]}")" || return 1
+  # Nothing left against the base: as in wr_point, the SHA, which matches only itself.
+  [ "$id" != "$(git hash-object --stdin < /dev/null)" ] || id="$(git rev-parse "$1")"
+  printf '%s' "$id"
+}
 
 sp_ticket_kind() {  # <commit>
   local base changed code=0 full=0 quick=0 d="${RECORD%/*}"
@@ -151,7 +152,7 @@ sp_load() {
 # cannot be read.
 sp_lines() {
   local kind compared commit now state behind=""
-  sp_prepare "$TIP"
+  sp_prepare
   kind="$(sp_ticket_kind "$TIP")" || return 1
   echo "spec=$kind"
   case "$kind" in docs|none) return 0 ;; esac
@@ -195,7 +196,7 @@ cmd_record() {
   [ "$BRANCH" != "$(wf_base)" ] || die 4 "'$BRANCH' is the base branch: compare on the ticket's branch"
   no_pointer
   in_history "$commit" || die 1 "'$commit' is not in the history of HEAD"
-  sp_prepare "$commit"
+  sp_prepare
   case "$(sp_ticket_kind "$commit")" in
     docs) die 3 "the branch changes only documentation: there is nothing to compare" ;;
     none) die 3 "$TICKET has no refinement, plan or quick.md to compare with" ;;
