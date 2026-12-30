@@ -250,8 +250,10 @@ case "$TOOL" in
     cmd="$(jget '.tool_input.command')"
     # Only a command that changes something counts: git writes, in-place edits,
     # file moves. `cd other && git log` is reading, and reading another ticket's
-    # checkout is fine, also when a redirect saves it elsewhere (below).
-    if printf '%s' "$cmd" | grep -qE \
+    # checkout is fine, also when a redirect saves it elsewhere (below). The
+    # forms of stash and tag that only list are taken out first.
+    if printf '%s' "$cmd" | sed -E \
+      's/(git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?)[[:space:]]+(stash[[:space:]]+(list|show)|tag[[:space:]]+(-l|--list)|tag[[:space:]]*($|[;&|)]))/\1 log \6/g' | grep -qE \
       'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push|add|rm|mv|checkout|switch|reset|rebase|merge|cherry-pick|revert|restore|stash|pull|tag|am|apply)([[:space:]]|$)|sed[[:space:]][^;&|]*-i|(^|[;&|([:space:]])(rm|mv|cp|tee|touch|mkdir|ln|truncate|patch)[[:space:]]|slice\.sh'
     then
       TARGETS+=("$CWD")

@@ -165,8 +165,9 @@ can type.
 4. **Move**:
    1. Before moving, the ticket's branch is recorded (`worktree-new` does it) and a pending install
       is started.
-   2. Show the line alone in a code block, `/cd <path>`, ask the user to paste it and then say "go
-      on", and wait. Do not use `EnterWorktree` instead: it isolates the session, which then cannot
+   2. Show the line alone in a code block, `/cd <path>`, and ask for two separate messages: that line
+      by itself, since `/cd` takes the whole message as the path, and, once the folder has changed,
+      "go on". Then wait. Do not use `EnterWorktree` instead: it isolates the session, which then cannot
       write the ticket's files in the main checkout. A session already moved with it leaves first
       with `ExitWorktree` (`action: "keep"`).
    3. When they are back, check it: `git rev-parse --show-toplevel` is `<path>`. If not, say where the

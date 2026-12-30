@@ -202,6 +202,11 @@ eq  "also after a heredoc"                      "MA-40" "$(binds "$SB" "$(printf
 eq  "a change saved outside still ties"         "MA-40" "$(binds "$SB" "cd $W40 && git commit -m x > $SB/log.txt")"
 WF_SESSION_ID=r7 bash "$S" bind MA-40 >/dev/null
 has "a redirect into another ticket's checkout asks" "ask" "$(bashc r7 "$SB" "ls > $SB/.worktrees/ma-12/app/log.txt")"
+eq  "listing stashes or tags ties nothing"      "none"  "$(binds "$W40" "git stash list; git stash show -p | head; git tag -l 'v*'; git tag|tail; (git tag)")"
+eq  "nor with git -C"                           "none"  "$(binds "$SB" "git -C $W40 stash list && git -C $W40 tag")"
+eq  "a stash does tie, also after a list"       "MA-40" "$(binds "$W40" "git stash list; git stash push -m x")"
+eq  "a bare stash and a pop too"                "MA-40 MA-40" "$(binds "$W40" "git stash") $(binds "$W40" "git stash pop")"
+eq  "and so does a new tag"                     "MA-40" "$(binds "$W40" "git tag v1")"
 # What the shell runs in another folder, or inside quotes, is read as it runs it.
 eq  "a cd in a subshell ends with it"           "none"  "$(binds "$SB" "(cd $W40 && git log -1) > log.txt")"
 eq  "and does not hide the write after it"      "MA-40" "$(binds "$W40" "(cd $SB && ls) > src.txt")"
