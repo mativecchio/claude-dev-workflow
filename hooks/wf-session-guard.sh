@@ -250,15 +250,15 @@ case "$TOOL" in
     cmd="$(jget '.tool_input.command')"
     # Only a command that changes something counts: git writes, in-place edits,
     # file moves. `cd other && git log` is reading, and reading another ticket's
-    # checkout is fine, also when a redirect saves it elsewhere (below). The
-    # forms of stash and tag that only list are taken out first. A bare `git
-    # tag` is one, unless xargs or the like gives it names: that is a write.
+    # checkout is fine, also when a redirect saves it elsewhere (below). `git
+    # stash list|show` and `git tag -l` are reading too, so they are taken out;
+    # what is left is then matched more strictly, since `git stash;git stash
+    # list` used to match only by its second half.
     scan="$(printf '%s' "$cmd" | sed -E \
-      -e 's/(git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?)[[:space:]]+(stash[[:space:]]+(list|show)([^[:alnum:]_-]|$)|tag[[:space:]]+(-l|--list))/\1 log\5/g' \
-      -e 's/((xargs|parallel|-exec)[^;&|]*git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+)tag([[:space:]]|$)/\1commit\4/g' \
-      -e 's/(git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?)[[:space:]]+tag[[:space:]]*([;&|)<>]|$)/\1 log\3/g')"
+      's/(git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?)[[:space:]]+(stash[[:space:]]+(list|show)([^[:alnum:]_-]|$)|tag[[:space:]]+(-l|--list))/\1 log\5/g')"
+    end='([[:space:]]|$)'; [ "$scan" = "$cmd" ] || end='([^[:alnum:]_-]|$)'
     if printf '%s' "$scan" | grep -qE \
-      'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push|add|rm|mv|checkout|switch|reset|rebase|merge|cherry-pick|revert|restore|stash|pull|tag|am|apply)([[:space:];&)]|$)|sed[[:space:]][^;&|]*-i|(^|[;&|([:space:]])(rm|mv|cp|tee|touch|mkdir|ln|truncate|patch)[[:space:]]|slice\.sh'
+      'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push|add|rm|mv|checkout|switch|reset|rebase|merge|cherry-pick|revert|restore|stash|pull|tag|am|apply)'"$end"'|sed[[:space:]][^;&|]*-i|(^|[;&|([:space:]])(rm|mv|cp|tee|touch|mkdir|ln|truncate|patch)[[:space:]]|slice\.sh'
     then
       TARGETS+=("$CWD")
       # Directories the command moves into or points git at.

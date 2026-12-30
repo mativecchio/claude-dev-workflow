@@ -202,16 +202,16 @@ eq  "also after a heredoc"                      "MA-40" "$(binds "$SB" "$(printf
 eq  "a change saved outside still ties"         "MA-40" "$(binds "$SB" "cd $W40 && git commit -m x > $SB/log.txt")"
 WF_SESSION_ID=r7 bash "$S" bind MA-40 >/dev/null
 has "a redirect into another ticket's checkout asks" "ask" "$(bashc r7 "$SB" "ls > $SB/.worktrees/ma-12/app/log.txt")"
-eq  "listing stashes or tags ties nothing"      "none"  "$(binds "$W40" "git stash list; git stash show -p | head; git tag -l 'v*'; git tag|tail; (git tag)")"
-eq  "nor with git -C"                           "none"  "$(binds "$SB" "git -C $W40 stash list && git -C $W40 tag")"
-eq  "a stash does tie, also after a list"       "MA-40" "$(binds "$W40" "git stash list; git stash push -m x")"
-eq  "a bare stash and a pop too"                "MA-40 MA-40" "$(binds "$W40" "git stash") $(binds "$W40" "git stash pop")"
-eq  "also before a list, and next to a ; or )"  "MA-40 MA-40 MA-40" "$(binds "$W40" "git stash; git stash list") $(binds "$W40" "git pull&&git tag") $(binds "$W40" "(git push); git tag -l")"
-eq  "and so does a new tag"                     "MA-40" "$(binds "$W40" "git tag v1")"
-eq  "also when xargs names it"                  "MA-40" "$(binds "$W40" "echo v1 | xargs git tag")"
-eq  "but not a list that xargs reads"           "none"  "$(binds "$W40" "git tag | xargs -n1 echo; git tag; ls | xargs wc -l")"
-eq  "a list next to a redirect or a quote"      "none"  "$(binds "$W40" "git stash list>/dev/null; bash -c \"git stash list\"; x=\`git stash list\`; git tag >/dev/null")"
-eq  "or with its option joined"                 "none"  "$(binds "$W40" "git tag -l'v*'; git tag -ln; git tag --list='v*'")"
+eq  "listing stashes or tags ties nothing"      "none"  "$(binds "$W40" "git stash list; git stash show -p | head; git tag -l 'v*'; git tag -ln; git tag --list='v*'")"
+eq  "nor with git -C"                           "none"  "$(binds "$SB" "git -C $W40 stash list && git -C $W40 tag -l")"
+eq  "nor next to a redirect or a quote"         "none"  "$(binds "$W40" "git stash list>/dev/null; bash -c \"git stash list\"; x=\`git stash list\`")"
+eq  "a write after a list does tie"             "MA-40" "$(binds "$W40" "git stash list; git stash push -m x")"
+for c in "git stash; git stash list" "git pull&&git tag -l" "(git push); git tag -l" "git push|cat; git stash list" "git stash list; echo v1 | xargs git tag"; do
+  eq "also: $c"                                 "MA-40" "$(binds "$W40" "$c")"
+done
+for c in "git stash" "git stash pop" "git tag v1" "echo v1 | xargs git tag" "git tag >/dev/null v1"; do
+  eq "a write as before: $c"                    "MA-40" "$(binds "$W40" "$c")"
+done
 eq  "a search for git writes is a read"         "none"  "$(binds "$W40" "grep -rnE 'git push|git pull' .")"
 # What the shell runs in another folder, or inside quotes, is read as it runs it.
 eq  "a cd in a subshell ends with it"           "none"  "$(binds "$SB" "(cd $W40 && git log -1) > log.txt")"
