@@ -209,6 +209,10 @@ eq  "a bare stash and a pop too"                "MA-40 MA-40" "$(binds "$W40" "g
 eq  "also before a list, and next to a ; or )"  "MA-40 MA-40 MA-40" "$(binds "$W40" "git stash; git stash list") $(binds "$W40" "git pull&&git tag") $(binds "$W40" "(git push); git tag -l")"
 eq  "and so does a new tag"                     "MA-40" "$(binds "$W40" "git tag v1")"
 eq  "also when xargs names it"                  "MA-40" "$(binds "$W40" "echo v1 | xargs git tag")"
+eq  "but not a list that xargs reads"           "none"  "$(binds "$W40" "git tag | xargs -n1 echo; git tag; ls | xargs wc -l")"
+eq  "a list next to a redirect or a quote"      "none"  "$(binds "$W40" "git stash list>/dev/null; bash -c \"git stash list\"; x=\`git stash list\`; git tag >/dev/null")"
+eq  "or with its option joined"                 "none"  "$(binds "$W40" "git tag -l'v*'; git tag -ln; git tag --list='v*'")"
+eq  "a search for git writes is a read"         "none"  "$(binds "$W40" "grep -rnE 'git push|git pull' .")"
 # What the shell runs in another folder, or inside quotes, is read as it runs it.
 eq  "a cd in a subshell ends with it"           "none"  "$(binds "$SB" "(cd $W40 && git log -1) > log.txt")"
 eq  "and does not hide the write after it"      "MA-40" "$(binds "$W40" "(cd $SB && ls) > src.txt")"
