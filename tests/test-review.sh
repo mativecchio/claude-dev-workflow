@@ -344,6 +344,20 @@ edit a.txt later
 OUT="$(rv status)"
 eq "a commit after the close is counted in after_close" "1" "$(get after_close "$OUT")"
 [ "$(get state_id "$OUT")" != "$ID1" ] && ok "and changes state_id" || bad "and changes state_id" "a new id" "$ID1"
+echo text >> README.md; commit "only documentation"
+eq "a documentation commit after the close does not count" "1" "$(get after_close "$(rv status)")"
+echo text >> README.md; edit a.txt "both"
+eq "one with code and documentation does" "2" "$(get after_close "$(rv status)")"
+mkdir -p .claude/workflow/MA-1; echo n > .claude/workflow/MA-1/notes.txt; git add -f .claude/workflow/MA-1/notes.txt; commit "ticket folder"
+eq "nor does one of a ticket's folder" "2" "$(get after_close "$(rv status)")"
+echo '{"checks":{"test":"true"}}' > .claude/workflow/project.json; git add -f .claude/workflow/project.json; commit config
+eq "the project's config does" "3" "$(get after_close "$(rv status)")"
+git checkout -q -b side; edit other.txt s; git revert --no-edit HEAD >/dev/null
+git checkout -q feat/MA-1-x; git merge -q --no-edit --no-ff side
+eq "and so do commits undone inside a merged side branch" "5" "$(get after_close "$(rv status)")"
+mkdir -p "$SB/bin"; printf '#!/bin/bash\ncase "$*" in "rev-list --count --full-history "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$SB/bin/git"; chmod +x "$SB/bin/git"
+eq "when git cannot tell which touch code, all of them count" "8" "$(get after_close "$(PATH="$SB/bin:$PATH" rv status)")"
+git rm -rq --cached .claude; commit "untrack"
 rv start user >/dev/null
 eq "a cycle started again has no after_close" "0" "$(get after_close "$(rv status)")"
 git checkout -q -b chore/no-key-cycle main; edit a.txt nk
@@ -373,7 +387,37 @@ OUT="$(rv status)"
 [ "$(get state_id "$OUT")" != "$ID" ] && ok "a new commit leaves the yes behind" || bad "a new commit leaves the yes behind" "another id" "$ID"
 }
 
-SECTIONS="rules cycle ends nothing_new second_start same_race rewritten failures place branch accept"
+t_spec() {
+echo "═══ the comparison with the spec, in status ═══"
+new_repo spec
+CM="$REPO/scripts/wf-compare.sh"; T="$D/.claude/workflow/MA-1"; mkdir -p "$T"
+cm() { bash "$CM" "$@" >/dev/null 2>&1; }
+id() { get state_id "$(rv status)"; }
+rv start code-review >/dev/null
+eq "no spec" "none" "$(get spec "$(rv status)")"
+touch "$T/plan.md"; I0="$(id)"
+eq "a spec never compared" "full missing" "$(OUT="$(rv status)"; echo "$(get spec "$OUT") $(get spec_state "$OUT")")"
+cm record HEAD; I1="$(id)"
+cm record HEAD --missing "option x"; I2="$(id)"
+rv accept-merge --branch feat/MA-1-x --state "$I1"; eq "a yes from before a new difference is refused" "6" "$?"
+eq "a yes for this state is taken" "accepted=$I2" "$(rv accept-merge --branch feat/MA-1-x --state "$I2")"
+cm decide "missing: option x" accepted "agreed"; I3="$(id)"
+edit a.txt later; I4="$(id)"
+eq "a comparison, a difference and an expiry change state_id" "4" "$(printf '%s\n' "$I0" "$I1" "$I2" "$I4" | sort -u | wc -l | tr -d ' ')"
+eq "decided is compared with nothing open" "$I1" "$I3"
+git checkout -q -b fix/MA-1-second main; edit b.txt second
+OUT="$(rv status)"
+eq "the ticket's other branch has its own cycle and comparison" "none missing" "$(get cycle "$OUT") $(get spec_state "$OUT")"
+git checkout -q feat/MA-1-x
+chmod a-r "$T/spec-checks.jsonl"; OUT="$(rv status)"; RC=$?
+eq "an unreadable comparison: error, alone, and status goes on" "0 error  open" "$RC $(get spec "$OUT") $(get spec_state "$OUT") $(get cycle "$OUT")"
+chmod u+r "$T/spec-checks.jsonl"
+cp -R "$REPO/scripts" "$SB/old"; rm "$SB/old/wf-compare.sh"
+OUT="$(bash "$SB/old/wf-review.sh" status 2>/dev/null)"
+eq "so does a missing wf-compare.sh" "error open" "$(get spec "$OUT") $(get cycle "$OUT")"
+}
+
+SECTIONS="rules cycle ends nothing_new second_start same_race rewritten failures place branch accept spec"
 
 # One section, in a directory of its own.
 if [ "${1:-}" = "--one" ]; then

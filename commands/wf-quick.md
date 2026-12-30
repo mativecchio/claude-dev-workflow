@@ -210,8 +210,9 @@ in `quick.md`, not hidden.
 ## Step 6 — Close the record
 
 Fill *Verification* in `quick.md`: the commands run and their result, the regression test shown
-failing then passing, the E2E outcome, and anything checked by hand and how. Update *Files* with
-what really changed. Do not record commit hashes (they are rewritten by rebases; see `/wf-commit`).
+failing then passing, the E2E outcome, and anything checked by hand and how. Complete *Files* with
+what really changed, keeping the rows approved at Step 3: a file that came later is marked
+`added: <why>`. Do not record commit hashes (they are rewritten by rebases; see `/wf-commit`).
 
 Measure again with `~/.claude/scripts/wf-diff.sh --quick`: the fixes of Step 5 came after the first
 measure. If it exits `3` and the user has not already accepted the size, escalate as in Step 4.
@@ -230,6 +231,7 @@ Next: /wf-commit → /wf-deploy (or /wf-mr-desc for the MR)
 ```
 
 If this change gets a review (`/code-review`, `/wf-mr-review`, `/wf-validate`), its fixes are reviewed
-too, without being asked: `~/.claude/workflow/guides/review-rounds.md`.
+too, without being asked: `~/.claude/workflow/guides/review-rounds.md`. Before its merge, compare `quick.md`
+with what was delivered, also without being asked: `~/.claude/workflow/guides/spec-comparison.md`.
 
 `/wf-commit`, `/wf-mr-desc` and `/wf-mr-review` read `quick.md` when the ticket has no `plan.md`.

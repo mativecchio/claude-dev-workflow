@@ -43,7 +43,23 @@ not `gh pr merge`, and recorded no gate event in 216. Untried here: hooks receiv
 a hook's "ask" still prompts in auto mode. What was reviewed is read with `wf-review.sh status`
 (`cycle`, `rounds`, `unreviewed`, `important`, `left`). Full track.
 
-Two MRs: the merge check first (`hooks/wf-merge-check.sh`), the close check after it is merged.
+Two MRs: the merge check first (`hooks/wf-merge-check.sh`, PR #39), the close check after it is merged.
+
+The close check (refined on 2026-12-30) runs before the merge, not at a close: tickets have no closed
+state, and only 2 of 25 reached `retro`. Claude compares the spec with the branch
+(`guides/spec-comparison.md`), `wf-compare.sh` records it and the merge hook asks in the same dialog.
+Its known limits: Claude may take something missing for a mere rewrite (it says each one in a line);
+an edit of the spec does not expire the comparison; after a rewrite, the compared state is looked for in
+the last 20 commits only; in a fork whose `origin` is behind, the merge may ask without need until
+`base_branch` names the remote (`upstream/main`). It also changed a rule of the merge check: after the close of a cycle, a
+commit that touches only documentation no longer asks. Debt: `wm_gaps` ignores `unreviewed` on a closed
+cycle, so a cycle started after its own commit and closed at once passes; `wf-review.sh` and
+`wf-compare.sh` source each other, and each has its own copy of the rule that keeps a summary in one short
+line, which moving their shared functions to a third file would end; `wf_scope_check` has its own idea of
+what is documentation, apart from `weight_docs`; and `wf-diff.sh` weighs as a test any script whose name
+holds "spec" or "test", and shows nothing for a branch already merged into the local base to try it.
+
+The merge check:
 Probed on 2026-12-23 with a PreToolUse hook answering "ask", one session per permission mode: the
 dialog appears in `default`, `auto` and `bypassPermissions` (in bypassPermissions too, and a "no"
 stops the command); in `dontAsk` no dialog appears and the command runs, so there the hook denies
@@ -206,6 +222,25 @@ rounds showed that each change to the pattern fixes one case and breaks another,
 
 The redirect reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
 it with what `bash` writes on random commands, and weigh reading less instead.
+
+### WF-55 — A fix can pass as reviewed when the branch is already in the local base
+
+**Status:** ready · **Horizon:** next · **Lane:** product
+**Depends on:** WF-5 · **Needs you:** —
+**Area:** gates · **Opened:** 2026-12-30
+
+`wf-review.sh` measures a branch against the local base when that is the later fork point. Once the branch is merged into
+the local base, to try it, nothing is left against it, so every commit gets the same content id. Reproduced validating
+WF-5, with the remote's base behind:
+
+- The branch is merged into the local `main`, a cycle starts with a minor finding, and the fix is committed and merged
+  there too. `next` says `fix` instead of `review`, `round` refuses with "nothing changed", and after `close done` the
+  merge does not ask, with `unreviewed=1`.
+- A commit amended after the close stops counting once the branch is merged there.
+
+`wf-compare.sh` had the same defect. What it does now, to try here: measure against the remote's copy of the base
+(`sp_prepare`), and give an empty diff the commit's SHA as its id (`sp_code_id`). `wf-diff.sh` shows nothing for such a
+branch, for the same reason. Take with it the third file for the functions the two scripts share (WF-5, *Debt*).
 
 ### WF-11 — Calibrate the complexity rubric
 
@@ -553,6 +588,8 @@ The case "two at once: nothing is left" of `tests/test-clean-remove.sh` failed o
 other suites running: the local and the remote branch were still there (`lr`) after a third call that should have finished
 the job. Either `wf-clean.sh remove` can leave a half-done row that the next call does not pick up, or the test reads too
 soon. Find out which before touching the lock (`R7`).
+
+Seen again on 2026-12-30, with the same `lr`: once in eight runs of the suite, with three other suites running.
 
 ## Dropped
 

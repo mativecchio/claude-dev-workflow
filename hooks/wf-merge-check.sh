@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# wf-merge-check — asks before merging a PR whose review record is incomplete.
+# wf-merge-check — asks before merging a PR whose review is incomplete, or whose
+# ticket's spec was not compared with what it delivers.
 #
 #   PreToolUse (Bash)
 #     For each `gh pr merge` / `glab mr merge` the command runs, it finds the
@@ -8,7 +9,9 @@
 #     review record (wf-review.sh status --branch) and asks the user when
 #     something is missing: the cycle is still open, commits are not reviewed,
 #     important findings are open or were left at the close, or no review is
-#     recorded. A PR it cannot resolve asks too: it is not known what is merged.
+#     recorded. The same question says when the spec was not compared, when code
+#     changed since, and which differences are not decided (wf-compare.sh).
+#     A PR it cannot resolve asks too: it is not known what is merged.
 #     In dontAsk mode no dialog appears, so it denies with the reason and the
 #     `wf-review.sh accept-merge` command the model runs after the user's yes in
 #     the chat; a merge whose record state has that yes passes.
@@ -186,6 +189,10 @@ while IFS=$'\037' read -r -u 3 tool dir target repo; do
           skipped "unexpected status output"; continue
         else
           gaps="$(printf '%s\n' "$out" | wm_gaps)"; state_id="$(get state_id)"
+          if spec="$(printf '%s\n' "$out" | wm_spec_gaps)"; then
+            [ -z "$spec" ] || gaps="${gaps:+$gaps
+}$spec"
+          else skipped "the comparison with the spec could not be read"; fi
           # A yes recorded in the chat stands in for the dialog only where there
           # is none: anywhere else the user is asked, whoever recorded it.
           if [ -n "$gaps" ] && [ "$PMODE" = dontAsk ] && [ -n "$state_id" ] && printf '%s\n' "$out" | grep -qx "accepted=$state_id"; then
@@ -194,7 +201,7 @@ while IFS=$'\037' read -r -u 3 tool dir target repo; do
             continue
           fi
         fi ;;
-      2) gaps="branch $branch names no ticket: no review is recorded for it (its ticket's state has to record it: see guides/ticket-resolution.md)" ;;
+      2) gaps="branch $branch names no ticket: no review or comparison with its spec is recorded for it (its ticket's state has to record it: see guides/ticket-resolution.md)" ;;
       5) gaps="branch $branch or its head is not in this clone: it cannot be told what was reviewed" ;;
       124|143) skipped "wf-review.sh status did not answer in $STATUS_TIMEOUT s"; continue ;;
       *) skipped "wf-review.sh status exited $rc"; continue ;;

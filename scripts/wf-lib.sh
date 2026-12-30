@@ -852,6 +852,17 @@ wf_scope_check() {
   return 1
 }
 
+# The files that are documentation, one glob per line: `weight_docs` in the
+# config, or a default list ([] when nothing is). A * also matches a /, and a
+# folder is written docs/*, never docs or docs/.
+wf_docs_patterns() {
+  local docs
+  docs="$(wf_config '.weight_docs[]?' 2>/dev/null)"
+  [ -n "$docs" ] || [ "$(wf_config '.weight_docs | type' 2>/dev/null)" = "array" ] ||
+    docs=$'*.md\ndocs/*.mdx\ndocs/*.rst\ndocs/*.adoc\ndocs/*.txt\ndocs/*.svg\ndocs/*.puml\ndocs/*.mmd\ndocs/*.drawio'
+  printf '%s' "$docs"
+}
+
 # The project config. A checkout's own .claude/workflow/config.json when it has
 # one, else the main checkout's. A config committed to the repo differs per
 # branch, and a worktree must read the one of the branch it is on: reading the

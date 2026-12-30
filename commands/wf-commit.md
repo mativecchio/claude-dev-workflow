@@ -102,8 +102,8 @@ Once the commit exists, **do not write its hash into `state.json`, `plan.md`, `m
 other workflow artifact.** A rebase, an amend, or a background agent's `git pull` rewrites it, and
 the stored value becomes a pointer to nothing while the content ships unchanged under a new hash.
 One ticket left four such dead pointers across three different files.
-The one exception is `reviews.jsonl`, written by `wf-review.sh`: next to the hash it keeps an id of the
-content, which finds the commit again after a rebase.
+The exceptions are `reviews.jsonl` and `spec-checks.jsonl`, written by `wf-review.sh` and
+`wf-compare.sh`: next to the hash they keep an id of the content, which finds the commit again after a rebase.
 
 Refer to commits by their subject, and resolve hashes at read time:
 

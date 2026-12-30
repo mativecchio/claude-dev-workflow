@@ -23,8 +23,8 @@ table() {
   while IFS=$'\t' read -r in want; do
     [ -n "$in" ] || continue
     in="$(printf '%b' "$in")"
-    # wm_gaps reads its input on stdin; the others take it as their argument.
-    if [ "$fn" = wm_gaps ]; then got="$(printf '%s\n' "$in" | bash -c '. "$1"; "$2"' _ "$RULES" "$fn" | tr '\t\n' '|;')"
+    # The gaps read their input on stdin; the others take it as their argument.
+    if [[ "$fn" == wm_*gaps ]]; then got="$(printf '%s\n' "$in" | bash -c '. "$1"; "$2" || echo "exit $?"' _ "$RULES" "$fn" | tr '\t\n' '|;')"
     else got="$(bash -c '. "$1"; "$2" "$3"' _ "$RULES" "$fn" "$in" </dev/null | tr '\t\n' '|;')"; fi
     eq "$fn $(printf '%q' "$in")" "$want" "$got"
   done
@@ -187,6 +187,23 @@ cycle=closed\nunreviewed=4\nafter_close=1\nimportant=0	1 commit was made after t
 cycle=closed\nafter_close=0\nimportant=1\nleft=important: a.sh:3 races\nleft=minor: b	the cycle closed leaving 1 important finding: a.sh:3 races;
 cycle=closed\nafter_close=2\nimportant=2\nleft=important: a\nleft=important: b	2 commits were made after the cycle closed and not reviewed;the cycle closed leaving 2 important findings: a; b;
 ROWS
+table wm_spec_gaps <<'ROWS'
+spec=docs
+spec=none	the ticket has no spec to compare with what was delivered (no refinement, plan or quick.md);
+cycle=none\nspec=quick\nspec_state=missing	its spec was not compared with what was delivered;
+spec=full\nspec_state=current
+spec=full\nspec_state=expired\nspec_commits=1\nspec_from=abc	1 commit changed code or tests after the spec was compared;
+spec=full\nspec_state=expired\nspec_commits=2\nspec_from=abc	2 commits changed code or tests after the spec was compared;
+spec=full\nspec_state=expired\nspec_commits=0\nspec_from=abc	the code or tests changed after the spec was compared (a merge or a rebase);
+spec=full\nspec_state=expired\nspec_commits=\nspec_from=	the code that was compared with the spec is not in this branch's history (rewritten, or not pushed);
+spec=quick\nspec_state=current\nspec_open=missing: a=b	1 difference with the spec is not decided: missing: a=b;
+spec=full\nspec_state=expired\nspec_commits=1\nspec_from=abc\nspec_open=missing: a\nspec_open=added: b	1 commit changed code or tests after the spec was compared;2 differences with the spec are not decided: missing: a; added: b;
+spec=full\nspec_state=current\nspec_open=missing: a\nspec_open=missing: b\nspec_open=missing: c\nspec_open=missing: d\nspec_open=added: e	5 differences with the spec are not decided: missing: a; missing: b; missing: c; and 2 more;
+spec=error	exit 1;
+cycle=closed	exit 1;
+spec=full\nspec_state=odd	exit 1;
+spec=full\nspec_state=expired\nspec_commits=x\nspec_from=abc	exit 1;
+ROWS
 OUT="$(printf 'one\ntwo\n' | bash -c '. "$1"; wm_reason "PR 12 (branch feat/x)"' _ "$RULES")"
 has "the reason names the PR" "before merging PR 12 (branch feat/x)" "$OUT"
 has "and lists each gap" $'- one\n- two' "$OUT"
@@ -196,6 +213,7 @@ has "and lists each gap" $'- one\n- two' "$OUT"
 HOOK="$REPO/hooks/wf-merge-check.sh"
 RV="$REPO/scripts/wf-review.sh"
 rv()  { bash "$RV" "$@" 2>/dev/null; }
+cm()  { bash "$REPO/scripts/wf-compare.sh" "$@" >/dev/null 2>&1; }
 get() { printf '%s\n' "$2" | sed -n "s/^$1=//p"; }
 sha() { git rev-parse "${1:-HEAD}"; }
 commit() { git add -A . && git commit -qm "$1"; }
@@ -220,7 +238,8 @@ new_repo() {
   git remote add origin "git@github.com:o/$1.git"
   echo '.claude/' > .gitignore; seq 1 40 > a.txt; commit base
   git checkout -q -b feat/MA-1-x
-  mkdir -p .claude/workflow; echo '{"base_branch":"main"}' > .claude/workflow/config.json
+  mkdir -p .claude/workflow/MA-1; echo '{"base_branch":"main"}' > .claude/workflow/config.json
+  echo '# spec' > .claude/workflow/MA-1/quick.md
   edit a.txt feature
   mkdir -p "$SB/bin"
   for t in gh glab; do
@@ -263,9 +282,9 @@ has "with its open important finding" "1 important finding is still open" "$(why
 edit a.txt fix
 OUT="$(hk PreToolUse 'gh pr merge')"
 has "a commit not reviewed asks" "1 commit is not reviewed" "$(why "$OUT")"
-rv round "$(sha)" >/dev/null; rv close done >/dev/null
+rv round "$(sha)" >/dev/null; rv close done >/dev/null; cm record HEAD
 n="$(events merge_ask | wc -l)"
-eq "a cleanly closed cycle passes" "" "$(hk PreToolUse 'gh pr merge')"
+eq "a cleanly closed cycle, with its spec compared, passes" "" "$(hk PreToolUse 'gh pr merge')"
 eq "and records no ask" "$n" "$(events merge_ask | wc -l)"
 edit a.txt late
 OUT="$(hk PreToolUse 'gh pr merge')"
@@ -325,7 +344,7 @@ OUT="$(hk PreToolUse 'gh pr merge 12')"
 has "a PR number reads its head branch's record, not the checkout's" "PR 12 (branch feat/MA-1-x)" "$(why "$OUT")"
 has "and asks for it" "no review is recorded for this branch" "$(why "$OUT")"
 has "gh was asked about that PR" "pr view 12 --json headRefName,headRefOid" "$(cat "$STUB_LOG")"
-git checkout -q feat/MA-1-x; rv start code-review >/dev/null; rv round "$(sha)" >/dev/null; rv close done >/dev/null
+git checkout -q feat/MA-1-x; rv start code-review >/dev/null; rv round "$(sha)" >/dev/null; rv close done >/dev/null; cm record HEAD
 git checkout -q main
 eq "a reviewed PR, merged from main, passes" "" "$(hk PreToolUse 'gh pr merge 12')"
 eq "by branch name too" "" "$(hk PreToolUse 'gh pr merge feat/MA-1-x')"
@@ -382,6 +401,76 @@ done
 has "gh not installed asks" "gh is not installed" "$(why "$(PATH="$SB/nogh" hk PreToolUse 'gh pr merge 12')")"
 }
 
+t_spec() {
+echo "═══ the hook: the spec against what was delivered ═══"
+new_repo s; T="$D/.claude/workflow/MA-1"
+n="$(events merge_ask | wc -l)"
+OUT="$(hk PreToolUse 'gh pr merge')"
+has "no review and no comparison: the review is said" "- no review is recorded for this branch" "$(why "$OUT")"
+has "and the comparison" "- its spec was not compared with what was delivered" "$(why "$OUT")"
+eq "in one ask with two reasons" "$((n + 1)) 2" "$(events merge_ask | wc -l | tr -d ' ') $(events merge_ask '.data.reasons | length' | tail -n 1)"
+rv start code-review >/dev/null; rv round "$(sha)" >/dev/null; rv close done >/dev/null
+eq "reviewed but not compared: only that" "1" "$(why "$(hk PreToolUse 'gh pr merge')" | grep -c '^- ')"
+cm record HEAD --missing "option x"
+OUT="$(hk PreToolUse 'gh pr merge')"
+has "an open difference asks, by name" "1 difference with the spec is not decided: missing: option x" "$(why "$OUT")"
+cm decide "missing: option x" backlog "WF-60"
+echo item >> BACKLOG.md; commit "defer option x"
+eq "deferred, and written in the backlog after the close: passes" "" "$(hk PreToolUse 'gh pr merge')"
+cm record HEAD --added "a flag"
+has "answered but with nothing recorded: still asks" "added: a flag" "$(why "$(hk PreToolUse 'gh pr merge')")"
+
+# Completing a difference, in the order of guides/spec-comparison.md.
+rv start user --important "added: a flag" >/dev/null; edit a.txt "without the flag"
+has "the completing commit is reviewed too" "its review cycle is still open" "$(why "$(hk PreToolUse 'gh pr merge')")"
+rv round "$(sha)" >/dev/null; edit a.txt "second fix"; rv round "$(sha)" >/dev/null; rv close done >/dev/null
+has "and compared" "2 commits changed code or tests after the spec was compared" "$(why "$(hk PreToolUse 'gh pr merge')")"
+cm record HEAD; cm decide "added: a flag" "done" "removed"
+eq "then the merge passes" "" "$(hk PreToolUse 'gh pr merge')"
+
+echo "═══ the hook: the spec, in dontAsk and in the other modes ═══"
+cm record HEAD --missing "option y"; export GH_SHA="$(sha)"
+yes_() { eval "$(why "$1" | grep -o 'wf-review.sh accept-merge.*' | sed "s#^wf-review.sh#bash $RV#")" >/dev/null 2>&1; }
+OUT="$(hk PreToolUse 'gh pr merge 7' dontAsk)"
+eq "dontAsk denies for the spec alone" "deny" "$(dec "$OUT")"; yes_ "$OUT"
+eq "and passes after the yes" "" "$(hk PreToolUse 'gh pr merge 7' dontAsk)"
+cm record HEAD --missing "option y" --added "z"
+eq "which does not cover a new difference" "deny" "$(dec "$(hk PreToolUse 'gh pr merge 7' dontAsk)")"
+eq "observe asks nothing" "" "$(WF_MERGE_CHECK=observe hk PreToolUse 'gh pr merge')"
+has "and records it" "2 differences with the spec" "$(events merge_ask '.data | select(.decision == "observe") | .reasons[]' | tail -n 1)"
+n="$(EV | wc -l)"; WF_MERGE_CHECK=off hk PreToolUse 'gh pr merge'; eq "off does nothing" "$n" "$(EV | wc -l)"
+
+echo "═══ the hook: when the comparison cannot be read ═══"
+chmod 000 "$T/spec-checks.jsonl"
+eq "with the review complete, it passes" "" "$(hk PreToolUse 'gh pr merge')"
+eq "recording why" "the comparison with the spec could not be read" "$(events merge_check_skipped .data.cause | tail -n 1)"
+edit a.txt late
+OUT="$(hk PreToolUse 'gh pr merge')"
+has "and the review's gap still asks" "1 commit was made after the cycle closed" "$(why "$OUT")"
+chmod 644 "$T/spec-checks.jsonl"
+
+echo "═══ the hook: a long branch, rewritten ═══"
+cm decide "missing: option y" accepted ok; cm decide "added: z" accepted ok
+rv start user >/dev/null; rv round "$(sha)" >/dev/null; rv close done >/dev/null; cm record HEAD
+git commit -q --amend -m rewritten; for i in $(seq 25); do echo "$i" >> a.txt; git commit -qam "$i"; done
+OUT="$(hk PreToolUse 'gh pr merge')"
+has "the review's gap is still asked" "commits were made after the cycle closed" "$(why "$OUT")"
+has "and so is the comparison's" "the code that was compared with the spec is not in this branch's history" "$(why "$OUT")"
+git add -f .claude/workflow/config.json; rv start user >/dev/null; rv round "$(sha)" >/dev/null; rv close done >/dev/null; cm record HEAD
+A="$(hk PreToolUse 'gh pr merge')"; commit "project config"
+OUT="$(hk PreToolUse 'gh pr merge')"
+has "a commit of the project's config after the close asks" "1 commit was made after the cycle closed" "$(why "$OUT")"
+eq "and nothing did before it" "" "$A"
+git rm -q --cached .claude/workflow/config.json; commit "untrack"
+
+echo "═══ the hook: no spec, and only documentation ═══"
+mv "$T/quick.md" "$T/q"
+has "code with no spec asks and says so" "the ticket has no spec to compare" "$(why "$(hk PreToolUse 'gh pr merge')")"
+git checkout -q -b feat/MA-2-docs main; echo t > README.md; commit docs
+rv start code-review >/dev/null; rv round "$(sha)" >/dev/null; rv close done >/dev/null
+eq "only documentation: the spec is not asked about" "" "$(hk PreToolUse 'gh pr merge')"
+}
+
 t_failopen() {
 echo "═══ the hook: fail-open ═══"
 new_repo f
@@ -433,7 +522,7 @@ mv "$SB/inst/rules.full" "$SB/inst/scripts/wf-merge-rules.sh"
 eq "another tool passes" "" "$(printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"command":"gh pr merge"}}' | bash "$HOOK")"
 }
 
-SECTIONS="calls kind gaps hook pr failopen"
+SECTIONS="calls kind gaps hook pr spec failopen"
 
 # One section, in a directory of its own.
 if [ "${1:-}" = "--one" ]; then
