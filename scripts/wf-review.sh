@@ -21,7 +21,8 @@
 #   wf-review.sh status [--branch B [--commit C]]
 #                        the record, for a person or another script; with --branch,
 #                        the record of branch B (checked out or not) up to C, by
-#                        default B's tip. Always prints branch=, tip= and state_id=.
+#                        default B's tip. Always prints branch=, tip= and state_id=,
+#                        and the spec_* lines of wf-compare.sh, so state_id covers them.
 #   wf-review.sh accept-merge --branch B --state ID [--pr N] [--commit C]
 #                        record the user's yes to merge B in the state ID that status
 #                        printed (the merge check's chat path); refused when the
@@ -130,11 +131,11 @@ wr_decide() {  # <rounds> <important> <minor> <new 0|1> <repeated race 0|1>
 # hunk positions and blob ids are left out, and every setting that could change
 # the text of a diff is fixed. Exit 1 when git fails: hashing what a failed diff
 # printed would give every commit the same id, and an unreviewed one would match.
-wr_content_id() (  # <merge base> <commit>
+wr_content_id() (  # <merge base> <commit> [pathspec]...
   set -o pipefail
   git diff --no-ext-diff --no-textconv --no-color --no-renames --no-relative --binary \
       -U3 --inter-hunk-context=0 --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ \
-      "$1" "$2" -- |
+      "$1" "$2" -- "${@:3}" |
     LC_ALL=C sed -e '/^index /d' -e 's/^@@ .*/@@/' | git hash-object --stdin
 )
 
@@ -149,6 +150,15 @@ wr_point() {  # <commit>: {commit, base, tree, content, adate}
 }
 
 WR_EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+
+# CODE_PATHS: the pathspecs of everything but documentation and the workflow's files.
+wr_code_paths() {
+  local pat
+  CODE_PATHS=(':/' ':(top,exclude,glob)**/.claude/workflow/**')
+  while IFS= read -r pat; do
+    [ -n "$pat" ] && CODE_PATHS+=(":(top,exclude)$pat")
+  done <<< "$(wf_docs_patterns)"
+}
 
 # Where a recorded point is in TIP's history, as "<commit> <basis>".
 # A rebase keeps the author date, so commits with the recorded one are tried
@@ -378,19 +388,24 @@ cmd_close() {
 }
 
 # Commits after the close of the cycle: the ones the user was not shown at its end.
+# One that touches only documentation does not count: deferring a difference with
+# the spec writes it in the backlog, after the close.
 after_close() {
   local p r
   p="$(st '.closed_at // empty | tojson')"
   [ -n "$p" ] || { echo 0; return; }
   r="$(wr_resolve "$p")"; r="${r%% *}"
-  if [ "$r" = "$WR_EMPTY_TREE" ]; then git rev-list --count "$TIP"
-  else git rev-list --count "$r..$TIP"; fi
+  if [ "$r" = "$WR_EMPTY_TREE" ]; then r="$TIP"; else r="$r..$TIP"; fi
+  wr_code_paths
+  # A pattern git refuses must not read as "nothing after the close".
+  git rev-list --count --full-history "$r" -- "${CODE_PATHS[@]}" 2>/dev/null || git rev-list --count "$r"
 }
 
 # The record's lines; state_id fingerprints them (accepted= aside), so a yes
 # given for one state is not taken for another: a new commit changes tip=, a
 # new review line changes the rest.
 status_lines() {
+  local spec
   wr_load; load_from
   # reviewed: only what a round covered, never the commit of a start.
   # important: what is still open, or what was left once closed.
@@ -405,7 +420,11 @@ status_lines() {
                    | select(.severity == "important")] | length)",
     "reason=\(.reason)", "races=\([.races[].name] | unique | join(", "))",
     (.left[] | "left=\(.severity): \(.summary)"),
-    (if .cycle == "open" then .minors[] | "minor=\(.summary)" else empty end)' <<< "$STATE"
+    (if .cycle == "open" then .minors[] | "minor=\(.summary)" else empty end)' <<< "$STATE" || return 1
+  # Whole or not at all, and never the end of status: the review's lines still count.
+  # shellcheck source=/dev/null
+  spec="$(. "$WR_DIR/wf-compare.sh" 2>/dev/null && sp_lines 2>/dev/null)" || spec="spec=error"
+  printf '%s\n' "$spec"
 }
 
 cmd_status() {

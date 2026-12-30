@@ -184,9 +184,7 @@ case "$MODE" in
     # a project whose .md files are the product ([] when nothing is docs).
     EXCL="$(wf_config '.weight_exclude[]?' 2>/dev/null)"
     [ -n "$EXCL" ] || EXCL=$'*.lock\npackage-lock.json\nyarn.lock\npnpm-lock.yaml\n*.snap\ndist/*\nbuild/*\n*.generated.*\n*/locales/*\n*/locale/*\n*.po\n*.mo'
-    DOCS="$(wf_config '.weight_docs[]?' 2>/dev/null)"
-    [ -n "$DOCS" ] || [ "$(wf_config '.weight_docs | type' 2>/dev/null)" = "array" ] ||
-      DOCS=$'*.md\ndocs/*.mdx\ndocs/*.rst\ndocs/*.adoc\ndocs/*.txt\ndocs/*.svg\ndocs/*.puml\ndocs/*.mmd\ndocs/*.drawio'
+    DOCS="$(wf_docs_patterns)"
     STATS="$(weight_stats)"
     prod=0; tests=0; docs=0; prod_files=0
     while IFS=$'\t' read -r add del path; do

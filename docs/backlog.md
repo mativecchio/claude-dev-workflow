@@ -43,7 +43,21 @@ not `gh pr merge`, and recorded no gate event in 216. Untried here: hooks receiv
 a hook's "ask" still prompts in auto mode. What was reviewed is read with `wf-review.sh status`
 (`cycle`, `rounds`, `unreviewed`, `important`, `left`). Full track.
 
-Two MRs: the merge check first (`hooks/wf-merge-check.sh`), the close check after it is merged.
+Two MRs: the merge check first (`hooks/wf-merge-check.sh`, PR #39), the close check after it is merged.
+
+The close check (refined on 2026-12-30) runs before the merge, not at a close: tickets have no closed
+state, and only 2 of 25 reached `retro`. Claude compares the spec with the branch
+(`guides/spec-comparison.md`), `wf-compare.sh` records it and the merge hook asks in the same dialog.
+Its known limits: Claude may take something missing for a mere rewrite (it says each one in a line);
+an edit of the spec does not expire the comparison; after a rewrite, the compared state is looked for in
+the last 20 commits only. It also changed a rule of the merge check: after the close of a cycle, a
+commit that touches only documentation no longer asks. Debt: `wm_gaps` ignores `unreviewed` on a closed
+cycle, so a cycle started after its own commit and closed at once passes; `wf-review.sh` and
+`wf-compare.sh` source each other, which moving their shared functions to a third file would end;
+`wf_scope_check` has its own idea of what is documentation, apart from `weight_docs`; and `wf-diff.sh`
+weighs as a test any script whose name holds "spec" or "test".
+
+The merge check:
 Probed on 2026-12-23 with a PreToolUse hook answering "ask", one session per permission mode: the
 dialog appears in `default`, `auto` and `bypassPermissions` (in bypassPermissions too, and a "no"
 stops the command); in `dontAsk` no dialog appears and the command runs, so there the hook denies

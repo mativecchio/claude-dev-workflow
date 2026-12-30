@@ -83,6 +83,7 @@ Multi-ticket: the root state only tracks which ticket is active, everything else
 | Per-ticket state | `.claude/workflow/{ticketId}/state.json` | Stage, progress, saved branch, optional `notes` (retroactive tickets) |
 | Cross-session artifacts | `.claude/workflow/{ticketId}/plan.md`, `refinement-summary.md`, `review-findings.md` | Handoff between stages, scoped to one ticket |
 | Review rounds | `.claude/workflow/{ticketId}/reviews.jsonl` | Append-only, one ticket: what `wf-review.sh` recorded as reviewed, per repo and branch, and the merges the user accepted in the chat (`accept` lines). Not in `state.json`, which loses concurrent writes |
+| Spec comparison | `.claude/workflow/{ticketId}/spec-checks.jsonl` | Append-only, one ticket: each comparison of the spec with a branch (the commit, an id of its code and tests, the differences) and what the user decided on each. `wf-review.sh status` prints its state, so one `state_id` and one yes cover both records |
 | Historical log | `~/.claude/workflow/flow-history.json` | Cross-project, used by retrospective and by contract-risk checks in `wf-analyze` |
 | Telemetry | `~/.claude/workflow/events.jsonl` | Append-only, cross-project, never pruned |
 | Workflow changelog | `~/.claude/workflow/improvements.md` | Every change applied to the workflow, with its evidence (brainstorm §0) |
@@ -120,6 +121,8 @@ All stage handoffs happen through files in `.claude/workflow/{ticketId}/`:
               → diffs against merge-base(HEAD, base); same related_project verification gate
 fixes of a review → guides/review-rounds.md: commit, /code-review of the increment, repeat
               → writes → reviews.jsonl (through wf-review.sh)
+before a merge → guides/spec-comparison.md: spec (refinement + plan, or quick.md) against the branch
+              → writes → spec-checks.jsonl (through wf-compare.sh); wf-merge-check.sh reads both
 /wf-mr-desc   → reads → plan.md + refinement-summary.md
               → diffs against merge-base(HEAD, base)
 ```
@@ -217,6 +220,7 @@ Installed to `~/.claude/scripts/`; commands invoke them by fixed path. Each repl
 | `wf-diff.sh` | The merge-base explanation, duplicated in 4 commands | Resolves the fork point against the *tightest* of `<base>` and `origin/<base>`; `--fetch` refreshes the remote-tracking ref first. Also handles the uncommitted-working-tree case, and `--weight` for review load (prod, tests and docs counted separately, docs being `*.md`, and the text and diagram formats under `docs/` (`.mdx`, `.rst`, `.adoc`, `.txt`, `.svg`, `.puml`, `.mmd`, `.drawio`), unless `weight_docs` in the config says otherwise; commits, uncommitted edits and untracked files, through a throwaway copy of the index; `--committed` for what an MR will hold) |
 | `wf-checks.sh` | DoD items that a command can answer exactly | Runs `checks` from the project config (either level). `/wf-validate` runs it *before* spawning an agent — a linter answers "any console.log?" exactly and for free |
 | `wf-review.sh` | Asking the user whether the fixes of a review were reviewed | The record of the review rounds: range of the next review, rounds done, go on or stop, and the last reviewed commit after a rebase. The rule is `guides/review-rounds.md` |
+| `wf-compare.sh` | Asking the user whether the ticket delivers what its spec says | The record of comparing them: what there is to compare with, whether code or tests changed since, and the differences not decided. The judgement is Claude's; the rule is `guides/spec-comparison.md` |
 | `wf-event.sh` | "Append this JSON object to `events.jsonl`" as a prompt instruction | Builds the line with `jq` from named flags, filling `ts`/`project`/`ticket`/`stage`/`source` from state. Rejects unknown events and missing required fields |
 | `wf-stats.sh` | Reasoning over the raw log by hand | One subcommand per §10 question, so a proposal can cite the query that produced it |
 | `wf-board.sh` (+ `wf-board.py`, `wf_board_*.py`) | Reading every backlog and ticket by hand to see what is blocked | Bash gathers the files, git facts and config into a manifest; `wf-board.py` turns it into the board model with the pure `wf_board_*` modules, and renders it into `~/.claude/workflow/templates/wf-board.html`. The page is written to `~/.claude/workflow/boards/`, never into a repo |

@@ -516,8 +516,9 @@ hand, `--before` adds it, never one taken only for this:
 After fixing findings of `/code-review`, `/wf-mr-review` or `/wf-validate` on the user's own ticket,
 review the fixes without being asked: follow `~/.claude/workflow/guides/review-rounds.md` from
 before the first fix. It commits each round by itself and asks once, at the end, before any push or
-merge. `~/.claude/scripts/wf-review.sh next` says where an open cycle was left. Before a merge,
-`wf-merge-check.sh` asks when the record lacks something; when it stops the merge instead (no dialog
+merge. `~/.claude/scripts/wf-review.sh next` says where an open cycle was left. Before asking for any
+merge of a ticket, compare its spec with what was delivered: `~/.claude/workflow/guides/spec-comparison.md`.
+`wf-merge-check.sh` asks when either record lacks something; when it stops the merge instead (no dialog
 in that mode), run the `wf-review.sh accept-merge` it names only after the user's yes in the chat.
 
 ### After merging a ticket's PR

@@ -18,6 +18,9 @@
 #   wm_gaps                    status lines of `wf-review.sh status` on stdin →
 #                              one line per thing the record lacks; none when
 #                              the merge can go ahead.
+#   wm_spec_gaps               the same lines → one line per thing the comparison
+#                              with the spec lacks. Exit 1 when its spec* lines
+#                              are missing or make no sense.
 #   wm_reason <what>           gap lines on stdin → the text of the ask.
 #
 # A merge counts only in command position: `echo "gh pr merge 1"`, a heredoc
@@ -334,8 +337,33 @@ wm_gaps() {
     }'
 }
 
+# Apart from wm_gaps, which ends at a branch with no review.
+wm_spec_gaps() {
+  awk -F '=' '
+    { k = $1; v = substr($0, length(k) + 2) }
+    k == "spec" { kind = v }
+    k == "spec_state" { state = v }
+    k == "spec_commits" { n = v }
+    k == "spec_from" { from = v }
+    k == "spec_open" { if (++open <= 3) list = list (list == "" ? "" : "; ") v }
+    END {
+      if (kind == "docs") exit 0
+      if (kind == "none") { print "the ticket has no spec to compare with what was delivered (no refinement, plan or quick.md)"; exit 0 }
+      if (kind != "full" && kind != "quick") exit 1
+      if (state == "missing") print "its spec was not compared with what was delivered"
+      else if (state == "expired") {
+        if (from == "") print "the code that was compared with the spec is not in this branch\047s history (rewritten, or not pushed)"
+        else if (n !~ /^[0-9]+$/) exit 1
+        else if (n + 0 == 0) print "the code or tests changed after the spec was compared (a merge or a rebase)"
+        else print n " commit" (n == 1 ? "" : "s") " changed code or tests after the spec was compared"
+      }
+      else if (state != "current") exit 1
+      if (open) print open " difference" (open == 1 ? "" : "s") " with the spec " (open == 1 ? "is" : "are") " not decided: " list (open > 3 ? "; and " open - 3 " more" : "")
+    }'
+}
+
 wm_reason() {
   local gaps
   gaps="$(sed 's/^/- /')"
-  printf 'Merge check: before merging %s, the review record says:\n%s\nMerge only if the user agrees to merge with this missing.' "$1" "$gaps"
+  printf 'Merge check: before merging %s, this is missing:\n%s\nMerge only if the user agrees to merge with this missing.' "$1" "$gaps"
 }

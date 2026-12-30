@@ -131,6 +131,8 @@ It's for what a diff can't show: an ordering between effects, state left inconsi
 
 What gets fixed after a review is reviewed too, without asking: each round fixes, commits and runs `/code-review` on only what changed since the last reviewed commit. Two rounds by default, up to four while something important keeps turning up. It stops to ask when the same lock or race needs a second fix, when a fix would change what was agreed, or at the fourth round, and asks once at the end for the push and the merge. `wf-review.sh status` shows the record; the rule is in `guides/review-rounds.md`. Before `gh pr merge` or `glab mr merge` runs, `hooks/wf-merge-check.sh` reads that record for the PR's branch and asks when the cycle is open, a commit or an important finding is left, no review is recorded, or the PR cannot be resolved (`WF_MERGE_CHECK=ask|observe|off`).
 
+What the ticket's spec promises is compared with what the branch delivers before the merge. Claude does it (`guides/spec-comparison.md`) against the refinement and the plan, or `quick.md` on the quick track, and `wf-compare.sh` keeps the result. Something missing, or added without approval, is yours to decide: complete it, move it to the backlog or accept it. When only the described solution changed, Claude corrects the spec and says so in one line. The same hook asks, in the same dialog, when the spec was not compared, when code or tests changed since, or when a difference is not decided. A branch that changes only documentation (`weight_docs`) is not asked about.
+
 ### Debug mode
 
 `/wf-implement` automatically detects when there's a bug or error:
@@ -336,7 +338,8 @@ It supports multiple tickets in parallel. The root state only records which one 
 │   ├── refinement-summary.md     ← output of /wf-refine
 │   ├── plan.md                   ← output of /wf-analyze
 │   ├── review-findings.md        ← output of /wf-review-plan
-│   └── reviews.jsonl             ← review rounds: what was reviewed (wf-review.sh)
+│   ├── reviews.jsonl             ← review rounds: what was reviewed (wf-review.sh)
+│   └── spec-checks.jsonl         ← the spec compared with what was delivered (wf-compare.sh)
 └── BC-YYYY/
     └── state.json
 ```
@@ -447,7 +450,7 @@ claude-workflow/
 │   ├── wf-telemetry.sh ← mechanical capture of the cycle → events.jsonl
 │   ├── wf-gate.sh      ← the review-plan checkpoint, as a mechanism
 │   ├── wf-prod-guard.sh ← asks before a request that writes, from page JavaScript or to a production host
-│   └── wf-merge-check.sh ← asks before merging a PR whose review record is incomplete
+│   └── wf-merge-check.sh ← asks before merging a PR whose review or spec comparison is incomplete
 ├── agents/
 │   ├── react-native/   ← rn-architect, rn-debugger, rn-performance, rn-testing, rn-uiux, rn-bridge
 │   ├── react/          ← react-architect
@@ -455,7 +458,7 @@ claude-workflow/
 │   ├── laravel/        ← laravel-architect
 │   ├── shared/         ← typescript-architect, backend-api
 │   └── ml/             ← ml-architect, ml-evaluator, ml-testing, cv-engineer
-├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip, wf-review,
+├── scripts/            ← wf-lib, wf-diff, wf-checks, wf-event, wf-stats, wf-resources, wf-clip, wf-review, wf-compare,
 │                          wf-board (+ wf_board_*.py: the board's pure rules), wf-deps (+ wf_deps_*.py),
 │                          wf-sessions, wf-clean (+ wf_clean_*.py), wf-update
 ├── templates/          ← installed to ~/.claude/workflow/templates: backlog.md, wf-board.html
@@ -463,6 +466,7 @@ claude-workflow/
 │   ├── test-install.sh ← validates install.sh against a sandbox HOME
 │   ├── test-scripts.sh ← validates the scripts and the gate against a temp repo
 │   ├── test-review.sh  ← validates wf-review (`test-review.sh <section>` runs one)
+│   ├── test-compare.sh ← validates wf-compare, the spec against what was delivered
 │   ├── test-events.sh  ← validates wf-event and the 7 wf-stats queries
 │   ├── test-deps.sh    ← validates wf-deps against temp projects and fake package managers
 │   ├── test-board.sh   ← validates wf-board against temp workspaces (runs board_rules_test.py)
