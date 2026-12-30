@@ -195,6 +195,10 @@ Left by the fourth review round of WF-51, all in `redirect_files` (`hooks/wf-ses
 - An input redirect before the command (`< list xargs sh -c '…'`) hides its script.
 - An `eval` inside an `eval`, after a `cd`, puts the outer one's redirect in the wrong folder.
 
+Also in the check for git writes of the same hook, which reads the text and not the command: a git write named in
+quotes next to a listing (`git stash list; grep 'git push|git pull' .`) counts as a change, and `git push|cat` alone
+does not.
+
 The reader is over 100 lines of `awk` and each review found rarer cases. Before adding more, compare
 it with what `bash` writes on random commands, and weigh reading less instead.
 

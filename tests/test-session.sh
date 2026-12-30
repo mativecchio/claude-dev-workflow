@@ -212,6 +212,9 @@ done
 for c in "git stash" "git stash pop" "git tag v1" "echo v1 | xargs git tag" "git tag >/dev/null v1"; do
   eq "a write as before: $c"                    "MA-40" "$(binds "$W40" "$c")"
 done
+for c in "git push; echo done" "git stash&&ls" "(git pull)"; do
+  eq "a write with no space after it: $c"       "MA-40" "$(binds "$W40" "$c")"
+done
 eq  "a search for git writes is a read"         "none"  "$(binds "$W40" "grep -rnE 'git push|git pull' .")"
 # What the shell runs in another folder, or inside quotes, is read as it runs it.
 eq  "a cd in a subshell ends with it"           "none"  "$(binds "$SB" "(cd $W40 && git log -1) > log.txt")"
