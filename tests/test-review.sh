@@ -348,6 +348,16 @@ echo text >> README.md; commit "only documentation"
 eq "a documentation commit after the close does not count" "1" "$(get after_close "$(rv status)")"
 echo text >> README.md; edit a.txt "both"
 eq "one with code and documentation does" "2" "$(get after_close "$(rv status)")"
+mkdir -p .claude/workflow/MA-1; echo n > .claude/workflow/MA-1/notes.txt; git add -f .claude/workflow/MA-1/notes.txt; commit "ticket folder"
+eq "nor does one of a ticket's folder" "2" "$(get after_close "$(rv status)")"
+echo '{"checks":{"test":"true"}}' > .claude/workflow/project.json; git add -f .claude/workflow/project.json; commit config
+eq "the project's config does" "3" "$(get after_close "$(rv status)")"
+git checkout -q -b side; edit other.txt s; git revert --no-edit HEAD >/dev/null
+git checkout -q feat/MA-1-x; git merge -q --no-edit --no-ff side
+eq "and so do commits undone inside a merged side branch" "5" "$(get after_close "$(rv status)")"
+mkdir -p "$SB/bin"; printf '#!/bin/bash\ncase "$*" in "rev-list --count --full-history "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$SB/bin/git"; chmod +x "$SB/bin/git"
+eq "when git cannot tell which touch code, all of them count" "8" "$(get after_close "$(PATH="$SB/bin:$PATH" rv status)")"
+git rm -rq --cached .claude; commit "untrack"
 rv start user >/dev/null
 eq "a cycle started again has no after_close" "0" "$(get after_close "$(rv status)")"
 git checkout -q -b chore/no-key-cycle main; edit a.txt nk

@@ -151,10 +151,11 @@ wr_point() {  # <commit>: {commit, base, tree, content, adate}
 
 WR_EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 
-# CODE_PATHS: the pathspecs of everything but documentation and the workflow's files.
+# CODE_PATHS: the pathspecs of everything but documentation and the tickets' folders.
+# The project's config is next to those folders and counts: it says what the checks run.
 wr_code_paths() {
   local pat
-  CODE_PATHS=(':/' ':(top,exclude,glob)**/.claude/workflow/**')
+  CODE_PATHS=(':/' ':(top,exclude,glob)**/.claude/workflow/*/**')
   while IFS= read -r pat; do
     [ -n "$pat" ] && CODE_PATHS+=(":(top,exclude)$pat")
   done <<< "$(wf_docs_patterns)"

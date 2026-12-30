@@ -53,9 +53,10 @@ an edit of the spec does not expire the comparison; after a rewrite, the compare
 the last 20 commits only. It also changed a rule of the merge check: after the close of a cycle, a
 commit that touches only documentation no longer asks. Debt: `wm_gaps` ignores `unreviewed` on a closed
 cycle, so a cycle started after its own commit and closed at once passes; `wf-review.sh` and
-`wf-compare.sh` source each other, which moving their shared functions to a third file would end;
-`wf_scope_check` has its own idea of what is documentation, apart from `weight_docs`; and `wf-diff.sh`
-weighs as a test any script whose name holds "spec" or "test".
+`wf-compare.sh` source each other, and each has its own copy of the rule that keeps a summary in one short
+line, which moving their shared functions to a third file would end; `wf_scope_check` has its own idea of
+what is documentation, apart from `weight_docs`; and `wf-diff.sh` weighs as a test any script whose name
+holds "spec" or "test", and shows nothing for a branch already merged into the local base to try it.
 
 The merge check:
 Probed on 2026-12-23 with a PreToolUse hook answering "ask", one session per permission mode: the

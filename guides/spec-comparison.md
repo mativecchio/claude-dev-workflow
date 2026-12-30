@@ -58,7 +58,7 @@ Name a difference that is already open with the same words. With no option, noth
 
 | The user chooses | Then |
 |---|---|
-| Move it to the backlog | Write the item first, then `decide "<type>: <summary>" backlog "<its id>"` |
+| Move it to the backlog | Write the item first, and commit and push it when this repo holds the backlog, so that it goes in the PR (a commit of only documentation reopens neither the review nor the comparison). Then `decide "<type>: <summary>" backlog "<its id>"` |
 | Accept it as it is | Write it in the spec, then `decide … accepted "<reason>"` |
 | Complete it (a B: remove it) | Record nothing yet, and follow the order below |
 
@@ -70,6 +70,9 @@ Completing it changes code, so that code is reviewed and compared too, in this o
 
 A difference you recorded wrongly, or under the wrong kind: `decide … withdrawn "<why>"`, said to the user
 in one line. Never use it for one that is real.
+
+The last decision counts. The user changed their mind, or you decided the wrong line → `decide` it again. To
+have it open again: `withdrawn`, and then `record <tip>` naming it.
 
 When nothing differs, say it inside the merge question: `Spec compared: nothing missing, nothing added`.
 When a criterion changes after the comparison, compare again: an edit of the spec does not expire it.

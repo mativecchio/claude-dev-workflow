@@ -60,6 +60,7 @@ eq "a rewritten one is never open" "c1 " "$(cmp c1 '{"type":"rewritten","summary
 eq "a decision matches in any case" "c1 missing: One=accepted/true" "$({ cmp c1 "$M"; dcd missing ONE accepted; } | fold)"
 eq "but not in another type" "c1 missing: One=/true" "$({ cmp c1 "$M"; dcd added One accepted; } | fold)"
 for d in accepted backlog; do eq "$d holds when named again" "c2 missing: One=$d/true" "$({ cmp c1 "$M"; dcd missing One $d; cmp c2 "$M"; } | fold)"; done
+eq "decided twice: the last one counts" "c1 missing: One=backlog/true" "$({ cmp c1 "$M"; dcd missing One accepted; dcd missing One backlog; } | fold)"
 for d in "done" withdrawn; do eq "$d is open again when named again" "c2 missing: One=/true" "$({ cmp c1 "$M"; dcd missing One "$d"; cmp c2 "$M"; } | fold)"; done
 }
 
@@ -88,6 +89,22 @@ echo '{"base_branch":"main","weight_docs":["docs/*"]}' > .claude/workflow/config
 eq "weight_docs says what is documentation" "full" "$(st spec)"
 echo '{"base_branch":"main","weight_docs":[]}' > .claude/workflow/config.json
 git reset -q --hard HEAD~1; eq "[]: nothing is" "full" "$(st spec)"
+echo '{"base_branch":"main"}' > .claude/workflow/config.json
+git config diff.relative true; mkdir -p sub "$SB/wt/sub"; edit README.md text
+eq "from a subfolder, with diff.relative set: the whole branch" "full" "$(cd "$SB/wt/sub" && st spec)"
+eq "and only documentation is still that" "docs" "$(cd sub && st spec)"
+git config --unset diff.relative
+# The folder of the tickets is not code; the config next to it is.
+git checkout -q -b feat/MA-3-w main; git add -f .claude/workflow/MA-3/plan.md; commit "ticket folder"
+eq "only a ticket's folder, tracked: docs" "docs" "$(st spec)"
+echo '{"checks":{"test":"true"}}' > .claude/workflow/project.json; git add -f .claude/workflow/project.json; commit "config"
+eq "the project's config is not documentation" "full" "$(st spec)"
+git checkout -q -b feat/MA-1-tried feat/MA-1-x; cp_ record HEAD >/dev/null; A="$(st spec_state)"
+git checkout -q main; git merge -q --no-edit feat/MA-1-tried; git checkout -q feat/MA-1-tried
+eq "merged into the local base to try it: still compared" "current full current" "$A $(st spec) $(st spec_state)"
+git checkout -q -b feat/MA-1-other
+eq "and never compared, it is not taken for documentation" "full missing" "$(st spec) $(st spec_state)"
+git checkout -q feat/MA-3-z
 WS="$SB/ws"; mkdir -p "$WS/specs/004-up/" "$WS/.claude/workflow"; git init -q "$WS"
 echo '{"registry":"projects.json"}' > "$WS/.claude/workflow/config.json"
 echo '{"projects":[]}' > "$WS/projects.json"
@@ -132,6 +149,27 @@ cp_ record HEAD >/dev/null
 eq "a head behind the commit compared: no number either" "expired  " "$(OUT="$(cp_ status --branch feat/MA-1-x --commit "$P")"; echo "$(get spec_state "$OUT") $(get spec_from "$OUT") $(get spec_commits "$OUT")")"
 edit a.txt x; cp_ record HEAD~1 >/dev/null
 eq "a commit made while comparing is not taken as compared" "expired 1" "$(st spec_state) $(st spec_commits)"
+# A side branch whose commits undo each other leaves no trace in the simplified history.
+undone() {  # <side branch>
+  git checkout -q -b "$1"; edit other.txt "$1"; git revert --no-edit HEAD >/dev/null
+  git checkout -q feat/MA-1-x; edit a.txt "$1"; git merge -q --no-edit --no-ff "$1"
+}
+cp_ record HEAD >/dev/null; edit a.txt one; undone side1
+eq "commits undone inside a merged side branch count" "4" "$(st spec_commits)"
+edit a.txt zero; cp_ record HEAD >/dev/null; R="$(sha)"; git commit -q --amend -m rewritten; edit a.txt one; undone side2
+eq "also after a rewrite" "4" "$(st spec_commits)"
+eq "with the compared state found" "$(git rev-parse HEAD^1~2)" "$(st spec_from)"
+[ "$(st spec_from)" != "$R" ] && ok "under its new commit" || bad "under its new commit" "not $R" "$R"
+}
+
+t_scan() {
+echo "═══ how far back the compared state is looked for ═══"
+new_repo scan; cp_ record HEAD >/dev/null; git commit -q --amend -m rewritten; R="$(sha)"
+for i in $(seq 19); do echo "$i" >> a.txt; git commit -qam "$i"; done
+OUT="$(cp_ status)"
+eq "19 commits after it in a rewritten branch: found" "19 $R" "$(get spec_commits "$OUT") $(get spec_from "$OUT")"
+edit a.txt 20; OUT="$(cp_ status)"
+eq "20: not looked for, and it asks with no number" "expired  " "$(get spec_state "$OUT") $(get spec_commits "$OUT") $(get spec_from "$OUT")"
 }
 
 t_record() {
@@ -163,6 +201,15 @@ eq "a dirty tree is said" "1" "$(echo d >> other.txt; bash "$C" record HEAD 2>&1
 git checkout -q other.txt; echo d >> README.md
 eq "but not for documentation" "0" "$(bash "$C" record HEAD 2>&1 >/dev/null | grep -c uncommitted)"
 git checkout -q README.md
+
+echo "═══ a decision can be corrected ═══"
+git checkout -q -b fix/MA-1-again; a="missing: a"
+cp_ record HEAD --missing a --missing b >/dev/null; cp_ decide "$a" accepted "meant for b" >/dev/null
+cp_ decide "$a" backlog "WF-61"; eq "decided again" "0 backlog" "$? $(tail -n 1 "$L" | jq -r .decision)"
+cp_ decide "$a" "done" "it is there"; eq "but not completed while the comparison names it" "3" "$?"
+has "the error names the decided ones too" "missing: a (backlog)" "$(bash "$C" decide "missing: other" accepted y 2>&1 >/dev/null)"
+cp_ decide "$a" withdrawn "the wrong line" >/dev/null; cp_ record HEAD --missing a >/dev/null
+eq "withdrawn and named again: open" $'missing: a\nmissing: b' "$(st spec_open)"
 }
 
 t_failures() {
@@ -183,11 +230,17 @@ chmod a-w "$T"; cp_ record HEAD; eq "an unwritable folder: 1" "1" "$?"; chmod u+
 cp_ record HEAD >/dev/null; chmod a-r "$L"
 cp_ status; eq "an unreadable record: 1" "1" "$?"
 cp_ decide "missing: x" accepted y; eq "nor can it be decided on" "1" "$?"
-chmod u+r "$L"; echo '{broken' > "$L"; eq "only broken lines: never compared" "missing" "$(st spec_state)"
+chmod u+r "$L"; cp_ record HEAD --missing x >/dev/null; chmod a-w "$L"
+cp_ decide "missing: x" accepted y; eq "a decision that cannot be written: 1" "1" "$?"
+eq "and the difference stays open" "missing: x" "$(st spec_open)"; chmod u+w "$L"
+mkdir -p "$SB/bin"; printf '#!/bin/bash\ncase " $* " in *" diff --name-only "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$SB/bin/git"; chmod +x "$SB/bin/git"
+OUT="$(PATH="$SB/bin:$PATH" cp_ status)"; eq "git failing is an error, never documentation" "1 " "$? $OUT"
+PATH="$SB/bin:$PATH" cp_ record HEAD; eq "and nothing is recorded with it" "1 2" "$? $(grep -c compare "$L")"
+echo '{broken' > "$L"; eq "only broken lines: never compared" "missing" "$(st spec_state)"
 cp_ nothing; eq "an unknown subcommand" "1" "$?"
 }
 
-SECTIONS="validity record failures kinds rules"
+SECTIONS="validity record failures kinds scan rules"
 
 # One section, in a directory of its own.
 if [ "${1:-}" = "--one" ]; then

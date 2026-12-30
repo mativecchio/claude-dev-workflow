@@ -449,6 +449,20 @@ OUT="$(hk PreToolUse 'gh pr merge')"
 has "and the review's gap still asks" "1 commit was made after the cycle closed" "$(why "$OUT")"
 chmod 644 "$T/spec-checks.jsonl"
 
+echo "═══ the hook: a long branch, rewritten ═══"
+cm decide "missing: option y" accepted ok; cm decide "added: z" accepted ok
+rv start user >/dev/null; rv round "$(sha)" >/dev/null; rv close done >/dev/null; cm record HEAD
+git commit -q --amend -m rewritten; for i in $(seq 25); do echo "$i" >> a.txt; git commit -qam "$i"; done
+OUT="$(hk PreToolUse 'gh pr merge')"
+has "the review's gap is still asked" "commits were made after the cycle closed" "$(why "$OUT")"
+has "and so is the comparison's" "the code that was compared with the spec is not in this branch's history" "$(why "$OUT")"
+git add -f .claude/workflow/config.json; rv start user >/dev/null; rv round "$(sha)" >/dev/null; rv close done >/dev/null; cm record HEAD
+A="$(hk PreToolUse 'gh pr merge')"; commit "project config"
+OUT="$(hk PreToolUse 'gh pr merge')"
+has "a commit of the project's config after the close asks" "1 commit was made after the cycle closed" "$(why "$OUT")"
+eq "and nothing did before it" "" "$A"
+git rm -q --cached .claude/workflow/config.json; commit "untrack"
+
 echo "═══ the hook: no spec, and only documentation ═══"
 mv "$T/quick.md" "$T/q"
 has "code with no spec asks and says so" "the ticket has no spec to compare" "$(why "$(hk PreToolUse 'gh pr merge')")"

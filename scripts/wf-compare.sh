@@ -12,9 +12,10 @@
 #                      record a comparison made at <commit>: the tip= read before
 #                      comparing. With no difference, nothing differs.
 #   wf-compare.sh decide "<type>: <summary>" done|backlog|accepted|withdrawn "<reason>"
-#                      the decision on an open difference, named as spec_open= prints
-#                      it. done: completed, and a later comparison no longer names it.
-#                      withdrawn: it was recorded wrongly.
+#                      the decision on a difference, named as spec_open= printed it;
+#                      the last one counts. done: completed, and a later comparison no
+#                      longer names it. withdrawn: it was recorded wrongly, and naming
+#                      it in a comparison opens it again.
 #
 # Lines: tip=, then
 #   spec=full|quick|none|docs    what there is to compare with (docs: the branch
@@ -97,9 +98,12 @@ sp_base() { git merge-base "$BASE_REF" "$1" 2>/dev/null || echo "$WR_EMPTY_TREE"
 sp_code_id() { wr_content_id "$(sp_base "$1")" "$1" "${CODE_PATHS[@]}"; }
 
 sp_ticket_kind() {  # <commit>
-  local changed code=0 full=0 quick=0 d="${RECORD%/*}"
-  changed="$(git diff --name-only --no-renames "$(sp_base "$1")" "$1" -- "${CODE_PATHS[@]}")" || return 1
-  [ -z "$changed" ] || code=1
+  local base changed code=0 full=0 quick=0 d="${RECORD%/*}"
+  base="$(sp_base "$1")"
+  changed="$(git diff --name-only --no-renames --no-relative "$base" "$1" -- "${CODE_PATHS[@]}")" || return 1
+  # No change at all is not "only documentation": a branch merged into the local
+  # base, to try it, has none left against it.
+  [ -z "$changed" ] && [ -n "$(git diff --name-only --no-relative "$base" "$1" 2>/dev/null)" ] || code=1
   if [ -f "$d/refinement-summary.md" ] || [ -f "$d/plan.md" ] || wf_spec_dir "$TICKET" >/dev/null 2>&1; then full=1; fi
   [ ! -f "$d/quick.md" ] || quick=1
   sp_kind "$code" "$full" "$quick"
@@ -140,7 +144,8 @@ sp_lines() {
   case "$kind" in docs|none) return 0 ;; esac
   sp_load || return 1
   compared="$(jq -r '.at.code // ""' <<< "$SPEC")" && commit="$(jq -r '.at.commit // ""' <<< "$SPEC")" || return 1
-  now="$(sp_code_id "$TIP")" || return 1
+  # The very commit compared needs no id: it changes when the base takes the branch.
+  if [ "$commit" = "$TIP" ]; then now="$compared"; else now="$(sp_code_id "$TIP")" || return 1; fi
   state="$(sp_state "$compared" "$now")"
   echo "spec_state=$state"
   if [ "$state" = expired ]; then
@@ -200,9 +205,9 @@ cmd_decide() {
     ($n | index(":") // 0) as $i
     | {type: ($n[:$i] | text | ascii_downcase), summary: ($n[$i + 1:] | text), decision: $d, reason: ($r | text)}')"
   found="$(jq -r --argjson own "$own" "$SP_JQ_TEXT"'
-    ($own | key) as $k | .diffs[] | select(.key == $k and .decision == "") | .named' <<< "$SPEC")"
-  [ -n "$found" ] || die 3 "no open difference '$1'. Open:
-$(jq -r '.diffs[] | select(.decision == "") | "  \(.name)"' <<< "$SPEC")"
+    ($own | key) as $k | .diffs[] | select(.key == $k) | .named' <<< "$SPEC")"
+  [ -n "$found" ] || die 3 "no difference '$1'. Recorded:
+$(jq -r '.diffs[] | "  \(.name)\(if .decision == "" then "" else " (\(.decision))" end)"' <<< "$SPEC")"
   # Said before the code exists, it would let the merge pass with it missing.
   [ "$2" != done ] || [ "$found" = false ] ||
     die 3 "the last comparison still names it: commit what completes it and compare again first"
