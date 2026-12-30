@@ -99,21 +99,35 @@ git checkout -q -b feat/MA-3-w main; git add -f .claude/workflow/MA-3/plan.md; c
 eq "only a ticket's folder, tracked: docs" "docs" "$(st spec)"
 echo '{"checks":{"test":"true"}}' > .claude/workflow/project.json; git add -f .claude/workflow/project.json; commit "config"
 eq "the project's config is not documentation" "full" "$(st spec)"
-# The local base takes the branch, to try it, while the remote's does not have it yet.
-git remote add origin "$SB/nowhere.git"; git update-ref refs/remotes/origin/main "$(sha main)"
-try() { git checkout -q main; git merge -q --no-edit "$1"; git checkout -q "$1"; }
-git checkout -q -b feat/MA-1-tried feat/MA-1-x; try feat/MA-1-tried
-eq "merged into the local base and never compared: it says so" "full missing" "$(st spec) $(st spec_state)"
-edit README.md later; eq "also with a documentation commit after it" "full missing" "$(st spec) $(st spec_state)"
-cp_ record HEAD >/dev/null; try feat/MA-1-tried; eq "compared: it holds" "full current" "$(st spec) $(st spec_state)"
-edit a.txt more; try feat/MA-1-tried; eq "and new code expires it, merged there or not" "full expired 1" "$(st spec) $(st spec_state) $(st spec_commits)"
-git checkout -q feat/MA-3-z
 WS="$SB/ws"; mkdir -p "$WS/specs/004-up/" "$WS/.claude/workflow"; git init -q "$WS"
 echo '{"registry":"projects.json"}' > "$WS/.claude/workflow/config.json"
 echo '{"projects":[]}' > "$WS/projects.json"
 echo "{\"base_branch\":\"main\",\"workspace\":{\"path\":\"$WS\",\"key\":\"fe\"}}" > .claude/workflow/config.json
 git checkout -q -b 004-up main; edit c.txt slice
 eq "a workspace slice, with its spec in the workspace: full" "full" "$(st spec)"
+}
+
+t_base() {
+echo "═══ which base the branch is measured against ═══"
+new_repo base; B="$(sha main)"
+state() { local o; o="$(cp_ status)"; echo "$(get spec "$o") $(get spec_state "$o") $(get spec_commits "$o")"; }
+# The local base takes the branch, to try it, while the remote's does not have it yet.
+git remote add origin "$SB/nowhere.git"; git update-ref refs/remotes/origin/main "$B"
+try() { git checkout -q main; git merge -q --no-edit feat/MA-1-x; git checkout -q feat/MA-1-x; }
+try; eq "merged into the local base and never compared: it says so" "quick missing " "$(state)"
+edit README.md later; eq "also with a documentation commit after it" "quick missing " "$(state)"
+cp_ record HEAD >/dev/null; try; eq "compared: it holds" "quick current " "$(state)"
+edit a.txt more; try; eq "and new code expires it, merged there or not" "quick expired 1" "$(state)"
+cp_ record HEAD >/dev/null; git update-ref refs/remotes/origin/main "$(sha HEAD~1)"
+eq "the base took the first part of the branch: the commit compared still holds" "quick current " "$(state)"
+git update-ref -d refs/remotes/origin/main; git checkout -q -b fix/MA-1-other
+eq "no copy of the remote's base, and the local one has it all: not documentation" "quick missing " "$(state)"
+# A fork: origin's base is far behind, and the local one follows upstream's.
+git update-ref refs/remotes/origin/main "$B"; git remote add upstream "$SB/nowhere2.git"
+git checkout -q main; edit new.txt theirs; git update-ref refs/remotes/upstream/main "$(sha)"
+git checkout -q -b docs/MA-1-text; edit README.md text; eq "a fork: only the ticket's own commits say what it is" "docs  " "$(state)"
+git checkout -q -b fix/MA-1-fork "$B"; edit b.txt mine; cp_ record HEAD >/dev/null; git merge -q --no-edit main
+eq "and merging the updated base expires nothing" "quick current " "$(state)"
 }
 
 t_validity() {
@@ -243,7 +257,7 @@ echo '{broken' > "$L"; eq "only broken lines: never compared" "missing" "$(st sp
 cp_ nothing; eq "an unknown subcommand" "1" "$?"
 }
 
-SECTIONS="validity record failures kinds scan rules"
+SECTIONS="validity record failures kinds base scan rules"
 
 # One section, in a directory of its own.
 if [ "${1:-}" = "--one" ]; then
